@@ -239,6 +239,7 @@ export function App() {
               ) : (
                 <Suspense fallback={<p>Loading levels…</p>}>
                   <LevelsPage
+                    key={formatRoute(route)}
                     game={activeGame}
                     route={route}
                     onNavigate={navigate}

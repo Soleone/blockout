@@ -277,50 +277,40 @@ export function LevelsPage({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftInputRef = useRef<HTMLInputElement | null>(null);
 
-  const loadedAreaId = area?.id;
+  // The stage must never accept a note before its variant's existing notes have arrived.
+  const showArea = useCallback(
+    (next: Area, { notesFile, mode }: Awaited<ReturnType<typeof loadNotes>>) => {
+      setDraftPick(null);
+      setDraftText("");
+      setSelectedNoteId(null);
+      setNotes(notesFile.notes);
+      setStorageMode(mode);
+      setSidebarTab(notesFile.notes.length ? "notes" : "stops");
+      setArea(next);
+      setLoadError(null);
+    },
+    [],
+  );
 
-  // Load the active variant area JSON.
   useEffect(() => {
     if (compareMode || !activeVariantId) return;
     let cancelled = false;
-    void loadAreaById(activeVariantId).then((loaded) => {
-      if (cancelled) return;
-      if (loaded) {
-        setDraftPick(null);
-        setDraftText("");
-        setNotes([]);
-        setSelectedNoteId(null);
-        setSidebarTab("stops");
-        setArea(loaded);
-        setLoadError(null);
-      } else {
-        setLoadError(`Could not load variant "${activeVariantId}"`);
-      }
-    });
+    void Promise.all([loadAreaById(activeVariantId), loadNotes(activeVariantId)]).then(
+      ([loaded, annotations]) => {
+        if (cancelled) return;
+        if (loaded) showArea(loaded, annotations);
+        else setLoadError(`Could not load variant "${activeVariantId}"`);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [activeVariantId, compareMode]);
+  }, [activeVariantId, compareMode, showArea]);
 
   const report = useMemo(
     () => (area ? checkArea(area, gamePlayer(game.player)) : null),
     [area, game.player],
   );
-
-  // Load notes whenever the active area ID changes.
-  useEffect(() => {
-    if (!loadedAreaId) return;
-    let cancelled = false;
-    void loadNotes(loadedAreaId).then(({ notesFile, mode }) => {
-      if (cancelled) return;
-      setNotes(notesFile.notes);
-      setStorageMode(mode);
-      if (notesFile.notes.length > 0) setSidebarTab("notes");
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [loadedAreaId]);
 
   // Keep viewer synced with notes and draft marker.
   useEffect(() => {
@@ -492,10 +482,7 @@ export function LevelsPage({
       const text = await file.text();
       const parsed = JSON.parse(text) as Area;
       checkArea(parsed);
-      setArea(parsed);
-      setDraftPick(null);
-      setSelectedNoteId(null);
-      setLoadError(null);
+      showArea(parsed, await loadNotes(parsed.id));
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not read area JSON");
     }

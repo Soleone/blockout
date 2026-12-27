@@ -1,0 +1,719 @@
+import * as THREE from "three";
+import { expandArea } from "@/area/expand.ts";
+import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
+
+type ViewerMode = "above" | "walk";
+
+export interface ViewerState {
+  mode: ViewerMode;
+  lit: boolean;
+  secrets: boolean;
+  selectedStop: number;
+  progress: number;
+}
+
+interface OrbitParams {
+  yaw?: number;
+  pitch?: number;
+  dist?: number;
+  target?: Vec3;
+}
+
+export interface AreaViewer {
+  setMode: (mode: ViewerMode) => void;
+  setLit: (lit: boolean) => void;
+  setSecrets: (secrets: boolean) => void;
+  setProgress: (t: number) => void;
+  selectStop: (index: number) => void;
+  selectStopById: (id: string) => void;
+  setOrbit: (orbit: OrbitParams) => void;
+  setHidePins: (hide: boolean) => void;
+  repaint: () => void;
+  dispose: () => void;
+}
+
+interface ViewerCallbacks {
+  onStateChange?: (state: ViewerState) => void;
+}
+
+interface IndexedStop {
+  stop: Stop;
+  routeDist: number | null;
+}
+
+const EYE_HEIGHT = 1.75;
+
+const MATERIAL_TINT: Record<string, number> = {
+  floor: 0,
+  secret: 0,
+  iron: 0.75,
+  wood: 0.2,
+  bone: -0.12,
+  silver: -0.12,
+  chest: 0.25,
+  step: 0,
+  stone: 0,
+};
+
+const LIT_COLORS: Record<string, string> = {
+  floor: "#4a5552",
+  iron: "#24282a",
+  wood: "#6e4e34",
+  bone: "#d8d2bd",
+  silver: "#dfe8ee",
+  chest: "#7a5230",
+};
+
+function v3(p: Vec3): THREE.Vector3 {
+  return new THREE.Vector3(p[0], p[1], p[2]);
+}
+
+function readCssColor(varName: string, fallback: string): THREE.Color {
+  const probe = document.createElement("span");
+  probe.style.color = `var(${varName}, ${fallback})`;
+  document.body.append(probe);
+  const raw = getComputedStyle(probe).color;
+  probe.remove();
+  try {
+    return new THREE.Color(raw);
+  } catch {
+    return new THREE.Color(fallback);
+  }
+}
+
+export function createAreaViewer(
+  container: HTMLElement,
+  area: Area,
+  callbacks: ViewerCallbacks = {},
+): AreaViewer {
+  const expanded = expandArea(area);
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.85;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  container.append(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const camera = new THREE.PerspectiveCamera(45, 1, 0.08, 300);
+
+  let seed = 7;
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  };
+  const jitter = (amt: number) => (rnd() - 0.5) * amt;
+
+  const inkLine = new THREE.LineBasicMaterial({ toneMapped: false, transparent: true });
+  const secretLine = new THREE.LineBasicMaterial({
+    toneMapped: false,
+    depthTest: false,
+    transparent: true,
+  });
+  const plainMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 1,
+  });
+
+  const makeLitMat = (mat: string) =>
+    new THREE.MeshStandardMaterial({
+      color: LIT_COLORS[mat] ?? "#7d817c",
+      roughness: mat === "silver" ? 0.3 : 0.95,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+
+  const pencil = (geom: THREE.BufferGeometry, mat: THREE.Material, mesh: THREE.Mesh) => {
+    const pos = new THREE.EdgesGeometry(geom, 20).attributes.position;
+    const pts: number[] = [];
+    for (let i = 0; i < pos.count; i += 2) {
+      const a = new THREE.Vector3().fromBufferAttribute(pos, i);
+      const b = new THREE.Vector3().fromBufferAttribute(pos, i + 1);
+      const d = b.clone().sub(a);
+      const len = d.length();
+      if (len < 1e-5) continue;
+      d.normalize();
+      const passes = len > 1 ? 2 : 1;
+      for (let r = 0; r < passes; r++) {
+        const over = Math.min(0.35, len * 0.03);
+        const q = Math.min(0.07, len * 0.02);
+        pts.push(
+          a.x - d.x * over * rnd() + jitter(q),
+          a.y - d.y * over * rnd() + jitter(q),
+          a.z - d.z * over * rnd() + jitter(q),
+          b.x + d.x * over * rnd() + jitter(q),
+          b.y + d.y * over * rnd() + jitter(q),
+          b.z + d.z * over * rnd() + jitter(q),
+        );
+      }
+    }
+    const lines = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)),
+      mat,
+    );
+    lines.position.copy(mesh.position);
+    lines.rotation.copy(mesh.rotation);
+    return lines;
+  };
+
+  const shapes: { mesh: THREE.Mesh; materialKey: string; litMat: THREE.MeshStandardMaterial }[] =
+    [];
+  const nearObjects: THREE.Object3D[] = [];
+  const xrayObjects: THREE.Object3D[] = [];
+  const statefulObjects: { pieceId: string; state: "closed" | "open"; obj: THREE.Object3D }[] = [];
+
+  const addShape = (
+    geom: THREE.BufferGeometry,
+    pos: Vec3,
+    materialKey: string,
+    tag?: string,
+    state?: "closed" | "open",
+    pieceId?: string,
+  ) => {
+    const mesh = new THREE.Mesh(geom, plainMat);
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    geom.setAttribute(
+      "color",
+      new THREE.BufferAttribute(new Float32Array(geom.attributes.position.count * 3), 3),
+    );
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    const edges = pencil(geom, inkLine, mesh);
+    const group = new THREE.Group();
+    group.add(mesh, edges);
+    scene.add(group);
+    shapes.push({ mesh, materialKey, litMat: makeLitMat(materialKey) });
+
+    if (tag === "near") nearObjects.push(group);
+    if (tag === "hidden" || tag === "secret") {
+      const xr = pencil(geom, secretLine, mesh);
+      scene.add(xr);
+      xrayObjects.push(xr);
+    }
+    if (state && pieceId) {
+      statefulObjects.push({ pieceId, state, obj: group });
+    }
+    return group;
+  };
+
+  const addExpandedBox = (box: ExpandedBox) => {
+    const [x0, x1, y0, y1, z0, z1] = box.bounds;
+    const geom = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+    addShape(
+      geom,
+      [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2],
+      box.material,
+      box.tag,
+      box.state,
+      box.pieceId,
+    );
+  };
+
+  for (const box of expanded.boxes) {
+    addExpandedBox(box);
+  }
+
+  for (const prop of expanded.props) {
+    if (prop.shape === "bell") {
+      const profile = [
+        [0, 2.6],
+        [0.5, 2.5],
+        [0.95, 1.9],
+        [1.1, 1],
+        [1.5, 0.2],
+        [1.6, 0],
+      ].map(([x, y]) => new THREE.Vector2(x, y));
+      addShape(new THREE.LatheGeometry(profile, 14), prop.at, prop.material, prop.tag);
+    }
+  }
+
+  // Ladders
+  for (const lad of expanded.ladders) {
+    const pts: number[] = [];
+    const hw = lad.width / 2;
+    const alongX = lad.facing === "north" || lad.facing === "south";
+    if (alongX) {
+      for (const x of [lad.at[0] - hw, lad.at[0] + hw]) {
+        pts.push(x, lad.y[0], lad.at[1], x, lad.y[1], lad.at[1]);
+      }
+      for (let y = lad.y[0] + 0.4; y < lad.y[1] - 0.1; y += 0.45) {
+        pts.push(lad.at[0] - hw, y, lad.at[1], lad.at[0] + hw, y, lad.at[1]);
+      }
+    } else {
+      for (const z of [lad.at[1] - hw, lad.at[1] + hw]) {
+        pts.push(lad.at[0], lad.y[0], z, lad.at[0], lad.y[1], z);
+      }
+      for (let y = lad.y[0] + 0.4; y < lad.y[1] - 0.1; y += 0.45) {
+        pts.push(lad.at[0], y, lad.at[1] - hw, lad.at[0], y, lad.at[1] + hw);
+      }
+    }
+    const lineMat = lad.tag === "hidden" || lad.tag === "secret" ? secretLine : inkLine;
+    const segs = new THREE.LineSegments(
+      new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)),
+      lineMat,
+    );
+    scene.add(segs);
+    if (lad.tag === "hidden" || lad.tag === "secret") xrayObjects.push(segs);
+  }
+
+  // Subtle floor ripple lines if there is a floor slab at y=0
+  const floorBox = expanded.boxes.find((b) => b.material === "floor");
+  if (floorBox) {
+    const [fx0, fx1, , fy1, fz0, fz1] = floorBox.bounds;
+    const wPts: number[] = [];
+    const spanX = fx1 - fx0 - 2;
+    const spanZ = fz1 - fz0 - 2;
+    const cx = (fx0 + fx1) / 2;
+    const cz = (fz0 + fz1) / 2;
+    for (let i = 0; i < 140; i++) {
+      const x = cx + jitter(spanX);
+      const z = cz + jitter(spanZ);
+      const len = 0.5 + rnd() * 2;
+      wPts.push(x - len / 2, fy1 + 0.02, z, x + len / 2, fy1 + 0.02, z);
+    }
+    scene.add(
+      new THREE.LineSegments(
+        new THREE.BufferGeometry().setAttribute(
+          "position",
+          new THREE.Float32BufferAttribute(wPts, 3),
+        ),
+        inkLine,
+      ),
+    );
+  }
+
+  // Routes
+  const routeLines: { kind: "main" | "side"; line: THREE.Line }[] = [];
+  for (const route of area.routes) {
+    const pts = route.points.map((p) => new THREE.Vector3(p[0], p[1] + 0.12, p[2]));
+    const mat = new THREE.LineDashedMaterial({
+      toneMapped: false,
+      dashSize: 0.8,
+      gapSize: route.kind === "main" ? 0.35 : 0.7,
+      depthTest: false,
+      transparent: true,
+    });
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), mat);
+    line.computeLineDistances();
+    scene.add(line);
+    routeLines.push({ kind: route.kind, line });
+  }
+
+  // Lighting
+  const sun = new THREE.DirectionalLight("#a9c4e6", 1.5);
+  sun.position.set(16, 46, 20);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, far: 110 });
+  sun.shadow.bias = -0.0006;
+  sun.shadow.normalBias = 0.05;
+  scene.add(sun);
+  scene.add(new THREE.HemisphereLight("#7d93ad", "#2b2c28", 0.5));
+
+  for (const light of area.lights) {
+    const pt = new THREE.PointLight(light.color ?? "#ff9a45", 1.7, light.range ?? 14, 1.5);
+    pt.position.set(light.at[0], light.at[1], light.at[2]);
+    const flame = new THREE.Mesh(
+      new THREE.SphereGeometry(0.16, 8, 6),
+      new THREE.MeshBasicMaterial({ color: "#ffd08a" }),
+    );
+    flame.position.copy(pt.position);
+    scene.add(pt, flame);
+  }
+
+  // Main route interpolation
+  const mainRoute = area.routes.find((r) => r.kind === "main") ?? area.routes[0];
+  const mainPts = (mainRoute?.points ?? [[0, 0, 0]]).map(v3);
+  const acc: number[] = [0];
+  for (let i = 1; i < mainPts.length; i++) {
+    acc.push(acc[i - 1] + mainPts[i].distanceTo(mainPts[i - 1]));
+  }
+  const totalLen = Math.max(0.01, acc[acc.length - 1]);
+
+  const spotOnMain = (s: number): THREE.Vector3 => {
+    const clamped = Math.max(0, Math.min(totalLen, s));
+    let i = 1;
+    while (i < acc.length - 1 && acc[i] < clamped) i++;
+    const span = Math.max(1e-5, acc[i] - acc[i - 1]);
+    return mainPts[i - 1].clone().lerp(mainPts[i], (clamped - acc[i - 1]) / span);
+  };
+
+  // Map each stop to its distance along main route (if it belongs to main)
+  const indexedStops: IndexedStop[] = area.stops.map((stop) => {
+    if (stop.route !== mainRoute?.id) return { stop, routeDist: null };
+    let bestDist = 0;
+    let bestErr = Number.POSITIVE_INFINITY;
+    const target = v3(stop.at);
+    for (let i = 0; i < mainPts.length; i++) {
+      const err = mainPts[i].distanceTo(target);
+      if (err < bestErr) {
+        bestErr = err;
+        bestDist = acc[i];
+      }
+    }
+    return { stop, routeDist: bestErr < 1.5 ? bestDist : null };
+  });
+
+  // Pins for stops and interactive badges
+  const pinEls: HTMLButtonElement[] = indexedStops.map((entry, idx) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `ld-pin${entry.stop.kind === "secret" ? " ld-pin-secret" : entry.stop.kind === "shortcut" ? " ld-pin-cut" : ""}`;
+    btn.textContent = String(idx + 1);
+    btn.title = entry.stop.name;
+    btn.addEventListener("click", () => selectStop(idx));
+    container.append(btn);
+    return btn;
+  });
+
+  const interactiveEls: { inter: Interactive; el: HTMLDivElement }[] = area.interactives.map(
+    (inter) => {
+      const el = document.createElement("div");
+      el.className = `ld-badge${inter.tag === "secret" ? " ld-badge-secret" : ""}`;
+      el.textContent = inter.label;
+      el.title = inter.action;
+      container.append(el);
+      return { inter, el };
+    },
+  );
+
+  // Camera & viewer state
+  let mode: ViewerMode = "above";
+  let isLit = false;
+  let showSecrets = true;
+  let hidePins = false;
+  let selectedStop = 0;
+  let routePos = indexedStops[0]?.routeDist ?? 0;
+  let offRouteStop: Stop | null = indexedStops[0]?.routeDist === null ? indexedStops[0].stop : null;
+  let yaw = area.overview?.yaw ?? 0.62;
+  let pitch = area.overview?.pitch ?? 0.62;
+  let dist = area.overview?.dist ?? 66;
+  let targetVec = v3(area.overview?.target ?? [0, 10, 0]);
+  let lookYaw = 0;
+  let lookPitch = 0;
+  let drag: [number, number] | null = null;
+
+  const notify = () => {
+    callbacks.onStateChange?.({
+      mode,
+      lit: isLit,
+      secrets: showSecrets,
+      selectedStop,
+      progress: routePos / totalLen,
+    });
+  };
+
+  const getEye = (): THREE.Vector3 => {
+    if (offRouteStop) return v3(offRouteStop.at).add(new THREE.Vector3(0, EYE_HEIGHT, 0));
+    return spotOnMain(routePos).add(new THREE.Vector3(0, EYE_HEIGHT, 0));
+  };
+
+  const getGaze = (eye: THREE.Vector3): THREE.Vector3 => {
+    if (offRouteStop) return v3(offRouteStop.look);
+    let aim = spotOnMain(routePos + 4).add(new THREE.Vector3(0, EYE_HEIGHT - 0.2, 0));
+    if (aim.distanceTo(eye) < 0.8 && area.stops[0]) aim = v3(area.stops[0].look);
+    for (const entry of indexedStops) {
+      if (entry.routeDist === null) continue;
+      const w = Math.max(0, 1 - Math.abs(routePos - entry.routeDist) / 4);
+      if (w > 0) aim.lerp(v3(entry.stop.look), w * w * (3 - 2 * w));
+    }
+    return aim;
+  };
+
+  const openedPieces = (): Set<string> => {
+    const open = new Set<string>();
+    for (const inter of area.interactives) {
+      if (!inter.opens) continue;
+      if (inter.atStop) {
+        const stopEntry = indexedStops.find((s) => s.stop.id === inter.atStop);
+        if (
+          stopEntry?.routeDist !== null &&
+          stopEntry &&
+          !offRouteStop &&
+          routePos >= stopEntry.routeDist - 0.1
+        ) {
+          open.add(inter.opens);
+        }
+      }
+    }
+    return open;
+  };
+
+  const draw = () => {
+    const w = container.clientWidth;
+    const h = container.clientHeight;
+    if (!w || !h) return;
+
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    const eyeMode = mode === "walk";
+
+    const opened = openedPieces();
+    for (const st of statefulObjects) {
+      const isOpen = opened.has(st.pieceId);
+      st.obj.visible = st.state === "open" ? isOpen : !isOpen;
+    }
+
+    for (const obj of nearObjects) obj.visible = eyeMode;
+    for (const rl of routeLines) {
+      rl.line.visible = !eyeMode && (rl.kind === "main" || showSecrets);
+    }
+    for (const xr of xrayObjects) xr.visible = showSecrets && !eyeMode;
+
+    if (eyeMode) {
+      camera.fov = w < h ? 86 : 70;
+      const eye = getEye();
+      const dir = getGaze(eye).sub(eye).normalize();
+      const y = Math.atan2(dir.x, dir.z) + lookYaw;
+      const p = Math.max(
+        -1.5,
+        Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, dir.y))) + lookPitch),
+      );
+      camera.position.copy(eye);
+      camera.lookAt(
+        eye.x + Math.sin(y) * Math.cos(p),
+        eye.y + Math.sin(p),
+        eye.z + Math.cos(y) * Math.cos(p),
+      );
+    } else {
+      camera.fov = 38;
+      const d = dist * Math.max(1, (1.15 * h) / w);
+      camera.position.set(
+        targetVec.x + Math.sin(yaw) * Math.cos(pitch) * d,
+        targetVec.y + Math.sin(pitch) * d,
+        targetVec.z + Math.cos(yaw) * Math.cos(pitch) * d,
+      );
+      camera.lookAt(targetVec);
+    }
+
+    camera.updateProjectionMatrix();
+    renderer.render(scene, camera);
+
+    // Project stop pins
+    indexedStops.forEach((entry, idx) => {
+      const projected = v3(entry.stop.at)
+        .add(new THREE.Vector3(0, 1, 0))
+        .project(camera);
+      const visible =
+        !hidePins && !eyeMode && projected.z < 1 && (showSecrets || entry.stop.kind !== "secret");
+      const pin = pinEls[idx];
+      pin.style.display = visible ? "" : "none";
+      pin.classList.toggle("ld-pin-on", idx === selectedStop);
+      if (visible) {
+        pin.style.transform = `translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      }
+    });
+
+    // Project interactive badges
+    for (const { inter, el } of interactiveEls) {
+      const projected = v3(inter.at)
+        .add(new THREE.Vector3(0, 1.3, 0))
+        .project(camera);
+      const visible =
+        !hidePins && !eyeMode && projected.z < 1 && (showSecrets || inter.tag !== "secret");
+      el.style.display = visible ? "" : "none";
+      if (visible) {
+        el.style.transform = `translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      }
+    }
+  };
+
+  const repaint = () => {
+    const bg = readCssColor("--background", "#dfe1dc");
+    const ink = readCssColor("--foreground", "#1b2226");
+    const wayColor = readCssColor("--primary", "#0b6b78");
+    const secretColor = readCssColor("--destructive", "#b0186a");
+    const dark = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114 < 0.35;
+
+    scene.background = isLit ? new THREE.Color("#141d26") : bg;
+    scene.fog = isLit
+      ? new THREE.Fog("#141d26", mode === "above" ? 60 : 14, mode === "above" ? 130 : 75)
+      : null;
+
+    inkLine.color = isLit ? new THREE.Color("#0c1013") : ink;
+    inkLine.opacity = isLit ? 0.35 : 0.8;
+    secretLine.color = secretColor;
+    for (const rl of routeLines) {
+      (rl.line.material as THREE.LineDashedMaterial).color =
+        rl.kind === "main" ? wayColor : secretColor;
+    }
+
+    const shadeTarget = new THREE.Color(dark ? "#000000" : "#33424a");
+    const highlightTarget = new THREE.Color("#ffffff");
+    for (const s of shapes) {
+      s.mesh.material = isLit ? s.litMat : plainMat;
+      const colorAttr = s.mesh.geometry.attributes.color;
+      const normAttr = s.mesh.geometry.attributes.normal;
+      for (let i = 0; i < colorAttr.count; i++) {
+        const shade =
+          (normAttr.getY(i) > 0.5 ? 0 : Math.abs(normAttr.getX(i)) > 0.5 ? 0.13 : 0.24) +
+          (normAttr.getY(i) < -0.5 ? 0.12 : 0) +
+          (MATERIAL_TINT[s.materialKey] ?? 0) * 0.8 +
+          (s.materialKey === "floor" ? 0.09 : 0);
+        const c = bg.clone().lerp(shadeTarget, Math.max(0, shade));
+        if (shade <= 0) c.lerp(highlightTarget, dark ? 0.13 : 0.5);
+        colorAttr.setXYZ(i, c.r, c.g, c.b);
+      }
+      colorAttr.needsUpdate = true;
+    }
+
+    scene.traverse((o) => {
+      if ((o as THREE.Light).isLight) o.visible = isLit;
+    });
+    draw();
+  };
+
+  const selectStop = (idx: number) => {
+    if (idx < 0 || idx >= indexedStops.length) return;
+    selectedStop = idx;
+    lookYaw = 0;
+    lookPitch = 0;
+    const entry = indexedStops[idx];
+    if (entry.routeDist !== null) {
+      offRouteStop = null;
+      routePos = entry.routeDist;
+    } else {
+      offRouteStop = entry.stop;
+    }
+    draw();
+    notify();
+  };
+
+  const selectStopById = (id: string) => {
+    const idx = indexedStops.findIndex((s) => s.stop.id === id);
+    if (idx >= 0) selectStop(idx);
+  };
+
+  const setMode = (next: ViewerMode) => {
+    mode = next;
+    lookYaw = 0;
+    lookPitch = 0;
+    repaint();
+    notify();
+  };
+
+  const setLit = (next: boolean) => {
+    isLit = next;
+    repaint();
+    notify();
+  };
+
+  const setSecrets = (next: boolean) => {
+    showSecrets = next;
+    draw();
+    notify();
+  };
+
+  const setProgress = (t: number) => {
+    offRouteStop = null;
+    routePos = Math.max(0, Math.min(1, t)) * totalLen;
+    lookYaw = 0;
+    lookPitch = 0;
+    let nearest = 0;
+    indexedStops.forEach((entry, idx) => {
+      if (entry.routeDist !== null && entry.routeDist <= routePos + 0.5) nearest = idx;
+    });
+    selectedStop = nearest;
+    if (mode !== "walk") {
+      mode = "walk";
+      repaint();
+    } else {
+      draw();
+    }
+    notify();
+  };
+
+  const setOrbit = (orbit: OrbitParams) => {
+    if (orbit.yaw !== undefined) yaw = orbit.yaw;
+    if (orbit.pitch !== undefined) pitch = orbit.pitch;
+    if (orbit.dist !== undefined) dist = orbit.dist;
+    if (orbit.target) targetVec = v3(orbit.target);
+    draw();
+  };
+
+  const setHidePins = (hide: boolean) => {
+    hidePins = hide;
+    draw();
+  };
+
+  // Pointer & wheel interactions
+  const onPointerDown = (e: PointerEvent) => {
+    if ((e.target as HTMLElement).closest(".ld-pin")) return;
+    drag = [e.clientX, e.clientY];
+    container.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: PointerEvent) => {
+    if (!drag) return;
+    const dx = e.clientX - drag[0];
+    const dy = e.clientY - drag[1];
+    drag = [e.clientX, e.clientY];
+    if (mode === "walk") {
+      lookYaw += dx * 0.005;
+      lookPitch += dy * 0.005;
+    } else {
+      yaw -= dx * 0.006;
+      pitch = Math.max(0.05, Math.min(1.5, pitch + dy * 0.005));
+    }
+    draw();
+  };
+  const onPointerUp = () => {
+    drag = null;
+  };
+  const onWheel = (e: WheelEvent) => {
+    if (mode === "walk") return;
+    e.preventDefault();
+    dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001)));
+    draw();
+  };
+
+  container.addEventListener("pointerdown", onPointerDown);
+  container.addEventListener("pointermove", onPointerMove);
+  container.addEventListener("pointerup", onPointerUp);
+  container.addEventListener("pointercancel", onPointerUp);
+  container.addEventListener("wheel", onWheel, { passive: false });
+
+  const resizeObserver = new ResizeObserver(draw);
+  resizeObserver.observe(container);
+
+  const themeObserver = new MutationObserver(repaint);
+  themeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class", "data-theme", "style"],
+  });
+
+  repaint();
+  notify();
+
+  const dispose = () => {
+    container.removeEventListener("pointerdown", onPointerDown);
+    container.removeEventListener("pointermove", onPointerMove);
+    container.removeEventListener("pointerup", onPointerUp);
+    container.removeEventListener("pointercancel", onPointerUp);
+    container.removeEventListener("wheel", onWheel);
+    resizeObserver.disconnect();
+    themeObserver.disconnect();
+    for (const p of pinEls) p.remove();
+    for (const { el } of interactiveEls) el.remove();
+    renderer.dispose();
+    renderer.domElement.remove();
+  };
+
+  return {
+    setMode,
+    setLit,
+    setSecrets,
+    setProgress,
+    selectStop,
+    selectStopById,
+    setOrbit,
+    setHidePins,
+    repaint,
+    dispose,
+  };
+}

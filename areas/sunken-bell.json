@@ -1,0 +1,390 @@
+{
+  "id": "sunken-bell",
+  "title": "The Sunken Bell",
+  "brief": "The town lowered its bell into the cistern so nobody could ring the hour again. You arrive at the top, see the way across at once, and have to go all the way down and round to open it.",
+  "overview": { "target": [-1, 11.5, 0], "dist": 66, "yaw": 0.62, "pitch": 0.62 },
+  "pieces": [
+    {
+      "id": "cistern-floor",
+      "type": "box",
+      "bounds": [-18, 18, -1, 0, -18, 18],
+      "material": "floor"
+    },
+    {
+      "id": "north-wall",
+      "type": "wall",
+      "axis": "x",
+      "u": [-19, 19],
+      "y": [0, 24],
+      "v": [-19, -18],
+      "openings": [
+        { "id": "window-bars", "u": [4, 7], "y": [13, 15.2], "bars": 4 },
+        { "id": "secret-doorway", "u": [4, 5.5], "y": [0, 2.3] }
+      ]
+    },
+    {
+      "id": "secret-door",
+      "type": "box",
+      "states": {
+        "closed": [4, 5.5, 0, 2.3, -18.8, -18.1],
+        "open": [4, 5.5, 2.3, 2.5, -18.8, -18.1]
+      },
+      "material": "secret",
+      "tag": "secret"
+    },
+    {
+      "id": "west-wall",
+      "type": "wall",
+      "axis": "z",
+      "u": [-18, 18],
+      "y": [0, 24],
+      "v": [-19, -18],
+      "openings": [
+        { "id": "drain-bars", "u": [-8, -5], "y": [0, 3], "bars": 4 },
+        { "id": "entrance-arch", "u": [10, 13], "y": [18, 21.5] }
+      ]
+    },
+    { "id": "east-wall", "type": "box", "bounds": [18, 19, 0, 24, -18, 18], "tag": "near" },
+    { "id": "south-wall", "type": "box", "bounds": [-19, 19, 0, 24, 18, 19], "tag": "near" },
+    { "id": "entry-tunnel-floor", "type": "box", "bounds": [-25, -19, 17.4, 18, 10, 13] },
+    {
+      "id": "entry-tunnel-north",
+      "type": "box",
+      "bounds": [-25, -19, 18, 21.5, 9.5, 10],
+      "tag": "near"
+    },
+    {
+      "id": "entry-tunnel-south",
+      "type": "box",
+      "bounds": [-25, -19, 18, 21.5, 13, 13.5],
+      "tag": "near"
+    },
+
+    { "id": "west-landing-high", "type": "box", "bounds": [-18, -14, 17.4, 18, 6, 16] },
+    {
+      "id": "causeway",
+      "type": "bridge",
+      "from": [-14, 11.5],
+      "to": [4, 11.5],
+      "y": 18,
+      "width": 3,
+      "piers": [0.1, 0.53, 0.92],
+      "pierSize": 1.4
+    },
+    {
+      "id": "west-stairs",
+      "type": "stairs",
+      "from": [-16, 18, 6],
+      "to": [-16, 12, -6],
+      "width": 4
+    },
+    { "id": "west-landing-mid", "type": "box", "bounds": [-18, -14, 11.4, 12, -18, -6] },
+    {
+      "id": "north-gallery-west",
+      "type": "bridge",
+      "from": [-14, -16],
+      "to": [-6, -16],
+      "y": 12,
+      "width": 4,
+      "piers": [0.68],
+      "pierSize": 1.05
+    },
+    {
+      "id": "north-gallery-east",
+      "type": "bridge",
+      "from": [-3, -16],
+      "to": [14, -16],
+      "y": 12,
+      "width": 4,
+      "piers": [0.24, 0.76],
+      "pierSize": 1.05
+    },
+    { "id": "east-landing-mid", "type": "box", "bounds": [14, 18, 11.4, 12, -18, -14] },
+    { "id": "east-stairs", "type": "stairs", "from": [16, 12, -14], "to": [16, 4, -2], "width": 4 },
+    { "id": "east-landing-low", "type": "box", "bounds": [14, 18, 3.4, 4, -2, 3] },
+    {
+      "id": "tower-bridge",
+      "type": "bridge",
+      "from": [4, 0],
+      "to": [14, 0],
+      "y": 4,
+      "width": 2,
+      "thickness": 0.5,
+      "piers": [0.5],
+      "pierSize": 1.1
+    },
+    { "id": "water-stairs", "type": "stairs", "from": [16, 4, 3], "to": [16, 0, 10], "width": 4 },
+
+    {
+      "id": "tower",
+      "type": "tower",
+      "at": [0, 0],
+      "size": [8, 8],
+      "y": [0, 22],
+      "wall": 0.8,
+      "floors": [
+        { "y": 4, "thickness": 0.5 },
+        { "y": 18, "thickness": 0.5, "z": [1.5, 3.2] }
+      ],
+      "openings": [
+        { "side": "east", "u": [-1, 1], "y": [4, 6.6] },
+        { "side": "south", "u": [-1, 1], "y": [18, 20.6] }
+      ],
+      "belfry": { "height": 4, "roof": 0.6, "overhang": 0.4 }
+    },
+    {
+      "id": "sunken-bell",
+      "type": "prop",
+      "shape": "bell",
+      "at": [0, 23.3, 0],
+      "material": "chest"
+    },
+    {
+      "id": "drawbridge",
+      "type": "box",
+      "states": {
+        "closed": [-1.5, 1.5, 18, 24, 4, 4.4],
+        "open": [-1.5, 1.5, 17.6, 18, 4, 10]
+      },
+      "material": "wood"
+    },
+
+    { "id": "aqueduct-span", "type": "box", "bounds": [-1.5, 1.5, 29, 30, -19, -9] },
+    { "id": "aqueduct-pier", "type": "box", "bounds": [-1.5, 1.5, 24, 29, -19, -17.6] },
+    { "id": "aqueduct-rail-w", "type": "box", "bounds": [-1.5, -1.1, 30, 30.9, -19, -9.6] },
+    { "id": "aqueduct-rail-e", "type": "box", "bounds": [1.1, 1.5, 30, 30.9, -19, -10.4] },
+
+    {
+      "id": "secret-room",
+      "type": "room",
+      "bounds": [2, 9, 0, 16, -25, -19],
+      "wall": 0.4,
+      "openSides": ["south"],
+      "floors": [{ "y": 12, "thickness": 0.5, "hole": [3.4, 5.6, -20.6, -19] }],
+      "tag": "hidden"
+    },
+    {
+      "id": "secret-ladder",
+      "type": "ladder",
+      "at": [4.7, -20.4],
+      "y": [0, 12.8],
+      "width": 0.8,
+      "facing": "south",
+      "tag": "hidden"
+    },
+    {
+      "id": "secret-chest",
+      "type": "box",
+      "bounds": [5, 6, 12, 12.7, -22.6, -21.9],
+      "material": "chest",
+      "tag": "hidden"
+    },
+
+    {
+      "id": "skeleton",
+      "type": "box",
+      "bounds": [6.6, 7.4, 0, 0.3, -13.6, -13],
+      "material": "bone"
+    },
+    {
+      "id": "skeleton-arm",
+      "type": "box",
+      "bounds": [6.2, 6.6, 0, 0.18, -14.4, -13.4],
+      "material": "bone"
+    },
+    {
+      "id": "silver-figure",
+      "type": "box",
+      "bounds": [-4.3, -3.6, 27.1, 28.7, 3.6, 4.3],
+      "material": "silver"
+    },
+    { "id": "rubble-ne", "type": "box", "bounds": [9, 12, 0, 0.35, -8, -5] },
+    { "id": "rubble-nw", "type": "box", "bounds": [-10, -7.5, 0, 0.6, -9, -7] },
+    { "id": "rubble-sw", "type": "box", "bounds": [-12, -9.5, 0, 0.4, 2, 5] }
+  ],
+  "interactives": [
+    {
+      "id": "tower-lift",
+      "label": "Tower lift",
+      "action": "Rides up inside the tower to the upper landing behind the drawbridge.",
+      "at": [0, 4, 0],
+      "to": [0, 18, 0],
+      "kind": "lift"
+    },
+    {
+      "id": "drawbridge-lever",
+      "label": "Drawbridge lever",
+      "action": "Lowers the drawbridge back to the entrance and rings the bell overhead.",
+      "at": [0, 18, 3.2],
+      "kind": "lever",
+      "opens": "drawbridge",
+      "atStop": "shortcut"
+    },
+    {
+      "id": "secret-brick",
+      "label": "Loose brick",
+      "action": "Opens the hidden passage beneath the skeleton's finger to the ladder.",
+      "at": [4.75, 1.1, -18.1],
+      "kind": "trigger",
+      "opens": "secret-door",
+      "tag": "secret"
+    }
+  ],
+  "routes": [
+    {
+      "id": "main",
+      "kind": "main",
+      "points": [
+        [-23, 18, 11.5],
+        [-16, 18, 11.5],
+        [3, 18, 11.5],
+        [-16, 18, 11.5],
+        [-16, 18, 6],
+        [-16, 12, -6],
+        [-16, 12, -12],
+        [-16, 12, -15.6],
+        [-6, 12, -15.6],
+        [-3, 12, -15.6],
+        [5.5, 12, -15.4],
+        [16, 12, -16],
+        [16, 12, -14],
+        [16, 4, -2],
+        [16, 4, 0],
+        [0, 4, 0],
+        [0, 18, 0],
+        [0, 18, 3],
+        [0, 18, 11.5],
+        [-16, 18, 11.5]
+      ]
+    },
+    {
+      "id": "side",
+      "kind": "side",
+      "points": [
+        [16, 4, 0],
+        [16, 4, 3],
+        [16, 0, 10],
+        [16, 0, 11.5],
+        [12, 0, 11.5],
+        [11.5, 0, 1],
+        [7.5, 0, -11],
+        [4.7, 0, -16.5],
+        [4.7, 0, -20],
+        [4.7, 12, -20],
+        [7.2, 12, -20.2]
+      ]
+    }
+  ],
+  "stops": [
+    {
+      "id": "goal-before-path",
+      "name": "Goal before path",
+      "text": "The first thing you see is a raised drawbridge, ahead on the left and out of reach: 6 m of air, and you can jump about 5. Above it, something silver stands on the edge of the roof.",
+      "at": [-16, 18, 11.5],
+      "look": [0, 21, 4.4],
+      "route": "main",
+      "sees": [
+        { "target": "drawbridge", "label": "Stop 1 sees the drawbridge" },
+        { "target": "silver-figure", "label": "Stop 1 sees the silver figure" }
+      ]
+    },
+    {
+      "id": "look-down",
+      "name": "Look down",
+      "text": "The broken end of the causeway pays off only if you look over it. Far below, a skeleton points at a plain stretch of wall.",
+      "at": [3, 18, 11.5],
+      "look": [7, 0.3, -13],
+      "route": "main",
+      "sees": [{ "target": "skeleton", "label": "Stop 2 sees the skeleton" }]
+    },
+    {
+      "id": "look-back-up",
+      "name": "Look back up",
+      "text": "You were just standing up there. The same place from below is what lets people build a map in their heads.",
+      "at": [-16, 12, -12],
+      "look": [-5, 17.4, 11.5],
+      "route": "main",
+      "sees": [{ "target": [-5, 17.4, 11.5], "label": "Stop 3 sees the causeway above" }]
+    },
+    {
+      "id": "locked-window",
+      "name": "A room with no door",
+      "text": "Bars, a light, a chest. No way in from here, so there must be one somewhere else. On the way you jump a 3 m gap; missing it drops you in the water near the answer.",
+      "at": [5.5, 12, -15.4],
+      "look": [5.5, 13.1, -22],
+      "route": "main",
+      "sees": [{ "target": "secret-chest", "label": "Stop 4 sees the chest through the bars" }]
+    },
+    {
+      "id": "two-ways-on",
+      "name": "Two ways on",
+      "text": "Bridge to the tower, or down to the water. The skeleton is close now, and seen from the other side.",
+      "at": [16, 4, 0],
+      "look": [7, 0.3, -13],
+      "route": "main",
+      "sees": [{ "target": "skeleton", "label": "Stop 5 sees the skeleton again" }]
+    },
+    {
+      "id": "shortcut",
+      "name": "The shortcut",
+      "text": "The lift inside the tower ends behind the drawbridge. Pull the lever, it drops, and you walk back to where you came in. The bell overhead rings by itself.",
+      "at": [0, 18, 3],
+      "look": [-14, 19, 11.5],
+      "route": "main",
+      "kind": "shortcut"
+    },
+    {
+      "id": "secret-room-stop",
+      "name": "Inside the locked room",
+      "text": "A loose brick under the skeleton's finger, a ladder up, and you look out through the bars at the spot where you stood.",
+      "at": [7.2, 12, -20.2],
+      "look": [5.5, 13.6, -16],
+      "route": "side",
+      "kind": "secret",
+      "sees": [{ "target": [5.5, 13.5, -15.4], "label": "Stop 7 looks out to stop 4" }]
+    },
+    {
+      "id": "roof-promise",
+      "name": "A promise for later",
+      "text": "The silver figure on the roof. The broken aqueduct ends above the roof, and that starts in another area.",
+      "at": [-2, 27.1, 2],
+      "look": [-4, 27.9, 4],
+      "kind": "secret"
+    }
+  ],
+  "lights": [
+    { "id": "torch-entry", "at": [-17.7, 20.6, 9.5] },
+    { "id": "torch-west-mid", "at": [-17.7, 14.4, -10] },
+    { "id": "torch-north", "at": [1.5, 14.4, -17.7] },
+    { "id": "torch-secret", "at": [8.4, 14.5, -22] },
+    { "id": "torch-east-mid", "at": [17.6, 14.4, -16] },
+    { "id": "torch-tower-east", "at": [4.4, 6.6, 1.6] },
+    { "id": "torch-east-low", "at": [17.6, 6.4, 2.4] },
+    { "id": "torch-tower-south", "at": [1.6, 20.5, 4.3] },
+    { "id": "torch-drain", "at": [-17.6, 3.6, -4.4] }
+  ],
+  "views": [
+    { "id": "above", "label": "Overview", "mode": "above", "lit": false, "secrets": true },
+    {
+      "id": "above-lit",
+      "label": "Overview (lit)",
+      "mode": "above",
+      "lit": true,
+      "secrets": false
+    },
+    {
+      "id": "stop-1",
+      "label": "Goal before path",
+      "mode": "walk",
+      "stop": "goal-before-path",
+      "lit": false
+    },
+    {
+      "id": "stop-4",
+      "label": "A room with no door",
+      "mode": "walk",
+      "stop": "locked-window",
+      "lit": true
+    }
+  ]
+}

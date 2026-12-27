@@ -1,0 +1,276 @@
+import { checkArea } from "./checks.ts";
+import { expandArea } from "./expand.ts";
+import type { Area, PlayerSpec } from "./types.ts";
+
+export interface ExportHtmlOptions {
+  /** Module URL for three.js; defaults to CDN for standalone sharing. */
+  threeModuleUrl?: string;
+  player?: Partial<PlayerSpec>;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function safeJson(value: unknown): string {
+  return JSON.stringify(value).replaceAll("<", "\\u003c");
+}
+
+/**
+ * Generates a self-contained single-file HTML sketch for sharing or offline headless rendering.
+ */
+export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): string {
+  const expanded = expandArea(area);
+  const report = checkArea(area, options.player);
+  const threeUrl = options.threeModuleUrl ?? "https://esm.sh/three@0.188.0";
+
+  const payload = {
+    area,
+    expanded: {
+      boxes: expanded.boxes,
+      ladders: expanded.ladders,
+      props: expanded.props,
+    },
+    report,
+  };
+
+  return `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>${escapeHtml(area.title)} — Level Design Sketch</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dfe1dc,#1d2225);--ink:light-dark(#1b2226,#e6e8e2);--soft:light-dark(#4d575b,#a9b3b4);--line:light-dark(#aab0ad,#465055);--way:light-dark(#0b6b78,#58c4d1);--secret:light-dark(#b0186a,#ff7db8);--cut:light-dark(#b24a00,#ffa25c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,sans-serif;overflow-x:clip}
+header,main,section{padding-inline:max(16px,3vw);max-width:1320px;margin-inline:auto}
+header{padding-top:20px}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.1;margin:0}
+h2{font-size:20px;margin:0 0 8px}
+p{margin:6px 0;max-width:68ch}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-top:14px}
+#stage{position:relative;height:min(68vh,660px);min-height:380px;overflow:hidden;touch-action:none;cursor:grab;border:1px solid var(--line)}
+#stage:active{cursor:grabbing}canvas{display:block}
+.pin{position:absolute;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:2px solid var(--bg);background:var(--way);color:var(--bg);font:700 14px/1 system-ui,sans-serif;cursor:pointer;padding:0}
+.pin.secret{background:var(--secret)}.pin.shortcut{background:var(--cut)}.pin.on{outline:3px solid var(--ink)}
+.badge{position:absolute;left:0;top:0;margin:-10px 0 0 12px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:11px;font-weight:600;pointer-events:none;white-space:nowrap}
+.badge.secret{border-color:var(--secret);color:var(--secret)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+button.b{min-height:40px;padding:0 14px;font:500 15px system-ui,sans-serif;color:var(--ink);background:none;border:1px solid var(--ink);cursor:pointer}
+button.b[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#s{flex:1 1 180px;height:40px;accent-color:var(--way)}
+ol{list-style:none;margin:0;padding:0}
+li button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
+li b{color:var(--way)}li.secret b{color:var(--secret)}li.shortcut b{color:var(--cut)}
+li span{display:none;color:var(--soft);font-size:14px}li.on span{display:block}
+.inter{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+.inter div{margin:4px 0}.inter b{color:var(--ink)}.inter span{color:var(--soft)}
+section{padding-block:24px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 24px;margin:10px 0}
+dl div{border-top:1px solid var(--line);padding:8px 0}dt{color:var(--soft);font-size:14px}dd{margin:0;font-weight:700}
+dd.bad{color:var(--secret)}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#stage{height:56vh}}
+body.shot header,body.shot .bar,body.shot aside,body.shot section{display:none}
+body.shot main{display:block;padding:0;max-width:none}
+body.shot #stage{height:100vh;border:0}
+</style></head><body>
+<header><h1>${escapeHtml(area.title)}</h1><p>${escapeHtml(area.brief)}</p></header>
+<main><div>
+<div id="stage" aria-label="3D sketch. Drag to turn or look around."></div>
+<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="false">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
+</div><aside><ol id="list"></ol><div class="inter" id="inter"></div></aside></main>
+<section><h2>Checked against the geometry</h2><dl id="checks"></dl></section>
+<script type="module">
+import * as T from ${JSON.stringify(threeUrl)};
+const DATA = ${safeJson(payload)};
+const { area, expanded, report } = DATA;
+const el = document.getElementById('stage'), $ = id => document.getElementById(id);
+const params = new URLSearchParams(location.search);
+if (params.get('shot') === '1') document.body.classList.add('shot');
+
+const R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+R.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 0.85;
+R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+el.append(R.domElement);
+
+const S = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 0.08, 300);
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, j = a => (rnd() - 0.5) * a;
+const inkLine = new T.LineBasicMaterial({ toneMapped: false, transparent: true });
+const secLine = new T.LineBasicMaterial({ toneMapped: false, depthTest: false, transparent: true });
+const plain = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+const tint = { floor: 0, secret: 0, iron: 0.75, wood: 0.2, bone: -0.12, silver: -0.12, chest: 0.25, step: 0, stone: 0 };
+const litCol = { floor: '#4a5552', iron: '#24282a', wood: '#6e4e34', bone: '#d8d2bd', silver: '#dfe8ee', chest: '#7a5230' };
+const shapes = [], near = [], xr = [], stateful = [];
+
+function pencil(g, mat, m) {
+  const e = new T.EdgesGeometry(g, 20).attributes.position, p = [];
+  for (let i = 0; i < e.count; i += 2) {
+    const a = new T.Vector3().fromBufferAttribute(e, i), b = new T.Vector3().fromBufferAttribute(e, i + 1);
+    const d = b.clone().sub(a), L = d.length(); if (L < 1e-5) continue; d.normalize();
+    for (let r = 0; r < (L > 1 ? 2 : 1); r++) {
+      const o = Math.min(0.35, L * 0.03), q = Math.min(0.07, L * 0.02);
+      p.push(a.x-d.x*o*rnd()+j(q), a.y-d.y*o*rnd()+j(q), a.z-d.z*o*rnd()+j(q), b.x+d.x*o*rnd()+j(q), b.y+d.y*o*rnd()+j(q), b.z+d.z*o*rnd()+j(q));
+    }
+  }
+  const l = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(p, 3)), mat);
+  l.position.copy(m.position); l.rotation.copy(m.rotation); return l;
+}
+function addShape(g, pos, k, tag, state, pieceId) {
+  const m = new T.Mesh(g, plain); m.position.set(...pos);
+  const lit = new T.MeshStandardMaterial({ color: litCol[k] || '#7d817c', roughness: k === 'silver' ? 0.3 : 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  g.setAttribute('color', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
+  m.castShadow = m.receiveShadow = true;
+  const o = new T.Group(); o.add(m, pencil(g, inkLine, m)); S.add(o);
+  shapes.push({ m, k, lit });
+  if (tag === 'near') near.push(o);
+  if (tag === 'hidden' || tag === 'secret') { const x = pencil(g, secLine, m); S.add(x); xr.push(x); }
+  if (state && pieceId) stateful.push({ pieceId, state, o });
+}
+for (const b of expanded.boxes) {
+  const [x0,x1,y0,y1,z0,z1] = b.bounds;
+  addShape(new T.BoxGeometry(x1-x0, y1-y0, z1-z0), [(x0+x1)/2,(y0+y1)/2,(z0+z1)/2], b.material, b.tag, b.state, b.pieceId);
+}
+for (const pr of expanded.props) {
+  if (pr.shape === 'bell') {
+    const pts = [[0,2.6],[.5,2.5],[.95,1.9],[1.1,1],[1.5,.2],[1.6,0]].map(p => new T.Vector2(...p));
+    addShape(new T.LatheGeometry(pts, 14), pr.at, pr.material, pr.tag);
+  }
+}
+for (const lad of expanded.ladders) {
+  const p = [], hw = lad.width / 2;
+  for (const x of [lad.at[0]-hw, lad.at[0]+hw]) p.push(x, lad.y[0], lad.at[1], x, lad.y[1], lad.at[1]);
+  for (let y = lad.y[0]+0.4; y < lad.y[1]-0.1; y += 0.45) p.push(lad.at[0]-hw, y, lad.at[1], lad.at[0]+hw, y, lad.at[1]);
+  const l = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(p, 3)), secLine);
+  S.add(l); if (lad.tag === 'hidden' || lad.tag === 'secret') xr.push(l);
+}
+const routeLines = area.routes.map(r => {
+  const l = new T.Line(new T.BufferGeometry().setFromPoints(r.points.map(p => new T.Vector3(p[0], p[1]+0.12, p[2]))),
+    new T.LineDashedMaterial({ toneMapped: false, dashSize: 0.8, gapSize: r.kind === 'main' ? 0.35 : 0.7, depthTest: false, transparent: true }));
+  l.computeLineDistances(); S.add(l); return { kind: r.kind, l };
+});
+const sun = new T.DirectionalLight('#a9c4e6', 1.5); sun.position.set(16,46,20); sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-32,right:32,top:32,bottom:-32,far:110});
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; S.add(sun, new T.HemisphereLight('#7d93ad','#2b2c28',0.5));
+for (const lt of area.lights) {
+  const pt = new T.PointLight(lt.color || '#ff9a45', 1.7, lt.range || 14, 1.5); pt.position.set(...lt.at);
+  const f = new T.Mesh(new T.SphereGeometry(0.16, 8, 6), new T.MeshBasicMaterial({ color: '#ffd08a' })); f.position.copy(pt.position); S.add(pt, f);
+}
+
+const V = p => new T.Vector3(...p);
+const mainR = area.routes.find(r => r.kind === 'main') || area.routes[0];
+const pts = (mainR ? mainR.points : [[0,0,0]]).map(V), acc = [0];
+for (let i = 1; i < pts.length; i++) acc.push(acc[i-1] + pts[i].distanceTo(pts[i-1]));
+const total = Math.max(0.01, acc.at(-1)), EYE = 1.75;
+const spot = s => { s = Math.max(0, Math.min(total, s)); let i = 1; while (i < acc.length-1 && acc[i] < s) i++; return pts[i-1].clone().lerp(pts[i], (s-acc[i-1])/Math.max(1e-5, acc[i]-acc[i-1])); };
+const stops = area.stops.map(st => {
+  if (st.route !== mainR?.id) return { st, s: null };
+  let best = 0, err = 1e9; const t = V(st.at);
+  pts.forEach((p, i) => { const d = p.distanceTo(t); if (d < err) { err = d; best = acc[i]; } });
+  return { st, s: err < 1.5 ? best : null };
+});
+
+let mode = 'above', isLit = false, secrets = true, hidePins = params.get('pins') === '0', sel = 0;
+let pos = stops[0]?.s ?? 0, offWay = stops[0]?.s === null ? stops[0].st : null;
+let yaw = area.overview?.yaw ?? 0.62, pitch = area.overview?.pitch ?? 0.62, dist = area.overview?.dist ?? 66;
+let target = V(area.overview?.target ?? [0, 10, 0]), ly = 0, lp = 0, drag = null;
+
+const pins = stops.map(({ st }, i) => { const p = document.createElement('button'); p.className = 'pin ' + (st.kind || ''); p.textContent = i + 1; p.title = st.name; p.onclick = () => pick(i); el.append(p); return p; });
+const badges = area.interactives.map(inter => { const b = document.createElement('div'); b.className = 'badge ' + (inter.tag || ''); b.textContent = inter.label; el.append(b); return { inter, b }; });
+$('list').innerHTML = stops.map(({ st }, i) => '<li class="' + (st.kind || '') + '"><button data-i="' + i + '"><b>' + (i+1) + '. ' + st.name + '</b><span>' + st.text + '</span></button></li>').join('');
+$('list').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
+$('inter').innerHTML = area.interactives.map(i => '<div><b>' + i.label + '</b>: <span>' + i.action + '</span></div>').join('');
+$('checks').innerHTML = report.checks.map(c => '<div><dt>' + c.label + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + c.detail + '</dd></div>').join('');
+
+function css(v) { const s = document.createElement('i'); s.style.color = 'var(' + v + ')'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return new T.Color(c); }
+function paint() {
+  const bg = css('--bg'), ink = css('--ink'), dark = bg.r < 0.3;
+  S.background = isLit ? new T.Color('#141d26') : bg;
+  S.fog = isLit ? new T.Fog('#141d26', mode === 'above' ? 60 : 14, mode === 'above' ? 130 : 75) : null;
+  inkLine.color = isLit ? new T.Color('#0c1013') : ink; inkLine.opacity = isLit ? 0.35 : 0.8;
+  secLine.color = css('--secret');
+  routeLines.forEach(r => r.l.material.color = css(r.kind === 'main' ? '--way' : '--secret'));
+  for (const { m, k, lit } of shapes) {
+    m.material = isLit ? lit : plain;
+    const c = m.geometry.attributes.color, n = m.geometry.attributes.normal;
+    for (let i = 0; i < c.count; i++) {
+      const s = (n.getY(i) > 0.5 ? 0 : Math.abs(n.getX(i)) > 0.5 ? 0.13 : 0.24) + (n.getY(i) < -0.5 ? 0.12 : 0) + (tint[k] || 0) * 0.8 + (k === 'floor' ? 0.09 : 0);
+      const f = bg.clone().lerp(new T.Color(dark ? '#000' : '#33424a'), Math.max(0, s));
+      if (s <= 0) f.lerp(new T.Color('#fff'), dark ? 0.13 : 0.5);
+      c.setXYZ(i, f.r, f.g, f.b);
+    }
+    c.needsUpdate = true;
+  }
+  S.traverse(o => { if (o.isLight) o.visible = isLit; });
+  draw();
+}
+function draw() {
+  const w = el.clientWidth, h = el.clientHeight, eyeMode = mode === 'walk'; if (!w || !h) return;
+  R.setSize(w, h); cam.aspect = w / h;
+  const open = new Set();
+  for (const inter of area.interactives) {
+    if (inter.opens && inter.atStop) {
+      const st = stops.find(x => x.st.id === inter.atStop);
+      if (st && st.s !== null && !offWay && pos >= st.s - 0.1) open.add(inter.opens);
+    }
+  }
+  stateful.forEach(x => x.o.visible = x.state === 'open' ? open.has(x.pieceId) : !open.has(x.pieceId));
+  near.forEach(o => o.visible = eyeMode);
+  routeLines.forEach(r => r.l.visible = !eyeMode && (r.kind === 'main' || secrets));
+  xr.forEach(o => o.visible = secrets && !eyeMode);
+  if (eyeMode) {
+    cam.fov = w < h ? 86 : 70;
+    const e = (offWay ? V(offWay.at) : spot(pos)).add(new T.Vector3(0, EYE, 0));
+    let a = offWay ? V(offWay.look) : spot(pos + 4).add(new T.Vector3(0, EYE - 0.2, 0));
+    if (!offWay) stops.forEach(({ st, s }) => { if (s !== null) { const k = Math.max(0, 1 - Math.abs(pos - s) / 4); a.lerp(V(st.look), k*k*(3-2*k)); } });
+    const g = a.sub(e).normalize(), y = Math.atan2(g.x, g.z) + ly, p = Math.max(-1.5, Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, g.y))) + lp));
+    cam.position.copy(e); cam.lookAt(e.x + Math.sin(y)*Math.cos(p), e.y + Math.sin(p), e.z + Math.cos(y)*Math.cos(p));
+  } else {
+    cam.fov = 38; const d = dist * Math.max(1, 1.15 * h / w);
+    cam.position.set(target.x + Math.sin(yaw)*Math.cos(pitch)*d, target.y + Math.sin(pitch)*d, target.z + Math.cos(yaw)*Math.cos(pitch)*d);
+    cam.lookAt(target);
+  }
+  cam.updateProjectionMatrix(); R.render(S, cam);
+  stops.forEach(({ st }, i) => {
+    const v = V(st.at).add(new T.Vector3(0, 1, 0)).project(cam);
+    const show = !hidePins && !eyeMode && v.z < 1 && (secrets || st.kind !== 'secret');
+    pins[i].style.display = show ? '' : 'none';
+    if (show) pins[i].style.transform = 'translate(' + ((v.x+1)/2*w) + 'px,' + ((1-v.y)/2*h) + 'px)';
+  });
+  badges.forEach(({ inter, b }) => {
+    const v = V(inter.at).add(new T.Vector3(0, 1.3, 0)).project(cam);
+    const show = !hidePins && !eyeMode && v.z < 1 && (secrets || inter.tag !== 'secret');
+    b.style.display = show ? '' : 'none';
+    if (show) b.style.transform = 'translate(' + ((v.x+1)/2*w) + 'px,' + ((1-v.y)/2*h) + 'px)';
+  });
+}
+function mark(i) { sel = i; [...$('list').children].forEach((l, k) => l.classList.toggle('on', k === i)); pins.forEach((p, k) => p.classList.toggle('on', k === i)); }
+function pick(i) { mark(i); const entry = stops[i]; ly = lp = 0; offWay = entry.s === null ? entry.st : null; if (entry.s !== null) pos = entry.s; $('s').value = pos / total * 1000; draw(); }
+function setMode(m) { mode = m; $('above').setAttribute('aria-pressed', m === 'above'); $('walk').setAttribute('aria-pressed', m === 'walk'); ly = lp = 0; paint(); }
+$('above').onclick = () => setMode('above'); $('walk').onclick = () => setMode('walk');
+$('light').onclick = () => { isLit = !isLit; $('light').setAttribute('aria-pressed', isLit); paint(); };
+$('xray').onclick = () => { secrets = !secrets; $('xray').setAttribute('aria-pressed', secrets); draw(); };
+$('s').oninput = e => { offWay = null; pos = e.target.value / 1000 * total; ly = lp = 0; let n = 0; stops.forEach((x, i) => { if (x.s !== null && x.s <= pos + 0.5) n = i; }); mark(n); mode === 'walk' ? draw() : setMode('walk'); };
+el.onpointerdown = e => { if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; el.setPointerCapture(e.pointerId); };
+el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (mode === 'walk') { ly += dx*0.005; lp += dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
+el.onpointerup = el.onpointercancel = () => drag = null;
+el.addEventListener('wheel', e => { if (mode === 'walk') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
+
+// Apply URL view parameters for headless screenshot capture
+const viewId = params.get('view');
+const viewDef = viewId ? (area.views || []).find(v => v.id === viewId) : null;
+if (viewDef) {
+  if (viewDef.lit !== undefined) isLit = viewDef.lit;
+  if (viewDef.secrets !== undefined) secrets = viewDef.secrets;
+  if (viewDef.orbit) { ({ yaw, pitch, dist } = { yaw, pitch, dist, ...viewDef.orbit }); if (viewDef.orbit.target) target = V(viewDef.orbit.target); }
+  if (viewDef.stop) { const idx = stops.findIndex(x => x.st.id === viewDef.stop); if (idx >= 0) pick(idx); }
+  mode = viewDef.mode;
+}
+mark(sel); paint();
+new ResizeObserver(draw).observe(el);
+</script></body></html>`;
+}

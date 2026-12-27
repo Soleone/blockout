@@ -1,0 +1,8 @@
+# Area format and checks
+
+| Rule              | When                                                                                                          | Then                                                                                                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `area.expand`     | An area JSON file uses semantic pieces (`wall`, `bridge`, `stairs`, `tower`, `room`, `ladder`, `prop`, `box`) | Expanding it produces axis-aligned geometry tagged with each piece's stable ID, and converts coordinates to Unreal centimetres `(x*100, z*100, y*100)` |
+| `area.sightlines` | A stop lists `sees` targets (by piece ID or coordinates)                                                      | Sightline checks cast from player eye height and report clear or the blocking piece ID                                                                 |
+| `area.traversal`  | Routes are checked against player measurements                                                                | Step height, jumpable gaps, headroom, route obstructions, and longest walk between stops are verified without a browser                                |
+| `area.export`     | Exporting an area as a standalone single-file HTML sketch                                                     | The output embeds the area data, viewer, and checks with no external dependencies other than Three.js                                                  |

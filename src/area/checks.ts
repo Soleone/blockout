@@ -1,0 +1,486 @@
+import { expandArea } from "./expand.ts";
+import {
+  DEFAULT_PLAYER,
+  type Area,
+  type Bounds,
+  type ExpandedArea,
+  type ExpandedBox,
+  type Interactive,
+  type PlayerSpec,
+  type Route,
+  type Vec3,
+} from "./types.ts";
+
+interface CheckResult {
+  id: string;
+  category: "sightline" | "pacing" | "steps" | "gaps" | "headroom" | "obstruction" | "summary";
+  label: string;
+  detail: string;
+  ok: boolean;
+}
+
+export interface CheckReport {
+  areaId: string;
+  ok: boolean;
+  player: PlayerSpec;
+  checks: CheckResult[];
+}
+
+function dist3(a: Vec3, b: Vec3): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function dist2XZ(a: Vec3, b: Vec3): number {
+  return Math.hypot(a[0] - b[0], a[2] - b[2]);
+}
+
+function lerp3(a: Vec3, b: Vec3, t: number): Vec3 {
+  return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+/** Slab ray-AABB intersection; returns hit distance t in [tMin, tMax] or null. */
+function rayHitBox(
+  origin: Vec3,
+  dir: Vec3,
+  box: Bounds,
+  tMin: number,
+  tMax: number,
+): number | null {
+  let lo = tMin;
+  let hi = tMax;
+  for (let axis = 0; axis < 3; axis++) {
+    const minB = box[axis * 2];
+    const maxB = box[axis * 2 + 1];
+    const d = dir[axis];
+    if (Math.abs(d) < 1e-8) {
+      if (origin[axis] < minB || origin[axis] > maxB) return null;
+    } else {
+      let t1 = (minB - origin[axis]) / d;
+      let t2 = (maxB - origin[axis]) / d;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      lo = Math.max(lo, t1);
+      hi = Math.min(hi, t2);
+      if (lo > hi) return null;
+    }
+  }
+  return lo;
+}
+
+function boxesOverlap(a: Bounds, b: Bounds): boolean {
+  return a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2] && a[4] < b[5] && a[5] > b[4];
+}
+
+function activeBoxes(expanded: ExpandedArea, opened: Set<string>): ExpandedBox[] {
+  return expanded.boxes.filter((b) => {
+    if (!b.solid) return false;
+    if (!b.state) return true;
+    return opened.has(b.pieceId) ? b.state === "open" : b.state === "closed";
+  });
+}
+
+function isLiftSegment(a: Vec3, b: Vec3, interactives: Interactive[]): boolean {
+  return interactives.some((inter) => {
+    if (inter.kind !== "lift" || !inter.to) return false;
+    const forward = dist3(a, inter.at) < 1.2 && dist3(b, inter.to) < 1.2;
+    const backward = dist3(a, inter.to) < 1.2 && dist3(b, inter.at) < 1.2;
+    return forward || backward;
+  });
+}
+
+function isLadderSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): boolean {
+  if (Math.abs(a[1] - b[1]) < 1.0) return false;
+  return expanded.ladders.some((lad) => {
+    const la: Vec3 = [lad.at[0], a[1], lad.at[1]];
+    const lb: Vec3 = [lad.at[0], b[1], lad.at[1]];
+    const nearXZ = dist2XZ(a, la) < 1.2 && dist2XZ(b, lb) < 1.2;
+    const yLo = Math.min(a[1], b[1]);
+    const yHi = Math.max(a[1], b[1]);
+    return nearXZ && yLo >= lad.y[0] - 0.5 && yHi <= lad.y[1] + 0.5;
+  });
+}
+
+/** Distance along a route polyline (excluding vertical lift/ladder segments). */
+function locateOnRoute(
+  route: Route,
+  point: Vec3,
+  interactives: Interactive[],
+  expanded: ExpandedArea,
+): { walkDist: number; rawDist: number; segIndex: number } | null {
+  let bestErr = Number.POSITIVE_INFINITY;
+  let bestWalk = 0;
+  let bestRaw = 0;
+  let bestSeg = 0;
+  let walkAcc = 0;
+  let rawAcc = 0;
+
+  for (let i = 0; i < route.points.length - 1; i++) {
+    const a = route.points[i];
+    const b = route.points[i + 1];
+    const segLen = dist3(a, b);
+    const vertical = isLiftSegment(a, b, interactives) || isLadderSegment(a, b, expanded);
+    const abx = b[0] - a[0];
+    const aby = b[1] - a[1];
+    const abz = b[2] - a[2];
+    const lenSq = abx * abx + aby * aby + abz * abz;
+    const t =
+      lenSq < 1e-8
+        ? 0
+        : Math.max(
+            0,
+            Math.min(
+              1,
+              ((point[0] - a[0]) * abx + (point[1] - a[1]) * aby + (point[2] - a[2]) * abz) / lenSq,
+            ),
+          );
+    const proj = lerp3(a, b, t);
+    const err = dist3(point, proj);
+    if (err < bestErr) {
+      bestErr = err;
+      bestWalk = walkAcc + (vertical ? 0 : segLen * t);
+      bestRaw = rawAcc + segLen * t;
+      bestSeg = i;
+    }
+    rawAcc += segLen;
+    if (!vertical) walkAcc += segLen;
+  }
+
+  return bestErr <= 1.0 ? { walkDist: bestWalk, rawDist: bestRaw, segIndex: bestSeg } : null;
+}
+
+function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec): CheckResult[] {
+  const results: CheckResult[] = [];
+  const closedBoxes = activeBoxes(expanded, new Set());
+
+  for (const stop of area.stops) {
+    for (let idx = 0; idx < (stop.sees ?? []).length; idx++) {
+      const sight = stop.sees![idx];
+      const targetId = typeof sight.target === "string" ? sight.target : null;
+      const targetPos = targetId ? expanded.centers.get(targetId) : (sight.target as Vec3);
+      if (!targetPos) {
+        results.push({
+          id: `sight:${stop.id}:${idx}`,
+          category: "sightline",
+          label: sight.label,
+          detail: `Unknown target "${targetId}"`,
+          ok: false,
+        });
+        continue;
+      }
+
+      const eye: Vec3 = [stop.at[0], stop.at[1] + player.eyeHeight, stop.at[2]];
+      const dx = targetPos[0] - eye[0];
+      const dy = targetPos[1] - eye[1];
+      const dz = targetPos[2] - eye[2];
+      const len = Math.hypot(dx, dy, dz);
+      const dir: Vec3 = len > 1e-6 ? [dx / len, dy / len, dz / len] : [0, 0, 1];
+      const maxT = Math.max(0.1, len - 0.7);
+
+      let blocker: string | null = null;
+      for (const box of closedBoxes) {
+        if (targetId && box.pieceId === targetId) continue;
+        const hit = rayHitBox(eye, dir, box.bounds, 0.05, maxT);
+        if (hit !== null) {
+          blocker = box.pieceId;
+          break;
+        }
+      }
+
+      results.push({
+        id: `sight:${stop.id}:${idx}`,
+        category: "sightline",
+        label: sight.label,
+        detail: blocker ? `Blocked by ${blocker}` : "Clear",
+        ok: blocker === null,
+      });
+    }
+  }
+
+  return results;
+}
+
+function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): CheckResult[] {
+  const mainRoute = area.routes.find((r) => r.kind === "main") ?? area.routes[0];
+  if (!mainRoute || mainRoute.points.length < 2) return [];
+
+  let walkTotal = 0;
+  let hasLift = false;
+  for (let i = 0; i < mainRoute.points.length - 1; i++) {
+    const a = mainRoute.points[i];
+    const b = mainRoute.points[i + 1];
+    if (isLiftSegment(a, b, area.interactives)) {
+      hasLift = true;
+    } else if (!isLadderSegment(a, b, expanded)) {
+      walkTotal += dist3(a, b);
+    }
+  }
+
+  const stopDists: number[] = [];
+  for (const stop of area.stops) {
+    if (stop.route !== mainRoute.id) continue;
+    const loc = locateOnRoute(mainRoute, stop.at, area.interactives, expanded);
+    if (loc) stopDists.push(loc.walkDist);
+  }
+  stopDists.sort((a, b) => a - b);
+
+  const results: CheckResult[] = [];
+  if (stopDists.length >= 2) {
+    let worst = 0;
+    for (let i = 1; i < stopDists.length; i++) {
+      worst = Math.max(worst, stopDists[i] - stopDists[i - 1]);
+    }
+    const sec = worst / player.walkSpeed;
+    results.push({
+      id: "pacing:longest-walk",
+      category: "pacing",
+      label: "Longest walk between stops",
+      detail: `${Math.round(worst)} m, ${sec.toFixed(1)} s (limit ${player.maxWalkBetweenStopsSec} s)`,
+      ok: sec <= player.maxWalkBetweenStopsSec,
+    });
+  }
+
+  results.push({
+    id: "pacing:round-trip",
+    category: "summary",
+    label: "Round trip on foot",
+    detail: `${Math.round(walkTotal)} m${hasLift ? ", plus the lift" : ""}`,
+    ok: true,
+  });
+
+  // Footprint & verticality summary
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  let minZ = Number.POSITIVE_INFINITY;
+  let maxZ = Number.NEGATIVE_INFINITY;
+  for (const b of expanded.boxes) {
+    if (b.tag === "hidden") continue;
+    minX = Math.min(minX, b.bounds[0]);
+    maxX = Math.max(maxX, b.bounds[1]);
+    minY = Math.min(minY, b.bounds[2]);
+    maxY = Math.max(maxY, b.bounds[3]);
+    minZ = Math.min(minZ, b.bounds[4]);
+    maxZ = Math.max(maxZ, b.bounds[5]);
+  }
+  if (Number.isFinite(minX)) {
+    results.push({
+      id: "summary:dimensions",
+      category: "summary",
+      label: "Footprint and height",
+      detail: `${Math.round(maxX - minX)} × ${Math.round(maxZ - minZ)} m, ${Math.round(maxY - Math.max(0, minY))} m high`,
+      ok: true,
+    });
+  }
+
+  return results;
+}
+
+function hasSupport(
+  pos: Vec3,
+  boxes: ExpandedBox[],
+  interactives: Interactive[],
+  player: PlayerSpec,
+): number | null {
+  const r = player.radius;
+  let bestY: number | null = null;
+  for (const box of boxes) {
+    const b = box.bounds;
+    if (pos[0] + r < b[0] || pos[0] - r > b[1] || pos[2] + r < b[4] || pos[2] - r > b[5]) continue;
+    const top = b[3];
+    if (top >= pos[1] - 0.85 && top <= pos[1] + player.maxStep + 0.15) {
+      if (bestY === null || Math.abs(top - pos[1]) < Math.abs(bestY - pos[1])) {
+        bestY = top;
+      }
+    }
+  }
+  if (bestY !== null) return bestY;
+
+  // Lift platforms support the player at their start and end landings.
+  for (const inter of interactives) {
+    if (inter.kind !== "lift") continue;
+    if (dist2XZ(pos, inter.at) <= 1.6 && Math.abs(pos[1] - inter.at[1]) <= 0.5) return inter.at[1];
+    if (inter.to && dist2XZ(pos, inter.to) <= 1.6 && Math.abs(pos[1] - inter.to[1]) <= 0.5) {
+      return inter.to[1];
+    }
+  }
+
+  return null;
+}
+
+function checkRoutesAndGeometry(
+  area: Area,
+  expanded: ExpandedArea,
+  player: PlayerSpec,
+): CheckResult[] {
+  const stepIssues: string[] = [];
+  const gapIssues: string[] = [];
+  const headroomIssues: string[] = [];
+  const obstructionIssues: string[] = [];
+
+  // 1. Check declared stairs risers directly
+  for (const piece of area.pieces) {
+    if (piece.type !== "stairs") continue;
+    const riser = piece.riser ?? 0.4;
+    const dy = Math.abs(piece.to[1] - piece.from[1]);
+    const n = Math.max(1, Math.ceil(dy / riser));
+    const actualRiser = dy / n;
+    if (actualRiser > player.maxStep + 1e-4) {
+      stepIssues.push(`${piece.id} riser ${actualRiser.toFixed(2)} m > ${player.maxStep} m`);
+    }
+  }
+
+  // 2. Walk every route and verify steps, jump gaps, headroom, and obstructions
+  for (const route of area.routes) {
+    const opened = new Set<string>();
+    let gapStart: Vec3 | null = null;
+    let prevGroundY: number | null = null;
+    let prevWasSupported = false;
+
+    for (let i = 0; i < route.points.length - 1; i++) {
+      const a = route.points[i];
+      const b = route.points[i + 1];
+      if (isLiftSegment(a, b, area.interactives) || isLadderSegment(a, b, expanded)) {
+        gapStart = null;
+        prevWasSupported = false;
+        continue;
+      }
+
+      const segLen = dist3(a, b);
+      const samples = Math.max(1, Math.ceil(segLen / 0.25));
+      for (let s = 0; s <= samples; s++) {
+        const pos = lerp3(a, b, s / samples);
+
+        // Activate any nearby trigger/lever along the route (e.g. drawbridge lever, secret brick)
+        for (const inter of area.interactives) {
+          if (!inter.opens || opened.has(inter.opens)) continue;
+          if (dist2XZ(pos, inter.at) <= 2.0 && Math.abs(pos[1] - inter.at[1]) <= 2.2) {
+            opened.add(inter.opens);
+          }
+        }
+
+        const boxes = activeBoxes(expanded, opened);
+        const groundY = hasSupport(pos, boxes, area.interactives, player);
+
+        if (groundY !== null) {
+          if (gapStart !== null) {
+            const gapDist = dist2XZ(gapStart, pos);
+            const rise = groundY - gapStart[1];
+            if (gapDist > player.maxJumpDist + 0.05) {
+              gapIssues.push(
+                `${route.id}: ${gapDist.toFixed(1)} m gap near [${Math.round(pos[0])},${Math.round(pos[1])},${Math.round(pos[2])}] (max ${player.maxJumpDist} m)`,
+              );
+            } else if (rise > player.maxJumpHeight + 0.05) {
+              gapIssues.push(
+                `${route.id}: ${rise.toFixed(2)} m jump up near [${Math.round(pos[0])},${Math.round(pos[1])},${Math.round(pos[2])}] (max ${player.maxJumpHeight} m)`,
+              );
+            }
+            gapStart = null;
+          } else if (prevWasSupported && prevGroundY !== null) {
+            const stepUp = groundY - prevGroundY;
+            if (stepUp > player.maxStep + 0.05) {
+              stepIssues.push(
+                `${route.id}: ${stepUp.toFixed(2)} m step up near [${Math.round(pos[0])},${Math.round(pos[1])},${Math.round(pos[2])}]`,
+              );
+            }
+          }
+          prevGroundY = groundY;
+          prevWasSupported = true;
+        } else {
+          if (gapStart === null) {
+            gapStart = pos;
+          }
+          prevWasSupported = false;
+        }
+
+        // Body obstruction and headroom checks
+        const r = player.radius * 0.85;
+        const baseY = groundY ?? pos[1];
+        const torsoBox: Bounds = [
+          pos[0] - r,
+          pos[0] + r,
+          baseY + player.maxStep + 0.08,
+          baseY + player.height * 0.65,
+          pos[2] - r,
+          pos[2] + r,
+        ];
+        const headBox: Bounds = [
+          pos[0] - r,
+          pos[0] + r,
+          baseY + player.height * 0.65,
+          baseY + player.height - 0.05,
+          pos[2] - r,
+          pos[2] + r,
+        ];
+
+        for (const box of boxes) {
+          if (boxesOverlap(torsoBox, box.bounds)) {
+            const msg = `${route.id} hits ${box.pieceId} near [${Math.round(pos[0])},${Math.round(baseY)},${Math.round(pos[2])}]`;
+            if (!obstructionIssues.includes(msg)) obstructionIssues.push(msg);
+          } else if (boxesOverlap(headBox, box.bounds)) {
+            const clearance = box.bounds[2] - baseY;
+            const msg = `${route.id} low headroom (${clearance.toFixed(2)} m < ${player.height} m) under ${box.pieceId}`;
+            if (!headroomIssues.includes(msg)) headroomIssues.push(msg);
+          }
+        }
+      }
+    }
+  }
+
+  return [
+    {
+      id: "geo:steps",
+      category: "steps",
+      label: "Step height",
+      detail: stepIssues.length === 0 ? `All steps <= ${player.maxStep} m` : stepIssues[0],
+      ok: stepIssues.length === 0,
+    },
+    {
+      id: "geo:gaps",
+      category: "gaps",
+      label: "Jumpable gaps",
+      detail:
+        gapIssues.length === 0
+          ? `All gaps <= ${player.maxJumpDist} m across, ${player.maxJumpHeight} m up`
+          : gapIssues[0],
+      ok: gapIssues.length === 0,
+    },
+    {
+      id: "geo:headroom",
+      category: "headroom",
+      label: "Headroom along routes",
+      detail:
+        headroomIssues.length === 0 ? `At least ${player.height} m everywhere` : headroomIssues[0],
+      ok: headroomIssues.length === 0,
+    },
+    {
+      id: "geo:obstruction",
+      category: "obstruction",
+      label: "Clear routes",
+      detail:
+        obstructionIssues.length === 0
+          ? "No walls or floors blocking routes"
+          : obstructionIssues[0],
+      ok: obstructionIssues.length === 0,
+    },
+  ];
+}
+
+export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): CheckReport {
+  const player: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
+  const expanded = expandArea(area);
+  const checks: CheckResult[] = [
+    ...checkSightlines(area, expanded, player),
+    ...checkPacing(area, expanded, player),
+    ...checkRoutesAndGeometry(area, expanded, player),
+  ];
+  return {
+    areaId: area.id,
+    ok: checks.every((c) => c.ok),
+    player,
+    checks,
+  };
+}

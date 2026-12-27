@@ -190,3 +190,17 @@ describe("area format and headless checks", () => {
     expect(html).toContain("Checked against the geometry");
   });
 });
+
+test("area.traversal: the beacon court offers a sighted detour and a return through the released gate", () => {
+  const area = JSON.parse(
+    readFileSync(resolve(import.meta.dirname, "../../areas/last-beacon.json"), "utf8"),
+  ) as Area;
+  expect(checkArea(area).checks.filter((c) => !c.ok)).toEqual([]);
+  const release = area.interactives.find((i) => i.opens === "portcullis")!;
+  expect(area.stops.find((s) => s.id === release.atStop)?.kind).toBe("shortcut");
+  area.interactives = [];
+  expect(checkArea(area).checks.find((c) => c.category === "obstruction")).toMatchObject({
+    ok: false,
+    detail: expect.stringContaining("portcullis"),
+  });
+});

@@ -16,7 +16,7 @@ import type { Area } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { loadAreaById } from "@/viewer/catalog.ts";
+import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import {
   createAreaViewer,
@@ -26,6 +26,7 @@ import {
 } from "@/viewer/scene.ts";
 import {
   createLevel,
+  keepSketch,
   duplicateLevelVariant,
   pickLevelVariant,
   unpickLevelVariant,
@@ -52,6 +53,7 @@ function LevelOverview({
   onCreated: (games: Game[], levelId: string, variantId: string) => void;
 }) {
   const [creating, setCreating] = useState(false);
+  const [example, setExample] = useState("");
   const [title, setTitle] = useState("");
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
@@ -63,7 +65,15 @@ function LevelOverview({
     setBusy(true);
     setError(undefined);
     try {
-      const result = await createLevel(game.id, title.trim(), brief.trim());
+      const source = getBundledArea(example);
+      const result = source
+        ? await keepSketch(game.id, undefined, {
+            ...source,
+            title: title.trim(),
+            brief: brief.trim() || source.brief,
+          })
+        : await createLevel(game.id, title.trim(), brief.trim());
+      setExample("");
       setTitle("");
       setBrief("");
       setCreating(false);
@@ -96,6 +106,26 @@ function LevelOverview({
           onSubmit={(e) => void handleCreate(e)}
           className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
         >
+          <label className="flex items-center gap-2 text-sm">
+            Start from
+            <select
+              className="rounded border bg-background p-1"
+              value={example}
+              onChange={(e) => {
+                const source = getBundledArea(e.target.value);
+                setExample(e.target.value);
+                setTitle(source?.title ?? "");
+                setBrief(source?.brief ?? "");
+              }}
+            >
+              <option value="">Blank blockout</option>
+              {listBundledAreas().map((a) => (
+                <option value={a.id} key={a.id}>
+                  {a.title}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
               value={title}
@@ -554,7 +584,9 @@ export function LevelsPage({
             {compareMode
               ? `${level?.title ?? "Level"} · Compare variants`
               : activeVariant
-                ? activeVariant.label
+                ? level?.variants.length === 1
+                  ? level.title
+                  : activeVariant.label
                 : (area?.title ?? "Level")}
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">

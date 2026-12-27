@@ -77,20 +77,15 @@ export function ensureWorkspace(paths: AppPaths, repoRoot: string): void {
 
   if (existsSync(paths.gamesFile)) return;
 
-  const sampleAreaSrc = join(repoRoot, "areas", "sunken-bell.json");
-  const sampleAreaDest = join(paths.areasDir, "sunken-bell.json");
   const levels = [];
-  if (existsSync(sampleAreaSrc)) {
-    if (!existsSync(sampleAreaDest)) copyFileSync(sampleAreaSrc, sampleAreaDest);
-    levels.push({
-      id: "sunken-bell",
-      title: "The Sunken Bell",
-      brief: "Cistern blockout with early landmark sightline and drawbridge shortcut.",
-      variants: [{ id: "sunken-bell", label: "Original sketch" }],
-      picked: "sunken-bell",
-    });
+  for (const id of ["sunken-bell", "last-beacon"]) {
+    const src = join(repoRoot, "areas", id + ".json");
+    if (!existsSync(src)) continue;
+    const dest = join(paths.areasDir, id + ".json");
+    if (!existsSync(dest)) copyFileSync(src, dest);
+    const { title, brief } = JSON.parse(readFileSync(dest, "utf8"));
+    levels.push({ id, title, brief, variants: [{ id, label: "Original sketch" }], picked: id });
   }
-
   writeFileSync(
     paths.gamesFile,
     `${JSON.stringify(

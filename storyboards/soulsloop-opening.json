@@ -105,7 +105,8 @@
               "text": "Pick the key, use it on the lock, open the door yourself.",
               "teaches": "Key items are used by hand"
             }
-          ]
+          ],
+          "storyboard": "soulsloop-opening-cell"
         },
         {
           "id": "too-easy",

@@ -5,7 +5,10 @@
       "name": "SoulsLoop",
       "description": "Time-looping dark fantasy exploration.",
       "unrealProject": "/mnt/d/workspace/unreal/SoulsLoop",
-      "stories": ["soulsloop-opening"],
+      "stories": [
+        "soulsloop-opening",
+        "soulsloop-opening-cell"
+      ],
       "levels": [
         {
           "id": "prison",

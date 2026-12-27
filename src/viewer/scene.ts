@@ -446,6 +446,7 @@ export function createAreaViewer(
   let pitch = area.overview?.pitch ?? 0.62;
   let dist = area.overview?.dist ?? radius * 3;
   let targetVec = area.overview ? v3(area.overview.target) : center.clone();
+  let captured: NoteCamera | null = null;
   let lookYaw = 0;
   let lookPitch = 0;
   let drag: [number, number] | null = null;
@@ -474,11 +475,13 @@ export function createAreaViewer(
   };
 
   const getEye = (): THREE.Vector3 => {
+    if (captured) return v3(captured.position);
     if (offRouteStop) return v3(offRouteStop.at).add(new THREE.Vector3(0, EYE_HEIGHT, 0));
     return spotOnMain(routePos).add(new THREE.Vector3(0, EYE_HEIGHT, 0));
   };
 
   const getGaze = (eye: THREE.Vector3): THREE.Vector3 => {
+    if (captured) return v3(captured.lookAt);
     if (offRouteStop) return v3(offRouteStop.look);
     let aim = spotOnMain(routePos + 4).add(new THREE.Vector3(0, EYE_HEIGHT - 0.2, 0));
     if (aim.distanceTo(eye) < 0.8 && area.stops[0]) aim = v3(area.stops[0].look);
@@ -667,6 +670,7 @@ export function createAreaViewer(
 
   const selectStop = (idx: number, look?: Vec3) => {
     if (idx < 0 || idx >= indexedStops.length) return;
+    captured = null;
     selectedStop = idx;
     lookYaw = 0;
     lookPitch = 0;
@@ -721,6 +725,7 @@ export function createAreaViewer(
   };
 
   const setProgress = (t: number) => {
+    captured = null;
     offRouteStop = null;
     routePos = Math.max(0, Math.min(1, t)) * totalLen;
     lookYaw = 0;
@@ -829,6 +834,7 @@ export function createAreaViewer(
 
   const applyCamera = (cam: NoteCamera) => {
     mode = cam.mode;
+    captured = cam.mode === "walk" ? cam : null;
     if (cam.mode === "above") {
       if (cam.orbit) {
         yaw = cam.orbit.yaw;
@@ -846,15 +852,16 @@ export function createAreaViewer(
         yaw = Math.atan2(offset.x, offset.z);
       }
     } else if (cam.walk) {
+      routePos = Math.max(0, Math.min(1, cam.walk.progress)) * totalLen;
       if (cam.walk.stopId) {
         const entry = indexedStops.find((s) => s.stop.id === cam.walk?.stopId);
         offRouteStop = entry?.stop ?? null;
       } else {
         offRouteStop = null;
-        routePos = Math.max(0, Math.min(1, cam.walk.progress)) * totalLen;
       }
-      lookYaw = cam.walk.lookYaw;
-      lookPitch = cam.walk.lookPitch;
+      // Reuse the recorded world pose even when another draft reroutes this stretch.
+      lookYaw = 0;
+      lookPitch = 0;
     }
     repaint();
     notify();

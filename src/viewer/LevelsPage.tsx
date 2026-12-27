@@ -284,6 +284,11 @@ export function LevelsPage({
     void loadAreaById(activeVariantId).then((loaded) => {
       if (cancelled) return;
       if (loaded) {
+        setDraftPick(null);
+        setDraftText("");
+        setNotes([]);
+        setSelectedNoteId(null);
+        setSidebarTab("stops");
         setArea(loaded);
         setLoadError(null);
       } else {

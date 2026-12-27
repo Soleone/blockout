@@ -1,6 +1,7 @@
 import { AlertTriangle, CheckCircle2, GitFork, Lock, Maximize2 } from "lucide-react";
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { loadNotes } from "@/annotations/api.ts";
+import type { AreaNote } from "@/annotations/types.ts";
 import { checkArea } from "@/area/checks.ts";
 import type { Area } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ interface SharedViewControls {
   progress: number;
   progressRev: number;
   stop?: { id: string; name: string };
+  note?: AreaNote;
 }
 
 interface CompareCardProps {
@@ -24,6 +26,7 @@ interface CompareCardProps {
   variant: LevelVariant;
   picked: boolean;
   shared: SharedViewControls;
+  onNote: (note: AreaNote) => void;
   onStop: (stop: { id: string; name: string }) => void;
   onFocusVariant: (variantId: string) => void;
   onPickVariant?: (variantId: string) => void;
@@ -36,12 +39,13 @@ function CompareCard({
   picked,
   shared,
   onStop,
+  onNote,
   onFocusVariant,
   onPickVariant,
 }: CompareCardProps) {
   const [loadedArea, setArea] = useState<Area | null>(null);
   const area = preview ?? loadedArea;
-  const [openNotes, setOpenNotes] = useState(0);
+  const [openNotes, setOpenNotes] = useState<AreaNote[]>([]);
   const [viewerState, setViewerState] = useState<ViewerState>({
     mode: shared.mode,
     lit: shared.lit,
@@ -61,7 +65,7 @@ function CompareCard({
       ([loaded, notesResult]) => {
         if (cancelled) return;
         setArea(loaded);
-        setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done").length);
+        setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done"));
       },
     );
     return () => {
@@ -99,10 +103,14 @@ function CompareCard({
   }, [area, shared.secrets]);
 
   useEffect(() => {
+    if (shared.note) {
+      viewerRef.current?.applyCamera(shared.note.camera);
+      return;
+    }
     if (shared.mode !== "walk") return;
     if (shared.stop) viewerRef.current?.selectStopById(shared.stop.id);
     else if (shared.progressRev) viewerRef.current?.setProgress(shared.progress);
-  }, [area, shared.mode, shared.stop, shared.progress, shared.progressRev]);
+  }, [area, shared.mode, shared.note, shared.stop, shared.progress, shared.progressRev]);
 
   if (!area || !report) {
     return (
@@ -184,10 +192,23 @@ function CompareCard({
         <span className="text-muted-foreground">
           · {area.stops.length} stops · {area.interactives.length} interactives
         </span>
-        {openNotes > 0 ? (
-          <span className="font-medium text-primary">· {openNotes} open notes</span>
-        ) : null}
       </div>
+      {openNotes.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs text-muted-foreground">Compare from a note’s camera</p>
+          {openNotes.map((note) => (
+            <button
+              type="button"
+              className="block w-full truncate rounded border px-2 py-1.5 text-left text-sm hover:bg-muted"
+              key={note.id}
+              title={note.text}
+              onClick={() => onNote({ ...note })}
+            >
+              {note.text}
+            </button>
+          ))}
+        </div>
+      )}
 
       {failedChecks.length > 0 ? (
         <ul className="space-y-0.5 text-xs text-destructive">
@@ -216,7 +237,9 @@ function CompareCard({
             );
           })}
         </div>
-        {activeStop ? <p className="text-xs text-muted-foreground">{activeStop.text}</p> : null}
+        {!shared.note && activeStop ? (
+          <p className="text-xs text-muted-foreground">{activeStop.text}</p>
+        ) : null}
       </div>
     </article>
   );
@@ -299,7 +322,7 @@ export function CompareView({
             variant={shared.mode === "above" ? "default" : "outline"}
             size="sm"
             aria-pressed={shared.mode === "above"}
-            onClick={() => setShared((s) => ({ ...s, mode: "above" }))}
+            onClick={() => setShared((s) => ({ ...s, note: undefined, mode: "above" }))}
           >
             From above
           </Button>
@@ -307,7 +330,14 @@ export function CompareView({
             variant={shared.mode === "walk" ? "default" : "outline"}
             size="sm"
             aria-pressed={shared.mode === "walk"}
-            onClick={() => setShared((s) => ({ ...s, mode: "walk" }))}
+            onClick={() =>
+              setShared((s) => ({
+                ...s,
+                note: undefined,
+                progressRev: s.note ? s.progressRev + 1 : s.progressRev,
+                mode: "walk",
+              }))
+            }
           >
             Walk it
           </Button>
@@ -322,6 +352,7 @@ export function CompareView({
               setShared((s) => ({
                 ...s,
                 mode: "walk",
+                note: undefined,
                 stop: undefined,
                 progress: Number(e.target.value) / 1000,
                 progressRev: s.progressRev + 1,
@@ -347,6 +378,11 @@ export function CompareView({
         </div>
       </div>
 
+      {shared.note && (
+        <p className="text-sm" role="status">
+          From the saved camera · {shared.note.text}
+        </p>
+      )}
       {selectedVariants.length === 0 ? (
         <p className="rounded-md border border-border p-6 text-center text-sm text-muted-foreground">
           Select two or three variants above to compare them side by side.
@@ -361,7 +397,16 @@ export function CompareView({
               variant={variant}
               picked={variant.id === pickedId}
               shared={shared}
-              onStop={(stop) => setShared((s) => ({ ...s, mode: "walk", stop }))}
+              onNote={(note) =>
+                setShared((s) => ({
+                  ...s,
+                  note,
+                  mode: note.camera.mode,
+                  progress: note.camera.walk?.progress ?? s.progress,
+                  stop: undefined,
+                }))
+              }
+              onStop={(stop) => setShared((s) => ({ ...s, note: undefined, mode: "walk", stop }))}
               onFocusVariant={onFocusVariant}
               onPickVariant={onPickVariant}
             />

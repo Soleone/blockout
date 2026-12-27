@@ -175,12 +175,17 @@ function expandBridge(p: BridgePiece): ExpandedBox[] {
   return out;
 }
 
-function expandStairs(p: StairsPiece): ExpandedBox[] {
+export function stairMeasurements(p: StairsPiece) {
   const riser = p.riser ?? 0.4;
   const dy = p.to[1] - p.from[1];
   const n = Math.max(1, Math.ceil(Math.abs(dy) / riser));
   const dx = p.to[0] - p.from[0];
   const dz = p.to[2] - p.from[2];
+  return { n, dx, dy, dz, rise: Math.abs(dy) / n, tread: Math.max(Math.abs(dx), Math.abs(dz)) / n };
+}
+
+function expandStairs(p: StairsPiece): ExpandedBox[] {
+  const { n, dx, dy, dz } = stairMeasurements(p);
   const alongZ = Math.abs(dz) >= Math.abs(dx);
   const halfW = p.width / 2;
   const material = p.material ?? "step";

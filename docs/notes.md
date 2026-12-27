@@ -96,3 +96,7 @@ Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concep
 ## Review priorities, 2026-12-27
 
 Soleone wants a balance between quickly going from a storyboard to 3D drafts and revisions, making the sketches look better, and designing better reveals, secrets and shortcuts.
+
+## Manual editing, 2026-12-27
+
+Soleone wants functionality for people who are not confident drawing. Make it possible to adjust a sketch directly without drawing freehand. This work is about editing tools, not authoring more levels.

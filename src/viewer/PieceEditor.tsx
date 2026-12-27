@@ -1,0 +1,523 @@
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Minus, Plus, Redo2, Undo2 } from "lucide-react";
+import type { NoteCamera } from "@/annotations/types.ts";
+import { stairMeasurements } from "@/area/expand.ts";
+import { checkArea } from "@/area/checks.ts";
+import type { Area, Bounds, Piece, Vec3 } from "@/area/types.ts";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { keepSketch } from "@/workspace/api.ts";
+import { gamePlayer, type Game } from "@/workspace/types.ts";
+import { dimensions, fitStairs, movePiece, placePiece, presets, turnPiece } from "./pieceEdits.ts";
+import { createAreaViewer, type AreaViewer } from "./scene.ts";
+
+type Placement = (typeof presets)[number] | "landing";
+
+function readDraft(key: string, source: Area) {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (draft?.base === JSON.stringify(source) && Array.isArray(draft.pieces))
+      return draft as { pieces: Piece[]; title: string };
+  } catch {
+    // Storage may be disabled.
+  }
+}
+
+export function PieceEditor({
+  source,
+  game,
+  levelId,
+  onClose,
+  onSave,
+}: {
+  source: Area;
+  game: Game;
+  levelId: string;
+  onClose: () => void;
+  onSave: (games: Game[], variantId: string) => void;
+}) {
+  const draftKey = JSON.stringify(["piece-editor", game.id, levelId, source.id]);
+  const [draft] = useState(() => readDraft(draftKey, source));
+  const [history, setHistory] = useState(() =>
+    draft ? [source.pieces, draft.pieces] : [source.pieces],
+  );
+  const [index, setIndex] = useState(draft ? 1 : 0);
+  const [storageFailed, setStorageFailed] = useState(false);
+  const pieces = history[index];
+  const area = useMemo(() => ({ ...source, pieces }), [source, pieces]);
+  const [selected, setSelected] = useState("");
+  const piece = pieces.find((p) => p.id === selected);
+  const steps = piece?.type === "stairs" && stairMeasurements(piece);
+  const turned = piece && turnPiece(piece);
+  const [placing, setPlacing] = useState<Placement>();
+  const [hint, setHint] = useState("");
+  const [step, setStep] = useState(0.5);
+  const [lit, setLit] = useState(false);
+  const [title, setTitle] = useState(draft?.title ?? "Layout edit");
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [original, setOriginal] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
+  const stage = useRef<HTMLDivElement>(null);
+  const viewer = useRef<AreaViewer | null>(null);
+  const canvas = useRef<HTMLCanvasElement | null>(null);
+  const pose = useRef<NoteCamera | null>(null);
+  const displayed = original ? source : area;
+  const failed = useMemo(
+    () => checkArea(area, gamePlayer(game.player)).checks.filter((c) => !c.ok),
+    [area, game.player],
+  );
+
+  function clearDraft() {
+    try {
+      sessionStorage.removeItem(draftKey);
+    } catch {
+      // Editing also works without storage.
+    }
+  }
+  function remember(next: Piece[], name = title) {
+    if (next === source.pieces) return clearDraft();
+    try {
+      sessionStorage.setItem(
+        draftKey,
+        JSON.stringify({ base: JSON.stringify(source), pieces: next, title: name }),
+      );
+      setStorageFailed(false);
+    } catch {
+      clearDraft();
+      setStorageFailed(true);
+    }
+  }
+
+  function commit(next: Piece[], id: string) {
+    remember(next);
+    setHistory([...history.slice(0, index + 1), next]);
+    setIndex(index + 1);
+    setSelected(id);
+    setPlacing(undefined);
+    setError("");
+    setConfirmExit(false);
+  }
+  function replace(next: Piece) {
+    commit(
+      pieces.map((p) => (p.id === next.id ? next : p)),
+      next.id,
+    );
+  }
+  const pick = useEffectEvent((id: string | undefined, point: Vec3, bounds?: Bounds) => {
+    if (original || saving) return;
+    if (placing === "landing") {
+      if (piece?.type !== "stairs") return;
+      if (!bounds || id === selected)
+        return setHint("Choose another solid surface for the landing.");
+      const fitted = fitStairs(piece, bounds);
+      if (typeof fitted === "string") return setHint(fitted);
+      replace(fitted);
+      return;
+    }
+    if (placing) {
+      const next = placePiece(area, placing, point, step);
+      commit([...pieces, next], next.id);
+      return;
+    }
+    const owner = pieces.find(
+      (p) =>
+        p.id === id ||
+        ((p.type === "wall" || p.type === "tower") && p.openings?.some((o) => o.id === id)),
+    );
+    setSelected(owner?.id ?? "");
+  });
+
+  useLayoutEffect(() => {
+    canvas.current ??= document.createElement("canvas");
+    const v = createAreaViewer(stage.current!, displayed, {
+      canvas: canvas.current,
+      onPiece: pick,
+      eyeHeight: game.player?.eyeHeight,
+    });
+    viewer.current = v;
+    v.setHidePins(true);
+    v.setSecrets(false);
+    if (pose.current) v.applyCamera(pose.current);
+    return () => {
+      pose.current = v.getCurrentCamera();
+      v.dispose();
+      viewer.current = null;
+    };
+  }, [displayed, game.player?.eyeHeight]);
+  useLayoutEffect(() => {
+    viewer.current?.setLit(lit);
+  }, [lit, displayed, game.player?.eyeHeight]);
+  useLayoutEffect(() => {
+    viewer.current?.highlight(
+      original || (placing && placing !== "landing") ? undefined : selected,
+    );
+  }, [selected, displayed, original, placing, game.player?.eyeHeight]);
+  function undo(delta: number) {
+    const next = Math.max(0, Math.min(index + delta, history.length - 1));
+    remember(history[next]);
+    setIndex(next);
+    setConfirmExit(false);
+    setPlacing(undefined);
+    setOriginal(false);
+    setError("");
+  }
+  const key = useEffectEvent((e: KeyboardEvent) => {
+    if (
+      saving ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      (e.target instanceof HTMLElement && e.target.isContentEditable)
+    )
+      return;
+    if (e.key === "Escape") {
+      setPlacing(undefined);
+      setOriginal(false);
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo(e.shiftKey ? 1 : -1);
+    }
+  });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => key(e);
+    const guard = (e: BeforeUnloadEvent) => {
+      if (index > 0) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("beforeunload", guard);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("beforeunload", guard);
+    };
+  }, [index]);
+  async function save() {
+    if (!index || saving || !title.trim()) return;
+    setSaving(true);
+    try {
+      const result = await keepSketch(game.id, levelId, { ...area, title: title.trim() });
+      clearDraft();
+      onSave(result.games, result.variantId);
+    } catch (e) {
+      setError((e as Error).message);
+      setSaving(false);
+    }
+  }
+  function nudge(delta: Vec3) {
+    if (piece) replace(movePiece(piece, delta));
+  }
+  const referenced =
+    piece &&
+    (area.interactives.some((i) => i.opens === piece.id) ||
+      area.stops.some((s) =>
+        s.sees?.some(
+          (t) =>
+            t.target === piece.id ||
+            ((piece.type === "wall" || piece.type === "tower") &&
+              piece.openings?.some((o) => o.id && o.id === t.target)),
+        ),
+      ));
+  return (
+    <section className="space-y-4">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="mr-auto font-heading text-xl font-semibold">Edit pieces · {source.title}</h1>
+        <Button variant="outline" size="sm" disabled={!index || saving} onClick={() => undo(-1)}>
+          <Undo2 />
+          Undo
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={index === history.length - 1 || saving}
+          onClick={() => undo(1)}
+        >
+          <Redo2 />
+          Redo
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={!index || saving}
+          aria-pressed={original}
+          onClick={() => setOriginal(!original)}
+        >
+          {original ? "Back to edits" : "Show original"}
+        </Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          disabled={saving}
+          onClick={() => (index ? setConfirmExit(true) : onClose())}
+        >
+          Close
+        </Button>
+      </header>
+      {storageFailed && index > 0 && (
+        <p role="alert">Draft recovery is unavailable. Save before leaving this page.</p>
+      )}
+      {draft && history[1] === draft.pieces && index === 1 && (
+        <p role="status" className="text-sm">
+          Recovered edits from this tab. Undo returns to the saved sketch.
+        </p>
+      )}
+      {confirmExit && (
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded border p-2 text-sm">
+          Discard your unsaved edits?
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={saving}
+            onClick={() => {
+              clearDraft();
+              onClose();
+            }}
+          >
+            Discard edits
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setConfirmExit(false)}>
+            Keep editing
+          </Button>
+        </div>
+      )}
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="space-y-2 lg:sticky lg:top-16">
+          <div className="flex flex-wrap gap-1">
+            <Button
+              size="sm"
+              variant={!placing ? "default" : "outline"}
+              onClick={() => setPlacing(undefined)}
+            >
+              Select
+            </Button>
+            {presets.map((kind) => (
+              <Button
+                key={kind}
+                size="sm"
+                disabled={original || saving}
+                variant={placing === kind ? "default" : "outline"}
+                onClick={() => setPlacing(placing === kind ? undefined : kind)}
+              >
+                <Plus />
+                {kind}
+              </Button>
+            ))}
+          </div>
+          <p role="status" className="text-sm text-muted-foreground">
+            {original
+              ? "Original · preview only"
+              : placing === "landing"
+                ? hint ||
+                  "Click the destination platform to fit the stairs to its nearest edge. Esc cancels."
+                : placing
+                  ? `Click a surface to place a ${placing.toLowerCase()} on the ${step} m grid. Esc cancels.`
+                  : "Click a piece or choose it from the list. Drag to orbit, right-drag to pan."}
+          </p>
+          <div
+            ref={stage}
+            className="ld-stage h-[51vh] min-h-72 rounded-md border lg:h-[62vh]"
+            aria-label="Editable level sketch"
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => viewer.current?.setOrbit({ yaw: 0, pitch: 1.54 })}
+            >
+              North up
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                viewer.current?.setOrbit({
+                  target: source.overview?.target ?? [0, 0, 0],
+                  yaw: source.overview?.yaw ?? 0.62,
+                  pitch: source.overview?.pitch ?? 0.62,
+                  dist: source.overview?.dist ?? 55,
+                })
+              }
+            >
+              Reset view
+            </Button>
+            <Button
+              size="sm"
+              aria-pressed={lit}
+              variant={lit ? "default" : "outline"}
+              onClick={() => setLit(!lit)}
+            >
+              Light
+            </Button>
+            <span className="ml-auto text-sm">
+              {index} unsaved {index === 1 ? "edit" : "edits"}
+            </span>
+          </div>
+        </div>
+        <aside className="min-w-0 space-y-4">
+          <fieldset disabled={original || saving} className="min-w-0 space-y-3 disabled:opacity-60">
+            <label className="block text-sm font-medium">
+              Selected piece
+              <select
+                className="mt-1 h-9 w-full rounded-md border bg-background px-2"
+                value={piece?.id ?? ""}
+                onChange={(e) => {
+                  setSelected(e.target.value);
+                  setPlacing(undefined);
+                }}
+              >
+                <option value="">Choose a piece…</option>
+                {pieces.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.id} · {p.type}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="flex items-center gap-1">
+              <span className="mr-auto text-sm">Step</span>
+              {[0.1, 0.5, 1, 2].map((n) => (
+                <Button
+                  key={n}
+                  size="sm"
+                  aria-pressed={step === n}
+                  variant={step === n ? "default" : "outline"}
+                  onClick={() => setStep(n)}
+                >
+                  {n} m
+                </Button>
+              ))}
+            </div>
+            {piece && (
+              <>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ["West", [-step, 0, 0]],
+                      ["North", [0, 0, -step]],
+                      ["East", [step, 0, 0]],
+                      ["Lower", [0, -step, 0]],
+                      ["South", [0, 0, step]],
+                      ["Raise", [0, step, 0]],
+                    ] as [string, Vec3][]
+                  ).map(([label, d]) => (
+                    <Button key={label} variant="outline" size="sm" onClick={() => nudge(d)}>
+                      {label}
+                    </Button>
+                  ))}
+                </div>
+                {piece.type === "stairs" && (
+                  <Button
+                    size="sm"
+                    className="mr-1"
+                    variant={placing === "landing" ? "default" : "outline"}
+                    onClick={() => {
+                      setHint("");
+                      setPlacing(placing === "landing" ? undefined : "landing");
+                    }}
+                  >
+                    Fit to landing
+                  </Button>
+                )}
+                {turned && (
+                  <Button size="sm" variant="outline" onClick={() => replace(turned)}>
+                    Turn 90° clockwise
+                  </Button>
+                )}
+                {steps && (
+                  <p className="text-sm text-muted-foreground">
+                    {steps.n} {steps.n === 1 ? "step" : "steps"} · {steps.rise.toFixed(2)} m rise ·{" "}
+                    {steps.tread.toFixed(2)} m tread
+                    {steps.rise > steps.tread && (
+                      <strong className="block text-foreground">
+                        Steeper than 45°. Extend the start for a gentler climb.
+                      </strong>
+                    )}
+                  </p>
+                )}
+                {dimensions(piece).map((d) => (
+                  <div key={d.label} className="flex items-center gap-2 text-sm">
+                    <span className="mr-auto">{d.label}</span>
+                    <Button
+                      size="icon-sm"
+                      variant="outline"
+                      aria-label={"Decrease " + d.label}
+                      disabled={!d.change(-step)}
+                      onClick={() => replace(d.change(-step)!)}
+                    >
+                      <Minus />
+                    </Button>
+                    <span className="min-w-14 text-center tabular-nums">{d.metres} m</span>
+                    <Button
+                      size="icon-sm"
+                      variant="outline"
+                      aria-label={"Increase " + d.label}
+                      onClick={() => replace(d.change(step)!)}
+                    >
+                      <Plus />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!referenced || pieces.length === 1}
+                  onClick={() =>
+                    commit(
+                      pieces.filter((p) => p.id !== piece.id),
+                      "",
+                    )
+                  }
+                >
+                  Remove piece
+                </Button>
+                {referenced && (
+                  <p className="text-xs text-muted-foreground">
+                    A sightline or interaction depends on this piece.
+                  </p>
+                )}
+              </>
+            )}
+          </fieldset>
+          <div className="space-y-1 border-t pt-3 text-sm" aria-live="polite">
+            <strong>
+              {failed.length
+                ? `${failed.length} ${failed.length === 1 ? "check" : "checks"} failed`
+                : "All geometry checks pass"}
+            </strong>
+            {failed.map((c) => (
+              <p className="text-destructive" key={c.id}>
+                {c.label} · {c.detail}
+              </p>
+            ))}
+            <p className="text-xs text-muted-foreground">
+              Routes, stops and neighboring pieces stay in place. Check their fit before saving.
+            </p>
+          </div>
+          <div className="space-y-2 border-t pt-3">
+            <Input
+              disabled={saving}
+              aria-label="Variant name"
+              value={title}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                remember(pieces, e.target.value);
+              }}
+            />
+            <Button
+              className="w-full"
+              disabled={!index || saving || !title.trim() || original}
+              onClick={() => void save()}
+            >
+              Save as new variant
+            </Button>
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+          </div>
+        </aside>
+      </div>
+    </section>
+  );
+}

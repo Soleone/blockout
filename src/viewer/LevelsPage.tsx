@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
+import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import {
@@ -252,6 +253,7 @@ export function LevelsPage({
       ? [level.picked, ...ids.filter((id) => id !== level.picked).slice(-2)]
       : ids.slice(-3);
   }, [customCompare, level]);
+  const [editing, setEditing] = useState(false);
   const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
@@ -330,7 +332,7 @@ export function LevelsPage({
   }, []);
 
   useEffect(() => {
-    if (compareMode || !area) return;
+    if (editing || compareMode || !area) return;
     const el = stageRef.current;
     if (!el) return;
     const viewer = createAreaViewer(el, area, {
@@ -347,13 +349,13 @@ export function LevelsPage({
       viewer.dispose();
       viewerRef.current = null;
     };
-  }, [area, compareMode, handleSelectNoteById, game.player?.eyeHeight]);
+  }, [editing, area, compareMode, handleSelectNoteById, game.player?.eyeHeight]);
 
   // Re-apply pins whenever the viewer is recreated.
   useEffect(() => {
     viewerRef.current?.setNotes(notes, selectedNoteId);
     viewerRef.current?.setDraftPoint(draftPick?.point ?? null);
-  }, [area, notes, selectedNoteId, draftPick]);
+  }, [editing, area, notes, selectedNoteId, draftPick]);
 
   if (!route.levelId) {
     return (
@@ -572,6 +574,19 @@ export function LevelsPage({
     setCustomCompare({ levelId: level.id, ids: next });
   };
 
+  if (editing && area && level)
+    return (
+      <PieceEditor
+        source={area}
+        game={game}
+        levelId={level.id}
+        onClose={() => setEditing(false)}
+        onSave={(games, variantId) => {
+          onGamesChange(games);
+          onNavigate({ game: game.id, section: "levels", levelId: level.id, variantId });
+        }}
+      />
+    );
   const openNoteCount = notes.filter((n) => n.status !== "done").length;
 
   return (
@@ -604,6 +619,11 @@ export function LevelsPage({
               void handleOpenFile(e);
             }}
           />
+          {level && !compareMode && area && area.id === activeVariantId && (
+            <Button size="sm" disabled={!!draftPick} onClick={() => setEditing(true)}>
+              Edit pieces
+            </Button>
+          )}
           {level ? (
             <VariantMenu
               variants={level.variants}

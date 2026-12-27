@@ -1,4 +1,4 @@
-import { expandArea } from "./expand.ts";
+import { expandArea, stairMeasurements } from "./expand.ts";
 import {
   DEFAULT_PLAYER,
   type Area,
@@ -365,10 +365,7 @@ function checkRoutesAndGeometry(
   // 1. Check declared stairs risers directly
   for (const piece of area.pieces) {
     if (piece.type !== "stairs") continue;
-    const riser = piece.riser ?? 0.4;
-    const dy = Math.abs(piece.to[1] - piece.from[1]);
-    const n = Math.max(1, Math.ceil(dy / riser));
-    const actualRiser = dy / n;
+    const { rise: actualRiser } = stairMeasurements(piece);
     if (actualRiser > player.maxStep + 1e-4) {
       focus.steps ??= { point: piece.from };
       stepIssues.push(`${piece.id} riser ${actualRiser.toFixed(2)} m > ${player.maxStep} m`);

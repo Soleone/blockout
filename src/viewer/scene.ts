@@ -4,7 +4,7 @@ import { locateOnRoute } from "@/area/checks.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "@/area/palette.ts";
 import { expandArea } from "@/area/expand.ts";
 import { DEFAULT_PLAYER } from "@/area/types.ts";
-import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
+import type { Area, Bounds, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
 import {
   advanceTour,
   MAX_ORBIT_DIST,
@@ -40,6 +40,8 @@ interface OrbitParams {
 }
 
 export interface AreaViewer {
+  getCurrentCamera: () => NoteCamera;
+  highlight: (id?: string) => void;
   setMode: (mode: ViewerMode) => void;
   setLit: (lit: boolean) => void;
   setSecrets: (secrets: boolean) => void;
@@ -57,6 +59,8 @@ export interface AreaViewer {
 }
 
 interface ViewerCallbacks {
+  canvas?: HTMLCanvasElement;
+  onPiece?: (id: string | undefined, point: Vec3, bounds?: Bounds) => void;
   eyeHeight?: number;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
@@ -100,7 +104,11 @@ export function createAreaViewer(
   const eyeHeight = callbacks.eyeHeight ?? DEFAULT_PLAYER.eyeHeight;
   const expanded = expandArea(area);
 
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({
+    canvas: callbacks.canvas,
+    antialias: true,
+    preserveDrawingBuffer: true,
+  });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.18;
@@ -180,6 +188,7 @@ export function createAreaViewer(
     materialKey: string;
     litMat: THREE.MeshStandardMaterial;
   }[] = [];
+  let highlighted: string | undefined;
   const nearObjects: THREE.Object3D[] = [];
   const xrayObjects: THREE.Object3D[] = [];
   const statefulObjects: { pieceId: string; state: "closed" | "open"; obj: THREE.Object3D }[] = [];
@@ -222,7 +231,7 @@ export function createAreaViewer(
   const addExpandedBox = (box: ExpandedBox) => {
     const [x0, x1, y0, y1, z0, z1] = box.bounds;
     const geom = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
-    addShape(
+    const group = addShape(
       geom,
       [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2],
       box.material,
@@ -230,6 +239,7 @@ export function createAreaViewer(
       box.state,
       box.pieceId,
     );
+    group.children[0].userData.bounds = box.bounds;
   };
 
   for (const box of expanded.boxes) {
@@ -282,6 +292,7 @@ export function createAreaViewer(
       new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(pts, 3)),
       lineMat,
     );
+    segs.userData.pieceId = lad.pieceId;
     scene.add(segs);
     if (lad.tag === "hidden" || lad.tag === "secret") xrayObjects.push(segs);
   }
@@ -512,7 +523,8 @@ export function createAreaViewer(
       st.obj.visible = st.state === "open" ? isOpen : !isOpen;
     }
 
-    for (const obj of nearObjects) obj.visible = eyeMode;
+    for (const obj of nearObjects)
+      obj.visible = eyeMode || (!!highlighted && obj.children[0].userData.pieceId === highlighted);
     for (const rl of routeLines) {
       rl.line.visible = !eyeMode && (rl.kind === "main" || showSecrets);
     }
@@ -891,8 +903,34 @@ export function createAreaViewer(
     notify();
   };
 
+  const selection = new THREE.Box3();
+  const outline = new THREE.Box3Helper(selection, 0xffaf24);
+  outline.visible = false;
+  outline.renderOrder = 100;
+  const outlineMaterial = outline.material as THREE.LineBasicMaterial;
+  outlineMaterial.depthTest = false;
+  outlineMaterial.toneMapped = false;
+  if (callbacks.onPiece) scene.add(outline);
+
+  function highlight(id?: string) {
+    highlighted = id;
+    selection.makeEmpty();
+    if (id) {
+      scene.traverse((obj) => {
+        if (
+          obj.userData.pieceId === id &&
+          (obj.parent?.visible || nearObjects.includes(obj.parent!))
+        )
+          selection.expandByObject(obj);
+      });
+    }
+    outline.visible = !selection.isEmpty();
+    if (outline.visible) selection.expandByScalar(0.05);
+    draw();
+  }
+
   const pickSpot = (clientX: number, clientY: number) => {
-    if (!callbacks.onPickSpot) return;
+    if (!callbacks.onPickSpot && !callbacks.onPiece) return;
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -901,13 +939,23 @@ export function createAreaViewer(
     const visibleMeshes = shapes
       .filter((s) => s.group.visible && s.mesh.visible)
       .map((s) => s.mesh);
-    const hits = raycaster.intersectObjects(visibleMeshes, false);
+    const targets: THREE.Object3D[] = visibleMeshes;
+    if (callbacks.onPiece) {
+      raycaster.params.Line.threshold = 0.16;
+      for (const obj of scene.children) if (obj.visible && obj.userData.pieceId) targets.push(obj);
+    }
+    const hits = raycaster.intersectObjects(targets, false);
     if (hits.length === 0) return;
 
     const hit = hits[0];
     const point: Vec3 = [round(hit.point.x), round(hit.point.y), round(hit.point.z)];
     const pieceId =
       typeof hit.object.userData.pieceId === "string" ? hit.object.userData.pieceId : undefined;
+    if (callbacks.onPiece) {
+      callbacks.onPiece(pieceId, point, hit.object.userData.bounds);
+      return;
+    }
+    if (!callbacks.onPickSpot) return;
     renderer.render(scene, camera);
     const beforeImage = renderer.domElement.toDataURL("image/png");
     callbacks.onPickSpot({
@@ -1086,6 +1134,16 @@ export function createAreaViewer(
     for (const { el } of interactiveEls) el.remove();
     for (const { el } of notePinEls) el.remove();
     draftPinEl.remove();
+    outline.dispose();
+    sun.shadow.dispose();
+    scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh || obj instanceof THREE.Line) {
+        obj.geometry.dispose();
+        obj.material.dispose();
+      }
+    });
+    for (const shape of shapes) shape.litMat.dispose();
+    plainMat.dispose();
     renderer.dispose();
     renderer.domElement.remove();
   };
@@ -1096,6 +1154,8 @@ export function createAreaViewer(
     setSecrets,
     setProgress,
     toggleTour,
+    getCurrentCamera,
+    highlight,
     selectStop,
     selectStopById,
     setOrbit,

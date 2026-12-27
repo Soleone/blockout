@@ -95,7 +95,7 @@ export function AppHeader({
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-13 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
+    <header className="sticky top-0 z-30 flex h-13 shrink-0 items-center gap-1 sm:gap-2 border-b border-border bg-background/95 px-2 backdrop-blur sm:px-6">
       <div className="flex items-center gap-1.5">
         <Select
           value={activeGame.id}
@@ -103,8 +103,12 @@ export function AppHeader({
             if (value) onSelectGame(value);
           }}
         >
-          <SelectTrigger aria-label="Active game" size="sm" className="max-w-44">
-            <Gamepad2 className="size-3.5 shrink-0 text-muted-foreground" />
+          <SelectTrigger
+            aria-label="Active game"
+            size="sm"
+            className="max-w-28 max-[380px]:max-w-16 sm:max-w-44"
+          >
+            <Gamepad2 className="max-[380px]:hidden size-3.5 shrink-0 text-muted-foreground" />
             <SelectValue>{activeGame.name}</SelectValue>
           </SelectTrigger>
           <SelectContent align="start">
@@ -133,7 +137,7 @@ export function AppHeader({
         </Tooltip>
       </div>
 
-      <Separator orientation="vertical" className="mx-1 h-5" />
+      <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
 
       <nav aria-label="Sections" className="flex items-center gap-1">
         <Button
@@ -142,7 +146,7 @@ export function AppHeader({
           aria-current={route.section === "stories" ? "page" : undefined}
           onClick={() => onSelectTab("stories")}
         >
-          <BookOpen data-icon="inline-start" />
+          <BookOpen className="hidden sm:block" data-icon="inline-start" />
           Storyboards
         </Button>
         <Button
@@ -151,7 +155,7 @@ export function AppHeader({
           aria-current={route.section === "levels" ? "page" : undefined}
           onClick={() => onSelectTab("levels")}
         >
-          <Box data-icon="inline-start" />
+          <Box className="hidden sm:block" data-icon="inline-start" />
           Levels
         </Button>
       </nav>

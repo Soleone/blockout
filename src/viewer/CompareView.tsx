@@ -1,0 +1,289 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, CheckCircle2, AlertTriangle } from "lucide-react";
+import { loadNotes } from "@/annotations/api.ts";
+import { loadAreaById, type AreaSummary } from "@/viewer/catalog.ts";
+import { checkArea } from "@/area/checks.ts";
+import type { Area } from "@/area/types.ts";
+import { Button } from "@/components/ui/button";
+import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
+
+interface SharedViewControls {
+  mode: "above" | "walk";
+  lit: boolean;
+  secrets: boolean;
+  progress: number;
+  progressRev: number;
+}
+
+interface CompareCardProps {
+  areaId: string;
+  shared: SharedViewControls;
+  onFocusArea: (area: Area) => void;
+}
+
+function CompareCard({ areaId, shared, onFocusArea }: CompareCardProps) {
+  const [area, setArea] = useState<Area | null>(null);
+  const [openNotes, setOpenNotes] = useState(0);
+  const [viewerState, setViewerState] = useState<ViewerState>({
+    mode: shared.mode,
+    lit: shared.lit,
+    secrets: shared.secrets,
+    selectedStop: 0,
+    progress: shared.progress,
+  });
+
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const viewerRef = useRef<AreaViewer | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setArea(null);
+    void Promise.all([loadAreaById(areaId), loadNotes(areaId)]).then(([loaded, notesResult]) => {
+      if (cancelled) return;
+      setArea(loaded);
+      setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done").length);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [areaId]);
+
+  const report = useMemo(() => (area ? checkArea(area) : null), [area]);
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || !area) return;
+    const viewer = createAreaViewer(el, area, {
+      onStateChange: (next) => setViewerState(next),
+    });
+    viewer.setMode(shared.mode);
+    viewer.setLit(shared.lit);
+    viewer.setSecrets(shared.secrets);
+    viewerRef.current = viewer;
+    return () => {
+      viewer.dispose();
+      viewerRef.current = null;
+    };
+    // Initial sync happens on mount; subsequent shared control changes sync below without rebuilding WebGL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [area]);
+
+  useEffect(() => {
+    viewerRef.current?.setMode(shared.mode);
+  }, [shared.mode]);
+
+  useEffect(() => {
+    viewerRef.current?.setLit(shared.lit);
+  }, [shared.lit]);
+
+  useEffect(() => {
+    viewerRef.current?.setSecrets(shared.secrets);
+  }, [shared.secrets]);
+
+  useEffect(() => {
+    if (shared.progressRev === 0) return;
+    viewerRef.current?.setProgress(shared.progress);
+  }, [shared.progress, shared.progressRev]);
+
+  if (!area || !report) {
+    return (
+      <div className="flex h-[520px] items-center justify-center rounded-md border border-border bg-card text-sm text-muted-foreground">
+        Loading {areaId}...
+      </div>
+    );
+  }
+
+  const failedChecks = report.checks.filter((c) => !c.ok);
+  const pacingCheck = report.checks.find((c) => c.category === "pacing");
+  const activeStop = area.stops[viewerState.selectedStop];
+
+  return (
+    <article className="flex flex-col gap-3 rounded-md border border-border bg-card p-3">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h2 className="truncate font-heading text-lg font-semibold">{area.title}</h2>
+            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+              {area.id}
+            </span>
+          </div>
+          <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{area.brief}</p>
+        </div>
+        <Button variant="outline" size="sm" className="shrink-0" onClick={() => onFocusArea(area)}>
+          Open
+          <ArrowUpRight className="size-3.5" />
+        </Button>
+      </div>
+
+      <div
+        ref={stageRef}
+        className="ld-stage h-[340px] w-full rounded border border-border"
+        aria-label={`3D sketch of ${area.title}`}
+      />
+
+      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+        {failedChecks.length === 0 ? (
+          <span className="inline-flex items-center gap-1 font-medium text-foreground">
+            <CheckCircle2 className="size-3.5 text-primary" />
+            All {report.checks.length} checks pass
+          </span>
+        ) : (
+          <span className="inline-flex items-center gap-1 font-medium text-destructive">
+            <AlertTriangle className="size-3.5" />
+            {failedChecks.length} failed
+          </span>
+        )}
+        {pacingCheck ? <span className="text-muted-foreground">· {pacingCheck.detail}</span> : null}
+        <span className="text-muted-foreground">
+          · {area.stops.length} stops · {area.interactives.length} interactives
+        </span>
+        {openNotes > 0 ? (
+          <span className="font-medium text-primary">· {openNotes} open notes</span>
+        ) : null}
+      </div>
+
+      {failedChecks.length > 0 ? (
+        <ul className="space-y-0.5 text-xs text-destructive">
+          {failedChecks.slice(0, 3).map((c) => (
+            <li key={c.id}>
+              {c.label}: {c.detail}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      <div className="space-y-1.5 border-t border-border pt-2">
+        <div className="flex flex-wrap gap-1">
+          {area.stops.map((stop, idx) => {
+            const active = idx === viewerState.selectedStop;
+            return (
+              <Button
+                key={stop.id}
+                variant={active ? "default" : "outline"}
+                size="xs"
+                onClick={() => viewerRef.current?.selectStop(idx)}
+              >
+                {idx + 1}. {stop.name}
+              </Button>
+            );
+          })}
+        </div>
+        {activeStop ? <p className="text-xs text-muted-foreground">{activeStop.text}</p> : null}
+      </div>
+    </article>
+  );
+}
+
+interface CompareViewProps {
+  catalog: AreaSummary[];
+  selectedIds: string[];
+  onToggleId: (id: string) => void;
+  onFocusArea: (area: Area) => void;
+}
+
+const MAX_COMPARE = 3;
+
+export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: CompareViewProps) {
+  const [shared, setShared] = useState<SharedViewControls>({
+    mode: "above",
+    lit: false,
+    secrets: true,
+    progress: 0,
+    progressRev: 0,
+  });
+
+  const gridClass =
+    selectedIds.length <= 2
+      ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
+      : "grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3";
+
+  return (
+    <section className="mt-4 flex flex-col gap-4 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card p-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-medium text-muted-foreground">
+            Compare ({selectedIds.length}/{MAX_COMPARE}):
+          </span>
+          {catalog.map((item) => {
+            const active = selectedIds.includes(item.id);
+            const disabled = !active && selectedIds.length >= MAX_COMPARE;
+            return (
+              <Button
+                key={item.id}
+                variant={active ? "default" : "outline"}
+                size="sm"
+                disabled={disabled}
+                aria-pressed={active}
+                onClick={() => onToggleId(item.id)}
+              >
+                {item.title}
+              </Button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant={shared.mode === "above" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={shared.mode === "above"}
+            onClick={() => setShared((s) => ({ ...s, mode: "above" }))}
+          >
+            From above
+          </Button>
+          <Button
+            variant={shared.mode === "walk" ? "default" : "outline"}
+            size="sm"
+            aria-pressed={shared.mode === "walk"}
+            onClick={() => setShared((s) => ({ ...s, mode: "walk" }))}
+          >
+            Walk it
+          </Button>
+          <input
+            type="range"
+            min={0}
+            max={1000}
+            value={Math.round(shared.progress * 1000)}
+            aria-label="Sync route position across compared areas"
+            className="h-8 w-36 accent-primary"
+            onChange={(e) =>
+              setShared((s) => ({
+                ...s,
+                progress: Number(e.target.value) / 1000,
+                progressRev: s.progressRev + 1,
+              }))
+            }
+          />
+          <Button
+            variant={shared.lit ? "default" : "outline"}
+            size="sm"
+            aria-pressed={shared.lit}
+            onClick={() => setShared((s) => ({ ...s, lit: !s.lit }))}
+          >
+            Light
+          </Button>
+          <Button
+            variant={shared.secrets ? "default" : "outline"}
+            size="sm"
+            aria-pressed={shared.secrets}
+            onClick={() => setShared((s) => ({ ...s, secrets: !s.secrets }))}
+          >
+            Secrets
+          </Button>
+        </div>
+      </div>
+
+      {selectedIds.length === 0 ? (
+        <p className="rounded-md border border-border p-6 text-center text-sm text-muted-foreground">
+          Pick two or three areas above to compare them side by side.
+        </p>
+      ) : (
+        <div className={gridClass}>
+          {selectedIds.map((id) => (
+            <CompareCard key={id} areaId={id} shared={shared} onFocusArea={onFocusArea} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}

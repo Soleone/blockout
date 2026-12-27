@@ -17,6 +17,7 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - Don't depend on paid image generation. A setting that ignores cost can come later.
 - Notes on any spot in the scene, which tell the agent what to adjust. Changing shapes by hand (extending a path, shortening something) only if that turns out not to be quick enough.
 - Sketches point out what can be interacted with, such as "this lever opens the shortcut", from the first stage.
+- Compare different area versions side by side directly in the app (to pick, adjust, or mix them and test right away with notes), rather than opening separate standalone HTML files.
 
 ## Proposed, not decided
 

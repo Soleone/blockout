@@ -1,4 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join, resolve } from "node:path";
 import type { Plugin } from "vite-plus";
@@ -45,6 +52,24 @@ export function annotationsPlugin(areasDir = resolve(import.meta.dirname, "../..
         }
 
         try {
+          // GET /api/areas
+          if (pathname === "/api/areas" && req.method === "GET") {
+            if (!existsSync(areasDir)) return sendJson(res, 200, []);
+            const areas = readdirSync(areasDir)
+              .filter((f) => f.endsWith(".json") && !f.endsWith(".notes.json"))
+              .sort()
+              .flatMap((file) => {
+                try {
+                  const parsed = JSON.parse(readFileSync(join(areasDir, file), "utf8")) as Area;
+                  if (!parsed?.id || !parsed?.title) return [];
+                  return [{ id: parsed.id, title: parsed.title, brief: parsed.brief ?? "" }];
+                } catch {
+                  return [];
+                }
+              });
+            return sendJson(res, 200, areas);
+          }
+
           // GET /api/area/:id
           const areaMatch = /^\/api\/area\/([^/]+)$/.exec(pathname);
           if (areaMatch && req.method === "GET") {

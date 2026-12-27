@@ -1,5 +1,13 @@
 import { expandArea, toUnrealCoords } from "./expand.ts";
-import type { Area, Bounds, ExpandedLadder, Material, Vec3 } from "./types.ts";
+import {
+  DEFAULT_PLAYER,
+  type Area,
+  type Bounds,
+  type ExpandedLadder,
+  type Material,
+  type PlayerSpec,
+  type Vec3,
+} from "./types.ts";
 
 type UnrealShape = "cube" | "cone";
 
@@ -187,5 +195,155 @@ export function buildUnrealManifest(area: Area): UnrealManifest {
     playerStart: resolvePlayerStart(area),
     actors,
     lights,
+  };
+}
+
+interface UnrealWalkPlayer {
+  radiusCm: number;
+  halfHeightCm: number;
+  heightCm: number;
+  maxStepCm: number;
+  walkSpeedCmS: number;
+  maxJumpDistCm: number;
+  maxJumpHeightCm: number;
+}
+
+interface UnrealWalkSegment {
+  from: Vec3;
+  to: Vec3;
+  kind: "walk" | "lift" | "ladder";
+  interactiveId?: string;
+}
+
+interface UnrealWalkRoute {
+  id: string;
+  kind: "main" | "side";
+  segments: UnrealWalkSegment[];
+}
+
+interface UnrealWalkInteractive {
+  id: string;
+  kind: "lever" | "lift" | "trigger";
+  at: Vec3;
+  to?: Vec3;
+  opens?: string;
+}
+
+interface UnrealWalkStairs {
+  id: string;
+  bottom: Vec3;
+  top: Vec3;
+  riserCm: number;
+  steps: number;
+}
+
+interface UnrealWalkPlan {
+  version: 1;
+  areaId: string;
+  title: string;
+  player: UnrealWalkPlayer;
+  playerStart: UnrealPlayerStart;
+  routes: UnrealWalkRoute[];
+  interactives: UnrealWalkInteractive[];
+  stairs: UnrealWalkStairs[];
+}
+
+function dist3(a: Vec3, b: Vec3): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+}
+
+function dist2XZ(a: Vec3, b: Vec3): number {
+  return Math.hypot(a[0] - b[0], a[2] - b[2]);
+}
+
+function roundVec(v: Vec3): Vec3 {
+  return [round2(v[0]), round2(v[1]), round2(v[2])];
+}
+
+export function buildWalkPlan(area: Area, playerOverrides?: Partial<PlayerSpec>): UnrealWalkPlan {
+  const expanded = expandArea(area);
+  const p: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
+
+  const routes: UnrealWalkRoute[] = area.routes.map((route) => {
+    const segments: UnrealWalkSegment[] = [];
+    for (let i = 0; i < route.points.length - 1; i++) {
+      const a = route.points[i];
+      const b = route.points[i + 1];
+
+      const lift = area.interactives.find((inter) => {
+        if (inter.kind !== "lift" || !inter.to) return false;
+        return (
+          (dist3(a, inter.at) < 1.2 && dist3(b, inter.to) < 1.2) ||
+          (dist3(a, inter.to) < 1.2 && dist3(b, inter.at) < 1.2)
+        );
+      });
+
+      const ladder =
+        !lift && Math.abs(a[1] - b[1]) >= 1.0
+          ? expanded.ladders.find((lad) => {
+              const la: Vec3 = [lad.at[0], a[1], lad.at[1]];
+              const lb: Vec3 = [lad.at[0], b[1], lad.at[1]];
+              const yLo = Math.min(a[1], b[1]);
+              const yHi = Math.max(a[1], b[1]);
+              return (
+                dist2XZ(a, la) < 1.2 &&
+                dist2XZ(b, lb) < 1.2 &&
+                yLo >= lad.y[0] - 0.5 &&
+                yHi <= lad.y[1] + 0.5
+              );
+            })
+          : undefined;
+
+      segments.push({
+        from: roundVec(toUnrealCoords(a)),
+        to: roundVec(toUnrealCoords(b)),
+        kind: lift ? "lift" : ladder ? "ladder" : "walk",
+        interactiveId: lift?.id ?? ladder?.pieceId,
+      });
+    }
+    return { id: route.id, kind: route.kind, segments };
+  });
+
+  const interactives: UnrealWalkInteractive[] = area.interactives.map((inter) => ({
+    id: inter.id,
+    kind: inter.kind,
+    at: roundVec(toUnrealCoords(inter.at)),
+    to: inter.to ? roundVec(toUnrealCoords(inter.to)) : undefined,
+    opens: inter.opens,
+  }));
+
+  const stairs: UnrealWalkStairs[] = [];
+  for (const piece of area.pieces) {
+    if (piece.type !== "stairs") continue;
+    const dy = Math.abs(piece.to[1] - piece.from[1]);
+    const steps = Math.max(1, Math.ceil(dy / (piece.riser ?? 0.4)));
+    const low = piece.from[1] <= piece.to[1] ? piece.from : piece.to;
+    const high = piece.from[1] <= piece.to[1] ? piece.to : piece.from;
+    stairs.push({
+      id: piece.id,
+      bottom: roundVec(toUnrealCoords(low)),
+      top: roundVec(toUnrealCoords(high)),
+      riserCm: round2((dy / steps) * 100),
+      steps,
+    });
+  }
+
+  return {
+    version: 1,
+    areaId: area.id,
+    title: area.title,
+    player: {
+      radiusCm: round2(p.radius * 100),
+      halfHeightCm: round2((p.height * 100) / 2),
+      heightCm: round2(p.height * 100),
+      maxStepCm: round2(p.maxStep * 100),
+      walkSpeedCmS: round2(p.walkSpeed * 100),
+      maxJumpDistCm: round2(p.maxJumpDist * 100),
+      maxJumpHeightCm: round2(p.maxJumpHeight * 100),
+    },
+    playerStart: resolvePlayerStart(area),
+    routes,
+    interactives,
+    stairs,
   };
 }

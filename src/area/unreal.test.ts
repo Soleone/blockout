@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import type { Area } from "./types.ts";
-import { buildUnrealManifest } from "./unreal.ts";
+import { buildUnrealManifest, buildWalkPlan } from "./unreal.ts";
 
 const sunkenBellPath = resolve(import.meta.dirname, "../../areas/sunken-bell.json");
 function loadSunkenBell(): Area {
@@ -60,5 +60,30 @@ describe("Unreal greybox manifest", () => {
     expect(manifest.playerStart.at).toEqual([-2300, 1150, 1896]);
     // Second main route point is [-16, 18, 11.5] -> UE (-1600, 1150, 1800) => +X => yaw 0
     expect(manifest.playerStart.yaw).toBe(0);
+  });
+
+  test("unreal.walk-plan: converts player spec, routes, lifts, ladders, and stairs to Unreal cm", () => {
+    const plan = buildWalkPlan(loadSunkenBell());
+
+    expect(plan.player).toEqual({
+      radiusCm: 35,
+      halfHeightCm: 95,
+      heightCm: 190,
+      maxStepCm: 45,
+      walkSpeedCmS: 600,
+      maxJumpDistCm: 500,
+      maxJumpHeightCm: 90,
+    });
+
+    const main = plan.routes.find((r) => r.id === "main");
+    const side = plan.routes.find((r) => r.id === "side");
+    expect(main?.segments.some((s) => s.kind === "lift" && s.interactiveId === "tower-lift")).toBe(
+      true,
+    );
+    expect(
+      side?.segments.some((s) => s.kind === "ladder" && s.interactiveId === "secret-ladder"),
+    ).toBe(true);
+    expect(plan.stairs.map((s) => s.id)).toEqual(["west-stairs", "east-stairs", "water-stairs"]);
+    expect(plan.stairs.every((s) => s.riserCm === 40 && s.bottom[2] < s.top[2])).toBe(true);
   });
 });

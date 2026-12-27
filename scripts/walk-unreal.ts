@@ -188,6 +188,26 @@ async function main() {
   );
   console.log(`Foundation checkArea: ${foundation.ok ? "ALL PASS" : "HAS FAILURES"}`);
 
+  if (report.interactives) {
+    const ic = report.interactives;
+    console.log(`\nInteractives (GameMode: ${ic.gameMode ?? "none"}):`);
+    for (const l of ic.lifts ?? []) {
+      console.log(
+        `  lift ${l.id}: ${l.ok ? "PASS" : "FAIL"} (bottom=${l.bottomFloor?.footZ ?? "none"}, top=${l.topFloor?.footZ ?? "none"}, topExitWalk=${l.topExitWalkOk})`,
+      );
+    }
+    for (const sw of ic.switches ?? []) {
+      console.log(
+        `  switch ${sw.id} -> ${sw.opens}: ${sw.ok ? "PASS" : "FAIL"} (wired=${sw.wired}, opened=${sw.doorOpened}, walkAfterOpen=${sw.walkAfterOpenOk})`,
+      );
+    }
+    for (const lad of ic.ladders ?? []) {
+      console.log(
+        `  ladder ${lad.id}: ${lad.ok ? "PASS" : "FAIL"} (topExitFloor=${lad.topExitFloor?.actor ?? "none"} Z=${lad.topExitFloor?.footZ ?? "none"})`,
+      );
+    }
+  }
+
   console.log("\nStairs (both directions):");
   for (const st of report.stairs) {
     console.log(

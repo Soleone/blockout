@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Area } from "../src/area/types.ts";
-import { buildUnrealManifest } from "../src/area/unreal.ts";
+import { buildUnrealManifest, type UnrealClassMap } from "../src/area/unreal.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const importScript = resolve(repoRoot, "scripts/unreal/import_area.py");
@@ -23,6 +23,7 @@ function parseArgs(argv: string[]) {
   let projectPath = "";
   let mapPath = "";
   let manifestPath = "";
+  let classesPath = "";
   let ueCmd = "";
   let dryRun = false;
 
@@ -34,6 +35,8 @@ function parseArgs(argv: string[]) {
       mapPath = argv[++i];
     } else if (arg === "--manifest" && argv[i + 1]) {
       manifestPath = argv[++i];
+    } else if (arg === "--classes" && argv[i + 1]) {
+      classesPath = argv[++i];
     } else if (arg === "--ue" && argv[i + 1]) {
       ueCmd = argv[++i];
     } else if (arg === "--dry-run") {
@@ -45,11 +48,11 @@ function parseArgs(argv: string[]) {
 
   if (!areaPath || (!projectPath && !dryRun)) {
     console.error(
-      "Usage: pnpm export-unreal <area.json> --project <ue-project-dir|file.uproject> [--map /Game/LevelDesign/Lvl_<Name>] [--manifest <file.json>] [--ue <UnrealEditor-Cmd.exe>] [--dry-run]",
+      "Usage: pnpm export-unreal <area.json> --project <ue-project-dir|file.uproject> [--map /Game/LevelDesign/Lvl_<Name>] [--classes <class-map.json>] [--manifest <file.json>] [--ue <UnrealEditor-Cmd.exe>] [--dry-run]",
     );
     process.exit(2);
   }
-  return { areaPath, projectPath, mapPath, manifestPath, ueCmd, dryRun };
+  return { areaPath, projectPath, mapPath, manifestPath, classesPath, ueCmd, dryRun };
 }
 
 function resolveUproject(inputPath: string): {
@@ -116,7 +119,10 @@ async function main() {
   const t0 = Date.now();
   const args = parseArgs(process.argv.slice(2));
   const area = JSON.parse(readFileSync(resolve(args.areaPath), "utf8")) as Area;
-  const manifest = buildUnrealManifest(area);
+  const classMap = args.classesPath
+    ? (JSON.parse(readFileSync(resolve(args.classesPath), "utf8")) as UnrealClassMap)
+    : undefined;
+  const manifest = buildUnrealManifest(area, { classMap });
   const mapPath = args.mapPath || `/Game/LevelDesign/Lvl_${toPascal(area.id)}`;
 
   if (args.dryRun) {
@@ -126,7 +132,7 @@ async function main() {
       writeFileSync(dest, JSON.stringify(manifest, null, 2), "utf8");
     }
     console.log(
-      `Dry run: ${area.title} (${area.id}) -> ${mapPath} | ${manifest.actors.length} actors, ${manifest.lights.length} lights | start (${manifest.playerStart.at.join(", ")}) yaw ${manifest.playerStart.yaw}`,
+      `Dry run: ${area.title} (${area.id}) -> ${mapPath} | ${manifest.actors.length} static, ${manifest.doors.length} doors, ${manifest.lifts.length} lifts, ${manifest.switches.length} switches, ${manifest.ladders.length} ladders, ${manifest.stairs.length} stairs, ${manifest.lights.length} lights | start (${manifest.playerStart.at.join(", ")}) yaw ${manifest.playerStart.yaw}`,
     );
     return;
   }
@@ -196,12 +202,17 @@ async function main() {
     mapPath: string;
     areaId: string;
     actors: number;
+    doors?: number;
+    lifts?: number;
+    switches?: number;
+    ladders?: number;
+    stairs?: number;
     lights: number;
     spanCm: [number, number, number];
     playerStart: { at: [number, number, number]; yaw: number };
   };
   console.log(
-    `Saved ${result.mapPath}: ${result.actors} actors, ${result.lights} lights, span ${result.spanCm.join("×")} cm, PlayerStart (${result.playerStart.at.join(", ")}) yaw ${result.playerStart.yaw}`,
+    `Saved ${result.mapPath}: ${result.actors} static, ${result.doors ?? 0} doors, ${result.lifts ?? 0} lifts, ${result.switches ?? 0} switches, ${result.ladders ?? 0} ladders, ${result.lights} lights, span ${result.spanCm.join("×")} cm, PlayerStart (${result.playerStart.at.join(", ")}) yaw ${result.playerStart.yaw}`,
   );
   console.log(`Done in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
 }

@@ -6,10 +6,41 @@ import {
   type ExpandedLadder,
   type Material,
   type PlayerSpec,
+  type StairsPiece,
   type Vec3,
 } from "./types.ts";
 
 type UnrealShape = "cube" | "cone";
+
+interface UnrealClassBinding {
+  class: string;
+  /** Optional UPROPERTY overrides; string values starting with "$" resolve against the item's fields. */
+  properties?: Record<string, string | number | boolean | number[]>;
+}
+
+type UnrealClassEntry = string | UnrealClassBinding;
+
+type UnrealClassKind =
+  | "lift"
+  | "door"
+  | "drawbridge"
+  | "lever"
+  | "trigger"
+  | "ladder"
+  | "stairs"
+  | "gameMode";
+
+export type UnrealClassMap = Partial<Record<UnrealClassKind, UnrealClassEntry | null>>;
+
+export const DEFAULT_UNREAL_CLASSES: Partial<Record<UnrealClassKind, UnrealClassBinding>> = {
+  lift: { class: "/Script/LevelDesignRuntime.LevelDesignLift" },
+  door: { class: "/Script/LevelDesignRuntime.LevelDesignDoor" },
+  drawbridge: { class: "/Script/LevelDesignRuntime.LevelDesignDoor" },
+  lever: { class: "/Script/LevelDesignRuntime.LevelDesignSwitch" },
+  trigger: { class: "/Script/LevelDesignRuntime.LevelDesignSwitch" },
+  ladder: { class: "/Script/LevelDesignRuntime.LevelDesignLadder" },
+  gameMode: { class: "/Script/LevelDesignRuntime.LevelDesignGameMode" },
+};
 
 interface UnrealActor {
   pieceId: string;
@@ -20,6 +51,74 @@ interface UnrealActor {
   center: Vec3;
   /** Full extents in Unreal centimetres (strictly positive). */
   size: Vec3;
+  material: Material;
+}
+
+interface UnrealDoor {
+  pieceId: string;
+  label: string;
+  folder: string;
+  kind: "door" | "drawbridge";
+  mode: "hinge" | "slide";
+  closedCenter: Vec3;
+  closedSize: Vec3;
+  openCenter: Vec3;
+  openSize: Vec3;
+  hingePivot?: Vec3;
+  hingeAxis?: Vec3;
+  hingeAngleDeg?: number;
+  widthCm: number;
+  heightCm: number;
+  thicknessCm: number;
+  material: Material;
+}
+
+interface UnrealLift {
+  id: string;
+  label: string;
+  folder: string;
+  start: Vec3;
+  end: Vec3;
+  travelOffset: Vec3;
+  platformSize: Vec3;
+  platformWidthCm: number;
+  platformDepthCm: number;
+  travelSpeedCmS: number;
+  material: Material;
+}
+
+interface UnrealSwitch {
+  id: string;
+  label: string;
+  promptLabel: string;
+  folder: string;
+  kind: "lever" | "trigger";
+  at: Vec3;
+  opens?: string;
+  material: Material;
+}
+
+interface UnrealLadder {
+  pieceId: string;
+  label: string;
+  folder: string;
+  at: Vec3;
+  yaw: number;
+  heightCm: number;
+  widthCm: number;
+  material: Material;
+}
+
+interface UnrealParametricStairs {
+  pieceId: string;
+  label: string;
+  folder: string;
+  at: Vec3;
+  yaw: number;
+  steps: number;
+  riserCm: number;
+  treadCm: number;
+  widthCm: number;
   material: Material;
 }
 
@@ -40,25 +139,39 @@ interface UnrealPlayerStart {
 }
 
 interface UnrealManifest {
-  version: 1;
+  version: 2;
   areaId: string;
   title: string;
   brief: string;
+  classes: Partial<Record<UnrealClassKind, UnrealClassBinding>>;
   playerStart: UnrealPlayerStart;
   actors: UnrealActor[];
+  doors: UnrealDoor[];
+  lifts: UnrealLift[];
+  switches: UnrealSwitch[];
+  ladders: UnrealLadder[];
+  stairs: UnrealParametricStairs[];
   lights: UnrealLight[];
 }
 
 const PLAYER_START_Z_OFFSET_CM = 96;
+const DEFAULT_LIFT_PLATFORM_SIZE_CM: Vec3 = [320, 320, 40];
+const DEFAULT_LIFT_SPEED_CM_S = 350;
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
-function boundsToUnreal(bounds: Bounds): { center: Vec3; size: Vec3 } {
-  const min = toUnrealCoords([bounds[0], bounds[2], bounds[4]]);
-  const max = toUnrealCoords([bounds[1], bounds[3], bounds[5]]);
+function roundVec(v: Vec3): Vec3 {
+  return [round2(v[0]), round2(v[1]), round2(v[2])];
+}
+
+function boundsToUnreal(bounds: Bounds): { min: Vec3; max: Vec3; center: Vec3; size: Vec3 } {
+  const min = roundVec(toUnrealCoords([bounds[0], bounds[2], bounds[4]]));
+  const max = roundVec(toUnrealCoords([bounds[1], bounds[3], bounds[5]]));
   return {
+    min,
+    max,
     center: [
       round2((min[0] + max[0]) / 2),
       round2((min[1] + max[1]) / 2),
@@ -68,14 +181,135 @@ function boundsToUnreal(bounds: Bounds): { center: Vec3; size: Vec3 } {
   };
 }
 
-function ladderToBounds(ladder: ExpandedLadder): Bounds {
-  const halfW = ladder.width / 2;
-  const halfD = 0.08;
-  const [x, z] = ladder.at;
-  if (ladder.facing === "east" || ladder.facing === "west") {
-    return [x - halfD, x + halfD, ladder.y[0], ladder.y[1], z - halfW, z + halfW];
+function resolveClassMap(
+  overrides?: UnrealClassMap,
+): Partial<Record<UnrealClassKind, UnrealClassBinding>> {
+  const out: Partial<Record<UnrealClassKind, UnrealClassBinding>> = { ...DEFAULT_UNREAL_CLASSES };
+  if (!overrides) return out;
+  for (const [key, value] of Object.entries(overrides) as [
+    UnrealClassKind,
+    UnrealClassEntry | null | undefined,
+  ][]) {
+    if (value === null) {
+      delete out[key];
+    } else if (typeof value === "string") {
+      out[key] = { class: value };
+    } else if (value) {
+      out[key] = value;
+    }
   }
-  return [x - halfW, x + halfW, ladder.y[0], ladder.y[1], z - halfD, z + halfD];
+  return out;
+}
+
+function facingToYaw(facing: ExpandedLadder["facing"]): number {
+  switch (facing) {
+    case "east":
+      return 0;
+    case "south":
+      return 90;
+    case "west":
+      return 180;
+    case "north":
+      return -90;
+  }
+}
+
+function cross(a: Vec3, b: Vec3): Vec3 {
+  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+/**
+ * Detects whether a stateful box's closed -> open transition is a 90-degree rigid hinge
+ * rotation (like a drawbridge) around a shared horizontal edge.
+ */
+function detectHinge(
+  closed: { min: Vec3; max: Vec3; center: Vec3; size: Vec3 },
+  open: { min: Vec3; max: Vec3; center: Vec3; size: Vec3 },
+): { pivot: Vec3; axis: Vec3; angleDeg: number } | null {
+  const eps = 1.5;
+  for (const axisIdx of [0, 1] as const) {
+    const otherIdx = axisIdx === 0 ? 1 : 0;
+    if (
+      Math.abs(closed.min[axisIdx] - open.min[axisIdx]) > eps ||
+      Math.abs(closed.max[axisIdx] - open.max[axisIdx]) > eps
+    ) {
+      continue;
+    }
+    if (
+      Math.abs(closed.size[otherIdx] - open.size[2]) > eps ||
+      Math.abs(closed.size[2] - open.size[otherIdx]) > eps
+    ) {
+      continue;
+    }
+
+    // Find shared corner in (otherIdx, Z)
+    const otherCandidates = [closed.min[otherIdx], closed.max[otherIdx]];
+    const zCandidates = [closed.min[2], closed.max[2]];
+    let sharedOther: number | null = null;
+    let sharedZ: number | null = null;
+    for (const oc of otherCandidates) {
+      if (Math.abs(oc - open.min[otherIdx]) <= eps || Math.abs(oc - open.max[otherIdx]) <= eps) {
+        sharedOther = oc;
+        break;
+      }
+    }
+    for (const zc of zCandidates) {
+      if (Math.abs(zc - open.min[2]) <= eps || Math.abs(zc - open.max[2]) <= eps) {
+        sharedZ = zc;
+        break;
+      }
+    }
+    if (sharedOther === null || sharedZ === null) continue;
+
+    const pivot: Vec3 = [0, 0, round2(sharedZ)];
+    pivot[axisIdx] = closed.center[axisIdx];
+    pivot[otherIdx] = round2(sharedOther);
+
+    const axis: Vec3 = axisIdx === 0 ? [1, 0, 0] : [0, 1, 0];
+    const relClosed: Vec3 = [
+      closed.center[0] - pivot[0],
+      closed.center[1] - pivot[1],
+      closed.center[2] - pivot[2],
+    ];
+    const relOpen: Vec3 = [
+      open.center[0] - pivot[0],
+      open.center[1] - pivot[1],
+      open.center[2] - pivot[2],
+    ];
+    const dir = dot(cross(axis, relClosed), relOpen);
+    return { pivot, axis, angleDeg: dir >= 0 ? 90 : -90 };
+  }
+  return null;
+}
+
+function buildParametricStairs(piece: StairsPiece, folder: string): UnrealParametricStairs {
+  const dy = Math.abs(piece.to[1] - piece.from[1]);
+  const steps = Math.max(1, Math.ceil(dy / (piece.riser ?? 0.4)));
+  const low = piece.from[1] <= piece.to[1] ? piece.from : piece.to;
+  const high = piece.from[1] <= piece.to[1] ? piece.to : piece.from;
+  const lowUe = toUnrealCoords(low);
+  const highUe = toUnrealCoords(high);
+  const dx = highUe[0] - lowUe[0];
+  const dyUe = highUe[1] - lowUe[1];
+  const runCm = Math.hypot(dx, dyUe);
+  const yaw = runCm > 1e-4 ? round2((Math.atan2(dyUe, dx) * 180) / Math.PI) : 0;
+
+  return {
+    pieceId: piece.id,
+    label: piece.id,
+    folder,
+    at: roundVec(lowUe),
+    yaw,
+    steps,
+    riserCm: round2((dy / steps) * 100),
+    treadCm: round2(runCm / steps),
+    widthCm: round2(piece.width * 100),
+    material: piece.material ?? "step",
+  };
 }
 
 function resolvePlayerStart(area: Area): UnrealPlayerStart {
@@ -108,13 +342,23 @@ function resolvePlayerStart(area: Area): UnrealPlayerStart {
   };
 }
 
-export function buildUnrealManifest(area: Area): UnrealManifest {
+export function buildUnrealManifest(
+  area: Area,
+  options?: { classMap?: UnrealClassMap },
+): UnrealManifest {
+  const classes = resolveClassMap(options?.classMap);
+  const useParametricStairs = Boolean(classes.stairs);
   const expanded = expandArea(area);
-  const initialBoxes = expanded.boxes.filter((b) => !b.state || b.state === "closed");
+
+  const stairsIds = new Set(
+    useParametricStairs ? area.pieces.filter((p) => p.type === "stairs").map((p) => p.id) : [],
+  );
+
+  // Stateful boxes (doors/drawbridges) are emitted into manifest.doors, not static actors
+  const staticBoxes = expanded.boxes.filter((b) => !b.state && !stairsIds.has(b.pieceId));
 
   const counts = new Map<string, number>();
-  for (const b of initialBoxes) counts.set(b.pieceId, (counts.get(b.pieceId) ?? 0) + 1);
-  for (const l of expanded.ladders) counts.set(l.pieceId, (counts.get(l.pieceId) ?? 0) + 1);
+  for (const b of staticBoxes) counts.set(b.pieceId, (counts.get(b.pieceId) ?? 0) + 1);
   for (const p of expanded.props) counts.set(p.pieceId, (counts.get(p.pieceId) ?? 0) + 1);
 
   const seen = new Map<string, number>();
@@ -132,8 +376,7 @@ export function buildUnrealManifest(area: Area): UnrealManifest {
   };
 
   const actors: UnrealActor[] = [];
-
-  for (const box of initialBoxes) {
+  for (const box of staticBoxes) {
     const { center, size } = boundsToUnreal(box.bounds);
     const { label, folder } = makeLabelAndFolder(box.pieceId);
     actors.push({
@@ -147,20 +390,6 @@ export function buildUnrealManifest(area: Area): UnrealManifest {
     });
   }
 
-  for (const ladder of expanded.ladders) {
-    const { center, size } = boundsToUnreal(ladderToBounds(ladder));
-    const { label, folder } = makeLabelAndFolder(ladder.pieceId);
-    actors.push({
-      pieceId: ladder.pieceId,
-      label,
-      folder,
-      shape: "cube",
-      center,
-      size,
-      material: "wood",
-    });
-  }
-
   for (const prop of expanded.props) {
     const center = toUnrealCoords(prop.at);
     const { label, folder } = makeLabelAndFolder(prop.pieceId);
@@ -169,11 +398,95 @@ export function buildUnrealManifest(area: Area): UnrealManifest {
       label,
       folder,
       shape: "cone",
-      center: [round2(center[0]), round2(center[1]), round2(center[2])],
+      center: roundVec(center),
       size: [160, 160, 180],
       material: prop.material,
     });
   }
+
+  const doors: UnrealDoor[] = [];
+  for (const piece of area.pieces) {
+    if (piece.type !== "box" || !piece.states) continue;
+    const closed = boundsToUnreal(piece.states.closed);
+    const open = boundsToUnreal(piece.states.open);
+    const hinge = detectHinge(closed, open);
+    const mode = hinge ? "hinge" : "slide";
+    const kind = hinge ? "drawbridge" : "door";
+    const sortedHoriz = [closed.size[0], closed.size[1]].toSorted((a, b) => a - b);
+
+    doors.push({
+      pieceId: piece.id,
+      label: piece.id,
+      folder: `${area.id}/interactives`,
+      kind,
+      mode,
+      closedCenter: closed.center,
+      closedSize: closed.size,
+      openCenter: open.center,
+      openSize: open.size,
+      ...(hinge
+        ? {
+            hingePivot: hinge.pivot,
+            hingeAxis: hinge.axis,
+            hingeAngleDeg: hinge.angleDeg,
+          }
+        : {}),
+      widthCm: sortedHoriz[1],
+      heightCm: closed.size[2],
+      thicknessCm: sortedHoriz[0],
+      material: piece.material ?? "stone",
+    });
+  }
+
+  const lifts: UnrealLift[] = [];
+  const switches: UnrealSwitch[] = [];
+  for (const inter of area.interactives) {
+    if (inter.kind === "lift" && inter.to) {
+      const start = roundVec(toUnrealCoords(inter.at));
+      const end = roundVec(toUnrealCoords(inter.to));
+      lifts.push({
+        id: inter.id,
+        label: inter.id,
+        folder: `${area.id}/interactives`,
+        start,
+        end,
+        travelOffset: roundVec([end[0] - start[0], end[1] - start[1], end[2] - start[2]]),
+        platformSize: [...DEFAULT_LIFT_PLATFORM_SIZE_CM],
+        platformWidthCm: DEFAULT_LIFT_PLATFORM_SIZE_CM[0],
+        platformDepthCm: DEFAULT_LIFT_PLATFORM_SIZE_CM[1],
+        travelSpeedCmS: DEFAULT_LIFT_SPEED_CM_S,
+        material: "step",
+      });
+    } else if (inter.kind === "lever" || inter.kind === "trigger") {
+      switches.push({
+        id: inter.id,
+        label: inter.id,
+        promptLabel: inter.label,
+        folder: `${area.id}/interactives`,
+        kind: inter.kind,
+        at: roundVec(toUnrealCoords(inter.at)),
+        opens: inter.opens,
+        material: inter.kind === "lever" ? "iron" : "secret",
+      });
+    }
+  }
+
+  const ladders: UnrealLadder[] = expanded.ladders.map((ladder) => ({
+    pieceId: ladder.pieceId,
+    label: ladder.pieceId,
+    folder: `${area.id}/interactives`,
+    at: roundVec(toUnrealCoords([ladder.at[0], ladder.y[0], ladder.at[1]])),
+    yaw: facingToYaw(ladder.facing),
+    heightCm: round2((ladder.y[1] - ladder.y[0]) * 100),
+    widthCm: round2(ladder.width * 100),
+    material: "wood",
+  }));
+
+  const stairs: UnrealParametricStairs[] = useParametricStairs
+    ? area.pieces
+        .filter((p): p is StairsPiece => p.type === "stairs")
+        .map((p) => buildParametricStairs(p, `${area.id}/pieces`))
+    : [];
 
   const lights: UnrealLight[] = area.lights.map((light) => {
     const at = toUnrealCoords(light.at);
@@ -181,19 +494,25 @@ export function buildUnrealManifest(area: Area): UnrealManifest {
       id: light.id,
       label: light.id,
       folder: `${area.id}/lights`,
-      at: [round2(at[0]), round2(at[1]), round2(at[2])],
+      at: roundVec(at),
       color: light.color ?? "#ffaa55",
       rangeCm: round2((light.range ?? 12) * 100),
     };
   });
 
   return {
-    version: 1,
+    version: 2,
     areaId: area.id,
     title: area.title,
     brief: area.brief,
+    classes,
     playerStart: resolvePlayerStart(area),
     actors,
+    doors,
+    lifts,
+    switches,
+    ladders,
+    stairs,
     lights,
   };
 }
@@ -254,10 +573,6 @@ function dist3(a: Vec3, b: Vec3): number {
 
 function dist2XZ(a: Vec3, b: Vec3): number {
   return Math.hypot(a[0] - b[0], a[2] - b[2]);
-}
-
-function roundVec(v: Vec3): Vec3 {
-  return [round2(v[0]), round2(v[1]), round2(v[2])];
 }
 
 export function buildWalkPlan(area: Area, playerOverrides?: Partial<PlayerSpec>): UnrealWalkPlan {

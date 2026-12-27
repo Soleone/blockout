@@ -406,11 +406,114 @@ def main():
                 "descendIssues": desc.get("issues", []),
             })
 
+        # 4. Verify Step 3 moving interactives in live Chaos physics (without saving the level)
+        interactives_check = {}
+        ws = world.get_world_settings() if world else None
+        gm = ws.get_editor_property("default_game_mode") if ws else None
+        interactives_check["gameMode"] = gm.get_name() if gm else None
+
+        # 4a. Lifts: check floor at bottom, move to top, walk off onto upper landing
+        lift_checks = []
+        for inter in plan.get("interactives", []):
+            if inter["kind"] != "lift" or not inter.get("to"):
+                continue
+            actor = by_label.get(inter["id"])
+            if not actor or not hasattr(actor, "set_alpha_immediate"):
+                lift_checks.append({"id": inter["id"], "ok": False, "issue": "not a playable lift actor"})
+                continue
+            sx, sy, sz = inter["at"]
+            ex, ey, ez = inter["to"]
+            actor.set_alpha_immediate(0.0)
+            bottom_fl = find_floor(world, sx, sy, sz, r, hh, 80.0, [])
+            actor.set_alpha_immediate(1.0)
+            top_fl = find_floor(world, ex, ey, ez, r, hh, 80.0, [])
+            # Find next walk segment leaving the lift top
+            exit_walk = None
+            for route in plan["routes"]:
+                for seg in route["segments"]:
+                    if seg["kind"] == "walk" and math.hypot(seg["from"][0] - ex, seg["from"][1] - ey) < 50.0 and abs(seg["from"][2] - ez) < 50.0:
+                        exit_walk = walk_segment(world, seg, player, [])
+                        break
+            actor.set_alpha_immediate(0.0)
+            lift_checks.append({
+                "id": inter["id"],
+                "bottomFloor": bottom_fl,
+                "topFloor": top_fl,
+                "topExitWalkOk": exit_walk["ok"] if exit_walk else None,
+                "topExitIssues": exit_walk["issues"] if exit_walk else [],
+                "ok": (bottom_fl is not None) and (top_fl is not None) and (exit_walk is None or exit_walk["ok"]),
+            })
+        interactives_check["lifts"] = lift_checks
+
+        # 4b. Switches & doors: verify wiring, activate switch, open door, walk through/across
+        switch_checks = []
+        for inter in plan.get("interactives", []):
+            if inter["kind"] not in ("lever", "trigger"):
+                continue
+            sw = by_label.get(inter["id"])
+            target_id = inter.get("opens")
+            door = by_label.get(target_id) if target_id else None
+            if not sw or not hasattr(sw, "activate") or not door or not hasattr(door, "set_open_immediate"):
+                switch_checks.append({"id": inter["id"], "opens": target_id, "ok": False, "issue": "missing playable switch or door"})
+                continue
+            wired = sw.get_editor_property("target_actor") == door
+            was_closed = not door.is_open()
+            activated = bool(sw.activate())
+            now_open = bool(door.is_open())
+            door.set_open_immediate(True)
+            # Check if a walk segment crosses this door (e.g. drawbridge shortcut)
+            cross_walk = None
+            if target_id == "drawbridge":
+                for route in plan["routes"]:
+                    for seg in route["segments"]:
+                        if seg["kind"] == "walk" and abs(seg["from"][0]) < 50 and abs(seg["to"][0]) < 50 and seg["from"][1] < 400 and seg["to"][1] > 1000:
+                            cross_walk = walk_segment(world, seg, player, [])
+                            break
+            elif target_id == "secret-door":
+                # Check doorway clearance right through north-wall opening
+                doorway_ok, doorway_blocker = check_standable(world, 475.0, -1845.0, 0.0, r, hh, [])
+                cross_walk = {"ok": doorway_ok, "issues": [] if doorway_ok else [f"blocked by {doorway_blocker}"]}
+            door.set_open_immediate(False)
+            switch_checks.append({
+                "id": inter["id"],
+                "opens": target_id,
+                "wired": wired,
+                "wasClosed": was_closed,
+                "activated": activated,
+                "doorOpened": now_open,
+                "walkAfterOpenOk": cross_walk["ok"] if cross_walk else None,
+                "walkAfterOpenIssues": cross_walk["issues"] if cross_walk else [],
+                "ok": wired and was_closed and activated and now_open and (cross_walk is None or cross_walk["ok"]),
+            })
+        interactives_check["switches"] = switch_checks
+
+        # 4c. Climbable ladders: verify actor and top exit floor
+        ladder_checks = []
+        for route in plan["routes"]:
+            for seg in route["segments"]:
+                if seg["kind"] != "ladder":
+                    continue
+                lid = seg.get("interactiveId")
+                lad = by_label.get(lid) if lid else None
+                if not lad or not hasattr(lad, "get_top_exit_location"):
+                    ladder_checks.append({"id": lid, "ok": False, "issue": "not a playable ladder actor"})
+                    continue
+                top_exit = lad.get_top_exit_location()
+                top_fl = find_floor(world, top_exit.x, top_exit.y, top_exit.z - hh, r, hh, 150.0, [])
+                ladder_checks.append({
+                    "id": lid,
+                    "topExit": [round(top_exit.x, 1), round(top_exit.y, 1), round(top_exit.z, 1)],
+                    "topExitFloor": top_fl,
+                    "ok": top_fl is not None,
+                })
+        interactives_check["ladders"] = ladder_checks
+
         result = {
             "areaId": plan["areaId"],
             "playerSpec": player,
             "ueDefaultCharacter": ue_default_body,
             "playerStart": player_start_check,
+            "interactives": interactives_check,
             "routes": route_results,
             "stairs": stair_checks,
         }

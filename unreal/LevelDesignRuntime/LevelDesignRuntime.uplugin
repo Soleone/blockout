@@ -1,0 +1,17 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Level Design Runtime",
+	"Description": "Generic playable greybox actors (lift, door/drawbridge, switch, ladder, walker) for level-design exports.",
+	"Category": "Gameplay",
+	"CanContainContent": false,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "LevelDesignRuntime",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

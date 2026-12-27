@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SketchReview } from "@/viewer/SketchReview.tsx";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+
 import { AgentDock } from "@/agent/AgentDock.tsx";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
 import { listStories, reportView } from "@/story/api.ts";
 import { StoryPage } from "@/story/StoryPage.tsx";
 import type { StoryEvent, StorySummary, View } from "@/story/types.ts";
-import { LevelsPage } from "@/viewer/LevelsPage.tsx";
+
 import { listBundledGames, loadGames } from "@/workspace/api.ts";
 import { AppHeader } from "@/workspace/AppHeader.tsx";
 import { GamesSheet } from "@/workspace/GamesSheet.tsx";
@@ -19,6 +19,13 @@ import {
   type SectionRouteMemory,
 } from "@/workspace/routes.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
+
+const LevelsPage = lazy(async () => ({
+  default: (await import("@/viewer/LevelsPage.tsx")).LevelsPage,
+}));
+const SketchReview = lazy(async () => ({
+  default: (await import("@/viewer/SketchReview.tsx")).SketchReview,
+}));
 
 function toAgentView(route: AppRoute, games: Game[]): View {
   if (route.section === "stories") {
@@ -199,22 +206,26 @@ export function App() {
 
           <div className="min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
-              <SketchReview
-                key={batch}
-                game={activeGame}
-                previews={previews.filter((p) => p.game === activeGame.id)}
-                onDiscard={(id) => setPreviews((old) => old.filter((p) => p.area.id !== id))}
-                onKeep={(id, result) => {
-                  setGames(result.games);
-                  setPreviews((old) => old.filter((p) => p.area.id !== id));
-                  navigate({
-                    game: activeGame.id,
-                    section: "levels",
-                    levelId: result.levelId,
-                    variantId: result.variantId,
-                  });
-                }}
-              />
+              {previews.length > 0 && (
+                <Suspense fallback={<p>Loading sketches…</p>}>
+                  <SketchReview
+                    key={batch}
+                    game={activeGame}
+                    previews={previews.filter((p) => p.game === activeGame.id)}
+                    onDiscard={(id) => setPreviews((old) => old.filter((p) => p.area.id !== id))}
+                    onKeep={(id, result) => {
+                      setGames(result.games);
+                      setPreviews((old) => old.filter((p) => p.area.id !== id));
+                      navigate({
+                        game: activeGame.id,
+                        section: "levels",
+                        levelId: result.levelId,
+                        variantId: result.variantId,
+                      });
+                    }}
+                  />
+                </Suspense>
+              )}
               {route.section === "stories" ? (
                 <StoryPage
                   game={activeGame}
@@ -226,12 +237,14 @@ export function App() {
                   onStoriesChange={bumpChanges}
                 />
               ) : (
-                <LevelsPage
-                  game={activeGame}
-                  route={route}
-                  onNavigate={navigate}
-                  onGamesChange={setGames}
-                />
+                <Suspense fallback={<p>Loading levels…</p>}>
+                  <LevelsPage
+                    game={activeGame}
+                    route={route}
+                    onNavigate={navigate}
+                    onGamesChange={setGames}
+                  />
+                </Suspense>
               )}
             </div>
           </div>

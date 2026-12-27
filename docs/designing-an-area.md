@@ -1,0 +1,87 @@
+# Designing an Area
+
+Instructions for an agent turning a short brief into a checked, visually reviewed area JSON file.
+
+Read [design-rules.md](design-rules.md) and [area-format.md](area-format.md) first. Use [areas/sunken-bell.json](../areas/sunken-bell.json) as a working reference. Never hardcode rules or measurements from one specific game; pass game-specific player numbers through `--player`.
+
+## 1. Story first (before any coordinates)
+
+Write 3 to 5 plain sentences before placing a single box:
+
+- What this place was built for, and what happened to it.
+- Why it is broken, flooded, sealed or repurposed today.
+- What the player wants here, and what feeling the space should evoke.
+
+Story comes first because it explains the geometry: why a bridge is raised, why a wall has a barred window with no door, why a drain shaft drops below the floor, or why a shortcut opens from the far side. If a room or secret has no reason to exist in the story, cut it or give it one.
+
+## 2. Spatial graph: loop, height and secrets
+
+Sketch the structure in plain text before writing JSON:
+
+- **Landmark and arrival**: pinch the entrance (narrow tunnel, arch or frame), then open onto the landmark and the goal before showing the path to it.
+- **Vertical loop**: plan at least 2 to 3 height levels (for example high entry, mid gallery, low floor) so the player descends or climbs, sees an earlier spot from another height, and loops back via a one-way shortcut (drawbridge, lift, kicked ladder, barred door) that compresses travel back to the start.
+- **Fork**: include at least one clear choice along the way (two ways on, or a main path and a risky detour) so the area is not a single corridor.
+- **Secrets (1 to 2)**: foreshadow at least one secret from the main route (a chest behind bars, a ledge overhead, a prop pointing at a wall). Place its entry in the negative space off the main path's light and framing, with a subtle visual cue and a world purpose. Never require blind wall-humping.
+- **Promise for later**: include one visible hook beyond this area (a broken aqueduct overhead, a high perch, a sealed gate) that invites a mental note for later.
+- **Stops (5 to 8)**: place stops along the main and side routes so no walk between consecutive main stops exceeds ~8 s (~48 m at default 6 m/s). At every stop, decide what the player only notices if they look away from the walking direction.
+
+## 3. Draft the area file (`areas/<id>.json`)
+
+Write one clean JSON file following [area-format.md](area-format.md):
+
+- **Use semantic pieces** (`wall`, `bridge`, `stairs`, `tower`, `room`, `ladder`, `prop`) rather than raw `box` clusters, so later edits change one number instead of four boxes.
+- **Give every piece, interactive, stop and route a readable `id`** (for example `west-stairs`, `drawbridge-lever`, `locked-window`).
+- **Tag for clarity**:
+  - `tag: "near"` on outer front walls that would block the 3D overview camera.
+  - `tag: "hidden"` on secret interior rooms, ladders and rewards so the viewer's Secrets toggle reveals them.
+  - `tag: "secret"` on concealed doors and triggers.
+- **Wire interactives cleanly**: every shortcut or secret door uses `states: { closed, open }` and a matching `interactive` (`lever`, `lift`, `trigger`) with `opens` or `to` placed within 2 m of the route so `check-area` activates it when walking the route.
+- **Declare sightlines (`sees`) on stops**: list every visual promise (goal from stop 1, look-back to an earlier ledge, secret reward through bars, clue from two angles) by piece `id` or `[x, y, z]` so code verifies none of them are blocked.
+- **Light with restraint**: place `lights` at key thresholds, landmarks and visible interior hints. Leave quiet darker zones so lit targets pull the eye. Do not light unreachable decoration as if it were a path.
+- **Include a `views` entry for every stop**, plus `above` (`lit: false, secrets: true`) and `above-lit` (`lit: true, secrets: false`). If `views` is omitted, `check-area` only renders the first two stops; listing every stop ensures you inspect all of them.
+
+Example `views` pattern:
+```json
+"views": [
+  { "id": "above", "label": "Overview", "mode": "above", "lit": false, "secrets": true },
+  { "id": "above-lit", "label": "Overview (lit)", "mode": "above", "lit": true, "secrets": false },
+  { "id": "stop-1", "label": "Stop 1 name", "mode": "walk", "stop": "stop-1-id", "lit": false },
+  { "id": "stop-2", "label": "Stop 2 name", "mode": "walk", "stop": "stop-2-id", "lit": true }
+]
+```
+
+## 4. Run headless checks and render every stop
+
+Run the checker and save screenshots to a scratch folder (never commit screenshots into the repo unless asked):
+
+```sh
+pnpm check-area areas/<id>.json --out /tmp/<id>-shots
+```
+
+Add `--player '{"height":...,"walkSpeed":...,"maxStep":...,"maxJumpDist":...}'` when designing for a game with custom player measurements.
+
+Fix every `[FAIL]` check before doing visual critique:
+- Blocked sightlines: widen an opening, move a roof/bar, or adjust stop height.
+- Longest walk > 8 s: tighten geometry or add a meaningful beat between stops.
+- Step risers, jump gaps, headroom, obstructions: adjust piece coordinates or route points so every route is physically walkable.
+
+## 5. Look at every picture, criticise, fix
+
+Open every rendered PNG (`above.png`, `above-lit.png` and every stop image) and inspect it as a first-time player who does not know the layout.
+
+Check each view against these questions:
+1. **Overview (`above`, `above-lit`)**: Is the silhouette readable at a glance? Do the height tiers, landmark, loop and secret pocket make spatial sense? Does any `near` wall obscure the interior?
+2. **Arrival stop**: Does the entrance pinch and frame the goal before the path? Is the landmark unmistakable?
+3. **Every stop**: What is the eye drawn to first? Is the `sees` target actually clear and prominent in the frame, not a tiny sliver at the edge? Does looking away from the path pay off?
+4. **Verticality and look-backs**: Can you see where you were or where you are going at another height?
+5. **Secrets**: Does the foreshadowing read as a promise without giving away the hidden entrance?
+6. **Lighting (`lit: true`)**: Do lights guide toward real destinations and leave quiet contrast elsewhere?
+
+Write down concrete defects (for example "stop 3's view of the bridge is clipped by the north pier" or "the east landing feels flat and empty"). Fix only the affected pieces, stops or lights, re-run `pnpm check-area`, and re-inspect the changed views. Stop after 2 to 3 critique passes once all checks pass and every view reads cleanly.
+
+## 6. Multiple versions for review
+
+When the director asks for 2 or 3 versions of one brief:
+- Vary the **core spatial idea and story twist**, not just prop placement or dimensions (for example: a vertical shaft around a central tower vs. a split chasm with a swinging bridge vs. a terraced ruin with a flooded undercroft).
+- Save each version as its own file (`areas/<slug>-v1.json`, `areas/<slug>-v2.json`, `areas/<slug>-v3.json`) and verify each with `pnpm check-area`.
+- Present them side by side with a 2-sentence pitch, footprint/height/walk-time numbers, and how each handles the landmark, shortcut and secret, so the director can pick one or combine ideas.

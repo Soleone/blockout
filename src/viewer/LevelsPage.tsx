@@ -32,7 +32,7 @@ import {
   pickLevelVariant,
   unpickLevelVariant,
 } from "@/workspace/api.ts";
-import type { AppRoute, Game, LevelGroup } from "@/workspace/types.ts";
+import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 
 type LevelRoute = Extract<AppRoute, { section: "levels" }>;
@@ -301,7 +301,10 @@ export function LevelsPage({
     };
   }, [activeVariantId, compareMode]);
 
-  const report = useMemo(() => (area ? checkArea(area) : null), [area]);
+  const report = useMemo(
+    () => (area ? checkArea(area, gamePlayer(game.player)) : null),
+    [area, game.player],
+  );
 
   // Load notes whenever the active area ID changes.
   useEffect(() => {
@@ -340,6 +343,7 @@ export function LevelsPage({
     const el = stageRef.current;
     if (!el) return;
     const viewer = createAreaViewer(el, area, {
+      eyeHeight: game.player?.eyeHeight,
       onStateChange: (next) => setViewerState(next),
       onPickSpot: (pick) => {
         setDraftPick(pick);
@@ -352,7 +356,7 @@ export function LevelsPage({
       viewer.dispose();
       viewerRef.current = null;
     };
-  }, [area, compareMode, handleSelectNoteById]);
+  }, [area, compareMode, handleSelectNoteById, game.player?.eyeHeight]);
 
   // Re-apply pins whenever the viewer is recreated.
   useEffect(() => {
@@ -499,7 +503,7 @@ export function LevelsPage({
 
   const handleExportHtml = () => {
     if (!area) return;
-    const html = exportAreaHtml(area);
+    const html = exportAreaHtml(area, { player: gamePlayer(game.player) });
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -655,6 +659,7 @@ export function LevelsPage({
 
       {compareMode && level ? (
         <CompareView
+          player={game.player}
           variants={level.variants}
           pickedId={level.picked}
           selectedIds={compareIds}

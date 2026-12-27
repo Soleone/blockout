@@ -210,7 +210,19 @@ export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
       throw new Error("Unknown stop " + item.atStop);
   }
   const report = checkArea(area, player);
-  return { area, issues: report.checks.filter((c) => !c.ok) };
+  const { profile } = report;
+  return {
+    area,
+    issues: report.checks.filter((c) => !c.ok),
+    summary: profile && {
+      secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
+      verticalSpan: profile.heightSpan,
+      longestWalk: report.checks.find((c) => c.category === "pacing")?.detail,
+      sideRoutes: area.routes.filter((r) => r.kind === "side").length,
+      secrets: area.stops.filter((s) => s.kind === "secret").map((s) => s.name),
+      shortcuts: area.stops.filter((s) => s.kind === "shortcut").map((s) => s.name),
+    },
+  };
 }
 
 // Keep the model's output proportional to the change. Validate the assembled result below.

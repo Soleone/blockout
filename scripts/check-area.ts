@@ -95,7 +95,11 @@ function defaultViews(area: Area): NamedView[] {
   return views;
 }
 
-async function captureShots(area: Area, outDir: string): Promise<string[]> {
+async function captureShots(
+  area: Area,
+  outDir: string,
+  player?: Partial<PlayerSpec>,
+): Promise<string[]> {
   const browser = findBrowser();
   if (!browser) {
     throw new Error(
@@ -107,7 +111,7 @@ async function captureShots(area: Area, outDir: string): Promise<string[]> {
   const threeDir = join(repoRoot, "node_modules", "three", "build");
   const threeModule = readFileSync(join(threeDir, "three.module.js"));
   const threeCore = readFileSync(join(threeDir, "three.core.js"));
-  const html = exportAreaHtml(area, { threeModuleUrl: "/three/three.module.js" });
+  const html = exportAreaHtml(area, { player, threeModuleUrl: "/three/three.module.js" });
 
   const server = createServer((req, res) => {
     const urlPath = (req.url ?? "/").split("?")[0];
@@ -204,7 +208,7 @@ async function main() {
   }
 
   if (!noShots && outDir) {
-    const shots = await captureShots(area, resolve(outDir));
+    const shots = await captureShots(area, resolve(outDir), player);
     console.log(`\nSaved ${shots.length} view(s) in ${((Date.now() - t0) / 1000).toFixed(1)} s:`);
     for (const s of shots) console.log(`  ${s}`);
   }

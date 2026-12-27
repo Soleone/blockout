@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
-import type { LevelVariant } from "@/workspace/types.ts";
+import { gamePlayer, type Game, type LevelVariant } from "@/workspace/types.ts";
 
 interface SharedViewControls {
   mode: "above" | "walk";
@@ -21,6 +21,7 @@ interface SharedViewControls {
 }
 
 interface CompareCardProps {
+  player?: Game["player"];
   preview?: Area;
   actions?: React.ReactNode;
   variant: LevelVariant;
@@ -33,6 +34,7 @@ interface CompareCardProps {
 }
 
 function CompareCard({
+  player,
   preview,
   actions,
   variant,
@@ -73,12 +75,13 @@ function CompareCard({
     };
   }, [variant.id, preview]);
 
-  const report = useMemo(() => (area ? checkArea(area) : null), [area]);
+  const report = useMemo(() => (area ? checkArea(area, gamePlayer(player)) : null), [area, player]);
 
   useEffect(() => {
     const el = stageRef.current;
     if (!el || !area) return;
     const viewer = createAreaViewer(el, area, {
+      eyeHeight: player?.eyeHeight,
       onStop: (stop) => syncStop({ id: stop.id, name: stop.name }),
       onStateChange: (next) => setViewerState(next),
     });
@@ -88,7 +91,7 @@ function CompareCard({
       viewer.dispose();
       viewerRef.current = null;
     };
-  }, [area]);
+  }, [area, player?.eyeHeight]);
 
   useEffect(() => {
     viewerRef.current?.setMode(shared.mode);
@@ -253,6 +256,7 @@ function CompareCard({
 }
 
 interface CompareViewProps {
+  player?: Game["player"];
   previews?: Area[];
   actions?: (id: string) => React.ReactNode;
   variants: LevelVariant[];
@@ -266,6 +270,7 @@ interface CompareViewProps {
 const MAX_COMPARE = 3;
 
 export function CompareView({
+  player,
   previews,
   actions,
   variants,
@@ -398,6 +403,7 @@ export function CompareView({
         <div className={gridClass}>
           {selectedVariants.map((variant) => (
             <CompareCard
+              player={player}
               preview={previews?.find((p) => p.id === variant.id)}
               actions={actions?.(variant.id)}
               key={variant.id}

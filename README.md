@@ -51,3 +51,11 @@ Optional flags:
 - [Notes](docs/notes.md): goals, decisions, ideas and open questions
 - [Design rules](docs/design-rules.md): what makes a level good, with sources
 - [Spec](spec/README.md): behavior rules verified by `vp test` and `kit check`
+
+## Review a route
+
+Click a numbered pin or stop to see its framing at eye height. Scrub the elevation profile to move along the main route. Vertical marks are stops, and the shaded stretch is the longest walk between them, including the approach and exit. Walking time excludes lifts and ladders. Click a sightline in the checks to look at its target, or click a failed traversal check to center the overview there.
+
+In Compare, choosing a stop visits the same stop ID in each draft. A draft without that ID keeps its previous position and says so. Select an open note to compare all drafts from the recorded camera. When revising, the agent can change individual pieces by ID and compare the result against the saved source.
+
+A game's optional `player` in `games.json` overrides the default measurements in metres and seconds. Use `height`, `eyeHeight`, `radius`, `walkSpeed`, `maxStep`, `maxJumpDist`, `maxJumpHeight` and `maxWalkBetweenStopsSec`. The older `maxJump` field is treated as horizontal distance unless `maxJumpDist` is present.

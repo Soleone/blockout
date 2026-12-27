@@ -1,6 +1,6 @@
 import type { AppTool } from "@soleone/agent-host";
 import { reviewSketch, reviseSketch } from "./sketch.ts";
-import type { Area } from "../area/types.ts";
+import type { Area, PlayerSpec } from "../area/types.ts";
 import type { DraftChange, StoryStore } from "../story/store.ts";
 import {
   type Draft,
@@ -115,7 +115,7 @@ interface Sources {
     read(id: string): Area;
     notes(id: string): unknown[];
   };
-  view: () => View;
+  view: () => View & { player?: Partial<PlayerSpec> };
 }
 
 /** What the agent can do: read storyboards and levels, and draft and change storyboards. */
@@ -205,12 +205,13 @@ export function storyTools({ stories, levels, view }: Sources): AppTool[] {
         }: { game: string; level?: string; source?: string; sketch: string },
         { notify },
       ) => {
-        if (!game || view().game !== game) throw new Error("Check the active game with get_view");
+        const current = view();
+        if (!game || current.game !== game) throw new Error("Check the active game with get_view");
         const changes = JSON.parse(sketch);
         const input = source ? reviseSketch(levels.read(source), changes) : changes;
-        const { area, issues } = reviewSketch(input);
+        const { area, issues, summary } = reviewSketch(input, current.player);
         notify({ type: "sketch", game, levelId: level, source, area } satisfies StoryEvent);
-        return { preview: area.title, issues };
+        return { preview: area.title, issues, summary };
       },
     },
     {

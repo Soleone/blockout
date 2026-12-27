@@ -7,6 +7,7 @@ import type { StoryEvent } from "../story/types.ts";
 import { workspaceStore } from "../workspace/store.ts";
 import { reviewSketch, reviseSketch } from "./sketch.ts";
 import { storyTools } from "./tools.ts";
+import { gamePlayer } from "../workspace/types.ts";
 
 const { id, ...sample } = JSON.parse(readFileSync("areas/sunken-bell.json", "utf8"));
 
@@ -91,4 +92,13 @@ test("agent.preview: small edits keep unrelated pieces and never mutate the sour
   expect(after.lights).toEqual(area.lights.slice(1));
   expect(area.pieces).toEqual(sample.pieces);
   expect(() => reviseSketch(area, { remove: { pieces: ["absent"] } })).toThrow("absent");
+});
+
+test("agent.preview: game measurements change the verdict and the director's pacing summary", () => {
+  const defaults = reviewSketch(sample);
+  const slower = reviewSketch(sample, gamePlayer({ walkSpeed: 3, maxStep: 0.1, maxJump: 2 }));
+  expect(slower.issues.map((i) => i.category)).toEqual(expect.arrayContaining(["steps", "pacing"]));
+  expect(slower.summary!.secondsOnFoot).toBeCloseTo(defaults.summary!.secondsOnFoot * 2, 0);
+  expect(gamePlayer({ maxJump: 2 })).toEqual({ maxJumpDist: 2 });
+  expect(gamePlayer({ maxJump: 2, maxJumpDist: 5 })).toEqual({ maxJumpDist: 5 });
 });

@@ -1,8 +1,12 @@
-interface PlayerMetrics {
-  eyeHeight?: number;
-  maxStep?: number;
-  maxJump?: number;
-  walkSpeed?: number;
+import type { PlayerSpec } from "../area/types.ts";
+
+type PlayerMetrics = Partial<PlayerSpec> & { maxJump?: number };
+
+/** Older game files called horizontal jump distance maxJump. */
+export function gamePlayer(metrics?: PlayerMetrics): Partial<PlayerSpec> {
+  const { maxJump, ...player } = metrics ?? {};
+  if (maxJump !== undefined && player.maxJumpDist === undefined) player.maxJumpDist = maxJump;
+  return player;
 }
 
 export interface LevelVariant {

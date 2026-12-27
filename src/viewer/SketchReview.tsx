@@ -67,6 +67,7 @@ export function SketchReview({
             Keep a sketch before reloading. Existing variants stay intact.
           </p>
           <CompareView
+            player={game.player}
             previews={previews.map((p) => p.area)}
             variants={variants}
             selectedIds={selectedIds}

@@ -10,6 +10,7 @@ import { checkSlug } from "../story/checkDraft.ts";
 import { storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
 import { ensureWorkspace, resolveAppPaths } from "../workspace/paths.ts";
+import { gamePlayer } from "../workspace/types.ts";
 import { workspaceStore } from "../workspace/store.ts";
 import { instructions, storyTools } from "./tools.ts";
 
@@ -65,7 +66,14 @@ export function agentPlugin(): Plugin {
       const agent = agentHost({
         folder: paths.agentDir,
         instructions,
-        tools: storyTools({ stories, levels: levelsIn(paths.areasDir), view: () => view }),
+        tools: storyTools({
+          stories,
+          levels: levelsIn(paths.areasDir),
+          view: () => ({
+            ...view,
+            player: gamePlayer(workspace.listGames().find((g) => g.id === view.game)?.player),
+          }),
+        }),
       });
       server.httpServer?.on("close", () => agent.stop());
 

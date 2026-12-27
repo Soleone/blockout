@@ -3,6 +3,7 @@ import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { locateOnRoute } from "@/area/checks.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "@/area/palette.ts";
 import { expandArea } from "@/area/expand.ts";
+import { DEFAULT_PLAYER } from "@/area/types.ts";
 import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
 import {
   MAX_ORBIT_DIST,
@@ -53,6 +54,7 @@ export interface AreaViewer {
 }
 
 interface ViewerCallbacks {
+  eyeHeight?: number;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
   onStop?: (stop: Stop) => void;
@@ -63,8 +65,6 @@ interface IndexedStop {
   stop: Stop;
   routeDist: number | null;
 }
-
-const EYE_HEIGHT = 1.75;
 
 function v3(p: Vec3): THREE.Vector3 {
   return new THREE.Vector3(p[0], p[1], p[2]);
@@ -94,6 +94,7 @@ export function createAreaViewer(
   area: Area,
   callbacks: ViewerCallbacks = {},
 ): AreaViewer {
+  const eyeHeight = callbacks.eyeHeight ?? DEFAULT_PLAYER.eyeHeight;
   const expanded = expandArea(area);
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -454,14 +455,14 @@ export function createAreaViewer(
 
   const getEye = (): THREE.Vector3 => {
     if (captured) return v3(captured.position);
-    if (offRouteStop) return v3(offRouteStop.at).add(new THREE.Vector3(0, EYE_HEIGHT, 0));
-    return spotOnMain(routePos).add(new THREE.Vector3(0, EYE_HEIGHT, 0));
+    if (offRouteStop) return v3(offRouteStop.at).add(new THREE.Vector3(0, eyeHeight, 0));
+    return spotOnMain(routePos).add(new THREE.Vector3(0, eyeHeight, 0));
   };
 
   const getGaze = (eye: THREE.Vector3): THREE.Vector3 => {
     if (captured) return v3(captured.lookAt);
     if (offRouteStop) return v3(offRouteStop.look);
-    let aim = spotOnMain(routePos + 4).add(new THREE.Vector3(0, EYE_HEIGHT - 0.2, 0));
+    let aim = spotOnMain(routePos + 4).add(new THREE.Vector3(0, eyeHeight - 0.2, 0));
     if (aim.distanceTo(eye) < 0.8 && area.stops[0]) aim = v3(area.stops[0].look);
     for (const entry of indexedStops) {
       if (entry.routeDist === null) continue;

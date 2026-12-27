@@ -60,7 +60,7 @@ export function NotesPanel({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">
           {storageMode === "local"
-            ? `Saved to areas/${area.id}.notes.json`
+            ? `Saved to ${area.id}.notes.json`
             : "Saved in browser. Copy notes to share."}
         </p>
         <div className="flex items-center gap-1.5">

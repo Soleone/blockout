@@ -7,9 +7,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import type { Plugin } from "vite-plus";
 import type { Area } from "../area/types.ts";
+import { resolveAppPaths } from "../workspace/paths.ts";
 import { revertAreaPatch } from "./patch.ts";
 import type { AreaPatch, NotesFile } from "./types.ts";
 
@@ -39,7 +40,7 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.end(JSON.stringify(body));
 }
 
-export function annotationsPlugin(areasDir = resolve(import.meta.dirname, "../../areas")): Plugin {
+export function annotationsPlugin(areasDir = resolveAppPaths().areasDir): Plugin {
   return {
     name: "level-design-annotations",
     configureServer(server) {

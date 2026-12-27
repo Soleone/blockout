@@ -6,7 +6,7 @@ import {
   renameSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { checkDraft, checkSlug } from "./checkDraft.ts";
 import type { Draft, Moment, Storyboard, StoryParent } from "./types.ts";
 
@@ -44,6 +44,7 @@ export function storyStore(folder: string) {
   const historyOf = (id: string) => join(folder, ".history", `${id}.json`);
 
   function writeJson(path: string, value: unknown): void {
+    mkdirSync(dirname(path), { recursive: true });
     writeFileSync(`${path}.tmp`, `${JSON.stringify(value, null, 2)}\n`);
     renameSync(`${path}.tmp`, path);
   }
@@ -83,10 +84,12 @@ export function storyStore(folder: string) {
     read,
     change,
     list: () =>
-      readdirSync(folder)
-        .filter((file) => file.endsWith(".json"))
-        .sort()
-        .map((file) => read(file.slice(0, -".json".length))),
+      existsSync(folder)
+        ? readdirSync(folder)
+            .filter((file) => file.endsWith(".json"))
+            .sort()
+            .map((file) => read(file.slice(0, -".json".length)))
+        : [],
     canUndo: (id: string) => history(id).length > 0,
     create(id: string, title: string, brief: string, parent?: StoryParent): void {
       if (existsSync(fileOf(id))) throw new Error(`There already is a storyboard ${id}`);

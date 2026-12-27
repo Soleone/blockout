@@ -27,6 +27,7 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - Variants and lock-in: competing drafts during exploration are variants (for both storyboards and levels) and open in Compare view. Once a variant is locked in, opening the storyboard or level always goes straight to that locked variant in full screen; other variants stay tucked away in a compact Variants menu (peek, compare, switch lock, unlock, or duplicate as a new variant).
 - Storyboard nesting and colors: beats in a storyboard can stay lightweight (summary + optional steps) or expand into a linkable child storyboard with its own variants, lock-in, and breadcrumb trail. Beat nodes are neutral by default, with optional game- or storyboard-defined tags and palette colors rather than hardcoded moods.
 - 3D viewer camera: OrbitControls-style mouse controls (left-drag orbit, right-drag pan, scroll zoom down to close inspection) plus WASD movement.
+- Local storage paths (Linux XDG): config lives in `~/.config/level-design` (`$XDG_CONFIG_HOME/level-design`) and user data (games, storyboards, areas, notes, agent state) lives in `~/.local/share/level-design` (`$XDG_DATA_HOME/level-design`), overridable via `LEVEL_DESIGN_CONFIG`, `LEVEL_DESIGN_DATA`, or `config.json`'s `dataDir`. Keep the app name in one constant so renaming later is trivial.
 
 ## Proposed, not decided
 

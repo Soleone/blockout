@@ -11,7 +11,16 @@ pnpm dev
 
 The **Story** page shows a storyboard's drafts side by side. Open one to see its moments, and open a moment to see it step by step. The **Agent** button opens a chat that sees what you have open: tell it an idea, ask for three drafts, or have it work out a moment. It keeps your ideas and open questions in the notes, and **Undo** takes back its changes one by one.
 
-It uses the sign-in of Claude Code or Pi on this computer. It can change storyboards and read levels, nothing else. Storyboards are files in `storyboards/`; chats are kept in `$DATA/apps/level-design/agent`.
+It uses the sign-in of Claude Code or Pi on this computer. It can change storyboards and read levels, nothing else.
+
+## Where data is stored
+
+User data stays outside the repo so the tool stays clean and shareable:
+
+- **Config:** `~/.config/level-design/config.json` (respects `XDG_CONFIG_HOME`, or override with `LEVEL_DESIGN_CONFIG`). Supports `{ "dataDir": "/path/to/designs" }`.
+- **User data:** `~/.local/share/level-design` (respects `XDG_DATA_HOME`, `config.json`'s `dataDir`, or override with `LEVEL_DESIGN_DATA`). Holds `games.json`, `storyboards/`, `areas/`, and `agent/`.
+
+On first run, if `games.json` does not exist yet in the data folder, the app seeds a generic **Sandbox** game with **The Sunken Bell** sketch.
 
 ## Open an area in the viewer
 

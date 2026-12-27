@@ -1,8 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { storyStore } from "@/story/store.ts";
+import { ensureWorkspace, resolveAppPaths } from "./paths.ts";
 import { formatRoute, parseRoute } from "./routes.ts";
 import { workspaceStore } from "./store.ts";
 import type { Game } from "./types.ts";
@@ -198,5 +199,47 @@ describe("workspace", () => {
     expect(created.variantId).toBe("the-cistern-v1");
     const level = created.games[0].levels.find((l) => l.id === "the-cistern");
     expect(level?.variants).toEqual([{ id: "the-cistern-v1", label: "Draft 1" }]);
+  });
+
+  test("workspace.paths: uses XDG defaults, config.json dataDir, env overrides, and seeds Sandbox", () => {
+    const home = mkdtempSync(join(tmpdir(), "level-design-home-"));
+    tempDirs.push(home);
+
+    const defaults = resolveAppPaths({}, home);
+    expect(defaults.configDir).toBe(join(home, ".config", "level-design"));
+    expect(defaults.dataDir).toBe(join(home, ".local", "share", "level-design"));
+
+    const xdg = resolveAppPaths(
+      { XDG_CONFIG_HOME: join(home, "cfg"), XDG_DATA_HOME: join(home, "share") },
+      home,
+    );
+    expect(xdg.configDir).toBe(join(home, "cfg", "level-design"));
+    expect(xdg.dataDir).toBe(join(home, "share", "level-design"));
+
+    mkdirSync(xdg.configDir, { recursive: true });
+    writeFileSync(xdg.configFile, JSON.stringify({ dataDir: "~/designs" }));
+    const fromConfig = resolveAppPaths({ XDG_CONFIG_HOME: join(home, "cfg") }, home);
+    expect(fromConfig.dataDir).toBe(join(home, "designs"));
+
+    const fromEnv = resolveAppPaths(
+      { XDG_CONFIG_HOME: join(home, "cfg"), LEVEL_DESIGN_DATA: join(home, "override") },
+      home,
+    );
+    expect(fromEnv.dataDir).toBe(join(home, "override"));
+
+    const repoRoot = mkdtempSync(join(tmpdir(), "level-design-repo-"));
+    tempDirs.push(repoRoot);
+    mkdirSync(join(repoRoot, "areas"), { recursive: true });
+    writeFileSync(
+      join(repoRoot, "areas", "sunken-bell.json"),
+      JSON.stringify({ id: "sunken-bell", title: "The Sunken Bell", brief: "Demo", pieces: [] }),
+    );
+    ensureWorkspace(fromEnv, repoRoot);
+    expect(existsSync(fromEnv.storiesDir)).toBe(true);
+    expect(existsSync(fromEnv.agentDir)).toBe(true);
+    expect(existsSync(join(fromEnv.areasDir, "sunken-bell.json"))).toBe(true);
+    const seeded = JSON.parse(readFileSync(fromEnv.gamesFile, "utf8")) as { games: Game[] };
+    expect(seeded.games.map((g) => g.id)).toEqual(["sandbox"]);
+    expect(seeded.games[0].levels.map((l) => l.id)).toEqual(["sunken-bell"]);
   });
 });

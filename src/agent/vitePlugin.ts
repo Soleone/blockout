@@ -1,6 +1,5 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { agentHost } from "@soleone/agent-host";
 import type { Plugin } from "vite-plus";
@@ -8,11 +7,11 @@ import type { Area } from "../area/types.ts";
 import { checkSlug } from "../story/checkDraft.ts";
 import { storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
+import { ensureWorkspace, resolveAppPaths } from "../workspace/paths.ts";
 import { workspaceStore } from "../workspace/store.ts";
 import { instructions, storyTools } from "./tools.ts";
 
 const root = resolve(import.meta.dirname, "../..");
-const dataFolder = process.env.DATA ?? join(homedir(), "data");
 
 function levelsIn(folder: string) {
   const read = (id: string) => {
@@ -22,10 +21,12 @@ function levelsIn(folder: string) {
   return {
     read,
     list: () =>
-      readdirSync(folder)
-        .filter((file) => file.endsWith(".json") && !file.endsWith(".notes.json"))
-        .map((file) => read(file.slice(0, -".json".length)))
-        .map(({ id, title }) => ({ id, title })),
+      existsSync(folder)
+        ? readdirSync(folder)
+            .filter((file) => file.endsWith(".json") && !file.endsWith(".notes.json"))
+            .map((file) => read(file.slice(0, -".json".length)))
+            .map(({ id, title }) => ({ id, title }))
+        : [],
   };
 }
 
@@ -46,13 +47,15 @@ export function agentPlugin(): Plugin {
     name: "level-design-agent",
     apply: "serve",
     configureServer(server) {
-      const stories = storyStore(join(root, "storyboards"));
-      const workspace = workspaceStore(root);
+      const paths = resolveAppPaths();
+      ensureWorkspace(paths, root);
+      const stories = storyStore(paths.storiesDir);
+      const workspace = workspaceStore(paths.dataDir);
       let view: View = { page: "story" };
       const agent = agentHost({
-        folder: join(dataFolder, "apps/level-design/agent"),
+        folder: paths.agentDir,
         instructions,
-        tools: storyTools({ stories, levels: levelsIn(join(root, "areas")), view: () => view }),
+        tools: storyTools({ stories, levels: levelsIn(paths.areasDir), view: () => view }),
       });
       server.httpServer?.on("close", () => agent.stop());
 

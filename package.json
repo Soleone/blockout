@@ -9,6 +9,7 @@
     "lint": "vp lint",
     "preview": "vp preview",
     "check-area": "node scripts/check-area.ts",
+    "export-unreal": "node scripts/export-unreal.ts",
     "notes": "node scripts/notes.ts"
   },
   "dependencies": {

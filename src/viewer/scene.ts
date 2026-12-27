@@ -1,8 +1,16 @@
 import * as THREE from "three";
+import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { expandArea } from "@/area/expand.ts";
 import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
 
 type ViewerMode = "above" | "walk";
+
+export interface SpotPick {
+  point: Vec3;
+  pieceId?: string;
+  camera: NoteCamera;
+  beforeImage: string;
+}
 
 export interface ViewerState {
   mode: ViewerMode;
@@ -28,12 +36,17 @@ export interface AreaViewer {
   selectStopById: (id: string) => void;
   setOrbit: (orbit: OrbitParams) => void;
   setHidePins: (hide: boolean) => void;
+  setNotes: (notes: AreaNote[], selectedNoteId: string | null) => void;
+  setDraftPoint: (point: Vec3 | null) => void;
+  applyCamera: (cam: NoteCamera) => void;
   repaint: () => void;
   dispose: () => void;
 }
 
 interface ViewerCallbacks {
   onStateChange?: (state: ViewerState) => void;
+  onPickSpot?: (pick: SpotPick) => void;
+  onSelectNote?: (noteId: string) => void;
 }
 
 interface IndexedStop {
@@ -66,6 +79,11 @@ const LIT_COLORS: Record<string, string> = {
 
 function v3(p: Vec3): THREE.Vector3 {
   return new THREE.Vector3(p[0], p[1], p[2]);
+}
+
+function round(n: number, digits = 2): number {
+  const f = 10 ** digits;
+  return Math.round(n * f) / f;
 }
 
 function readCssColor(varName: string, fallback: string): THREE.Color {
@@ -162,8 +180,12 @@ export function createAreaViewer(
     return lines;
   };
 
-  const shapes: { mesh: THREE.Mesh; materialKey: string; litMat: THREE.MeshStandardMaterial }[] =
-    [];
+  const shapes: {
+    group: THREE.Group;
+    mesh: THREE.Mesh;
+    materialKey: string;
+    litMat: THREE.MeshStandardMaterial;
+  }[] = [];
   const nearObjects: THREE.Object3D[] = [];
   const xrayObjects: THREE.Object3D[] = [];
   const statefulObjects: { pieceId: string; state: "closed" | "open"; obj: THREE.Object3D }[] = [];
@@ -178,6 +200,7 @@ export function createAreaViewer(
   ) => {
     const mesh = new THREE.Mesh(geom, plainMat);
     mesh.position.set(pos[0], pos[1], pos[2]);
+    if (pieceId) mesh.userData.pieceId = pieceId;
     geom.setAttribute(
       "color",
       new THREE.BufferAttribute(new Float32Array(geom.attributes.position.count * 3), 3),
@@ -188,7 +211,7 @@ export function createAreaViewer(
     const group = new THREE.Group();
     group.add(mesh, edges);
     scene.add(group);
-    shapes.push({ mesh, materialKey, litMat: makeLitMat(materialKey) });
+    shapes.push({ group, mesh, materialKey, litMat: makeLitMat(materialKey) });
 
     if (tag === "near") nearObjects.push(group);
     if (tag === "hidden" || tag === "secret") {
@@ -229,7 +252,14 @@ export function createAreaViewer(
         [1.5, 0.2],
         [1.6, 0],
       ].map(([x, y]) => new THREE.Vector2(x, y));
-      addShape(new THREE.LatheGeometry(profile, 14), prop.at, prop.material, prop.tag);
+      addShape(
+        new THREE.LatheGeometry(profile, 14),
+        prop.at,
+        prop.material,
+        prop.tag,
+        undefined,
+        prop.pieceId,
+      );
     }
   }
 
@@ -398,6 +428,19 @@ export function createAreaViewer(
   let lookYaw = 0;
   let lookPitch = 0;
   let drag: [number, number] | null = null;
+  let tapStart: { moved: number; button: number } | null = null;
+  const activePointers = new Set<number>();
+  const raycaster = new THREE.Raycaster();
+
+  let notesList: AreaNote[] = [];
+  let selectedNoteId: string | null = null;
+  let draftPoint: Vec3 | null = null;
+  let notePinEls: { note: AreaNote; el: HTMLButtonElement }[] = [];
+  const draftPinEl = document.createElement("div");
+  draftPinEl.className = "ld-note-pin ld-note-pin-draft";
+  draftPinEl.textContent = "+";
+  draftPinEl.style.display = "none";
+  container.append(draftPinEl);
 
   const notify = () => {
     callbacks.onStateChange?.({
@@ -522,6 +565,29 @@ export function createAreaViewer(
         el.style.transform = `translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
       }
     }
+
+    // Project note pins (shown in both above and walk modes, always at their 3D point)
+    for (const { note, el } of notePinEls) {
+      const projected = v3(note.point).project(camera);
+      const visible = !hidePins && projected.z >= -1 && projected.z < 1;
+      el.style.display = visible ? "" : "none";
+      el.classList.toggle("ld-note-pin-on", note.id === selectedNoteId);
+      if (visible) {
+        el.style.transform = `translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      }
+    }
+
+    // Project draft pin
+    if (draftPoint && !hidePins) {
+      const projected = v3(draftPoint).project(camera);
+      const visible = projected.z >= -1 && projected.z < 1;
+      draftPinEl.style.display = visible ? "" : "none";
+      if (visible) {
+        draftPinEl.style.transform = `translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      }
+    } else {
+      draftPinEl.style.display = "none";
+    }
   };
 
   const repaint = () => {
@@ -642,10 +708,147 @@ export function createAreaViewer(
     draw();
   };
 
+  const setNotes = (nextNotes: AreaNote[], nextSelectedId: string | null) => {
+    for (const { el } of notePinEls) el.remove();
+    notesList = nextNotes;
+    selectedNoteId = nextSelectedId;
+    notePinEls = notesList.map((note, idx) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      const statusClass =
+        note.status === "done"
+          ? " ld-note-pin-done"
+          : note.status === "question"
+            ? " ld-note-pin-question"
+            : "";
+      btn.className = `ld-note-pin${statusClass}`;
+      btn.textContent = `N${idx + 1}`;
+      btn.title = note.text;
+      btn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        callbacks.onSelectNote?.(note.id);
+      });
+      container.append(btn);
+      return { note, el: btn };
+    });
+    draw();
+  };
+
+  const setDraftPoint = (point: Vec3 | null) => {
+    draftPoint = point;
+    draw();
+  };
+
+  const getCurrentCamera = (): NoteCamera => {
+    const position: Vec3 = [
+      round(camera.position.x),
+      round(camera.position.y),
+      round(camera.position.z),
+    ];
+    if (mode === "above") {
+      const target: Vec3 = [round(targetVec.x), round(targetVec.y), round(targetVec.z)];
+      return {
+        mode: "above",
+        position,
+        lookAt: target,
+        orbit: {
+          yaw: round(yaw, 3),
+          pitch: round(pitch, 3),
+          dist: round(dist),
+          target,
+        },
+      };
+    }
+    const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+    const lookAt: Vec3 = [
+      round(camera.position.x + dir.x * 8),
+      round(camera.position.y + dir.y * 8),
+      round(camera.position.z + dir.z * 8),
+    ];
+    return {
+      mode: "walk",
+      position,
+      lookAt,
+      walk: {
+        progress: round(routePos / totalLen, 4),
+        stopId: offRouteStop?.id,
+        lookYaw: round(lookYaw, 3),
+        lookPitch: round(lookPitch, 3),
+      },
+    };
+  };
+
+  const applyCamera = (cam: NoteCamera) => {
+    mode = cam.mode;
+    if (cam.mode === "above") {
+      if (cam.orbit) {
+        yaw = cam.orbit.yaw;
+        pitch = cam.orbit.pitch;
+        dist = cam.orbit.dist;
+        targetVec = v3(cam.orbit.target);
+      } else {
+        targetVec = v3(cam.lookAt);
+        const offset = v3(cam.position).sub(targetVec);
+        dist = Math.max(18, Math.min(120, offset.length()));
+        pitch = Math.max(
+          0.05,
+          Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, offset.y / dist)))),
+        );
+        yaw = Math.atan2(offset.x, offset.z);
+      }
+    } else if (cam.walk) {
+      if (cam.walk.stopId) {
+        const entry = indexedStops.find((s) => s.stop.id === cam.walk?.stopId);
+        offRouteStop = entry?.stop ?? null;
+      } else {
+        offRouteStop = null;
+        routePos = Math.max(0, Math.min(1, cam.walk.progress)) * totalLen;
+      }
+      lookYaw = cam.walk.lookYaw;
+      lookPitch = cam.walk.lookPitch;
+    }
+    repaint();
+    notify();
+  };
+
+  const pickSpot = (clientX: number, clientY: number) => {
+    if (!callbacks.onPickSpot) return;
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
+    const visibleMeshes = shapes
+      .filter((s) => s.group.visible && s.mesh.visible)
+      .map((s) => s.mesh);
+    const hits = raycaster.intersectObjects(visibleMeshes, false);
+    if (hits.length === 0) return;
+
+    const hit = hits[0];
+    const point: Vec3 = [round(hit.point.x), round(hit.point.y), round(hit.point.z)];
+    const pieceId =
+      typeof hit.object.userData.pieceId === "string" ? hit.object.userData.pieceId : undefined;
+    renderer.render(scene, camera);
+    const beforeImage = renderer.domElement.toDataURL("image/png");
+    callbacks.onPickSpot({
+      point,
+      pieceId,
+      camera: getCurrentCamera(),
+      beforeImage,
+    });
+  };
+
   // Pointer & wheel interactions
   const onPointerDown = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest(".ld-pin")) return;
+    if ((e.target as HTMLElement).closest(".ld-pin, .ld-note-pin")) return;
+    activePointers.add(e.pointerId);
+    if (activePointers.size > 1) {
+      drag = null;
+      tapStart = null;
+      return;
+    }
     drag = [e.clientX, e.clientY];
+    tapStart = { moved: 0, button: e.button };
     container.setPointerCapture(e.pointerId);
   };
   const onPointerMove = (e: PointerEvent) => {
@@ -653,6 +856,7 @@ export function createAreaViewer(
     const dx = e.clientX - drag[0];
     const dy = e.clientY - drag[1];
     drag = [e.clientX, e.clientY];
+    if (tapStart) tapStart.moved += Math.hypot(dx, dy);
     if (mode === "walk") {
       lookYaw += dx * 0.005;
       lookPitch += dy * 0.005;
@@ -662,8 +866,19 @@ export function createAreaViewer(
     }
     draw();
   };
-  const onPointerUp = () => {
+  const onPointerUp = (e: PointerEvent) => {
+    activePointers.delete(e.pointerId);
+    const wasTap =
+      e.type === "pointerup" &&
+      tapStart !== null &&
+      tapStart.button <= 0 &&
+      tapStart.moved <= 6 &&
+      activePointers.size === 0;
     drag = null;
+    tapStart = null;
+    if (wasTap) {
+      pickSpot(e.clientX, e.clientY);
+    }
   };
   const onWheel = (e: WheelEvent) => {
     if (mode === "walk") return;
@@ -700,6 +915,8 @@ export function createAreaViewer(
     themeObserver.disconnect();
     for (const p of pinEls) p.remove();
     for (const { el } of interactiveEls) el.remove();
+    for (const { el } of notePinEls) el.remove();
+    draftPinEl.remove();
     renderer.dispose();
     renderer.domElement.remove();
   };
@@ -713,6 +930,9 @@ export function createAreaViewer(
     selectStopById,
     setOrbit,
     setHidePins,
+    setNotes,
+    setDraftPoint,
+    applyCamera,
     repaint,
     dispose,
   };

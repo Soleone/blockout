@@ -8,7 +8,8 @@
     "build": "tsc -b && vp build",
     "lint": "vp lint",
     "preview": "vp preview",
-    "check-area": "node scripts/check-area.ts"
+    "check-area": "node scripts/check-area.ts",
+    "notes": "node scripts/notes.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",

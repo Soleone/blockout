@@ -21,10 +21,11 @@ Rules live in one file per area, listed here. This README only explains the form
 
 ## Areas
 
-| Area              | Covers                                    |
-| ----------------- | ----------------------------------------- |
-| [Area](area.md)   | Area format, headless checks, HTML export |
-| [Theme](theme.md) | Picking a theme                           |
+| Area                          | Covers                                    |
+| ----------------------------- | ----------------------------------------- |
+| [Annotations](annotations.md) | Spot notes, agent workflow, before/after  |
+| [Area](area.md)               | Area format, headless checks, HTML export |
+| [Theme](theme.md)             | Picking a theme                           |
 
 ## Glossary
 

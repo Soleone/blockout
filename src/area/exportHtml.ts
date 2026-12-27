@@ -57,9 +57,17 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-top
 #stage:active{cursor:grabbing}canvas{display:block}
 .pin{position:absolute;left:0;top:0;width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;border:2px solid var(--bg);background:var(--way);color:var(--bg);font:700 14px/1 system-ui,sans-serif;cursor:pointer;padding:0}
 .pin.secret{background:var(--secret)}.pin.shortcut{background:var(--cut)}.pin.on{outline:3px solid var(--ink)}
+.npin{position:absolute;left:0;top:0;min-width:28px;height:24px;margin:-12px 0 0 -14px;padding:0 6px;border-radius:6px;border:2px solid var(--bg);background:var(--cut);color:var(--bg);font:700 11px/1 system-ui,sans-serif;cursor:pointer}
 .badge{position:absolute;left:0;top:0;margin:-10px 0 0 12px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:11px;font-weight:600;pointer-events:none;white-space:nowrap}
 .badge.secret{border-color:var(--secret);color:var(--secret)}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+.draft{display:none;flex-wrap:wrap;gap:8px;margin-top:10px;padding:8px;border:1px solid var(--line);align-items:center}
+.draft.on{display:flex}.draft input{flex:1 1 180px;min-height:38px;padding:0 10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line)}
+.notes{margin-top:14px;padding-top:10px;border-top:1px solid var(--line);font-size:14px}
+.notes-h{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px}
+.notes-list{display:flex;flex-direction:column;gap:6px}
+.note-item{border-top:1px solid var(--line);padding-top:6px;font-size:13px}
+.note-meta{color:var(--soft);font-size:12px}
 button.b{min-height:40px;padding:0 14px;font:500 15px system-ui,sans-serif;color:var(--ink);background:none;border:1px solid var(--ink);cursor:pointer}
 button.b[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #s{flex:1 1 180px;height:40px;accent-color:var(--way)}
@@ -82,7 +90,8 @@ body.shot #stage{height:100vh;border:0}
 <main><div>
 <div id="stage" aria-label="3D sketch. Drag to turn or look around."></div>
 <div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="false">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
-</div><aside><ol id="list"></ol><div class="inter" id="inter"></div></aside></main>
+<form class="draft" id="draft"><span class="note-meta" id="draftMeta"></span><input id="draftText" type="text" placeholder="Type a note for this spot"><button class="b" type="submit">Save note</button><button class="b" type="button" id="draftCancel">Cancel</button></form>
+</div><aside><ol id="list"></ol><div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
 <section><h2>Checked against the geometry</h2><dl id="checks"></dl></section>
 <script type="module">
 import * as T from ${JSON.stringify(threeUrl)};
@@ -122,11 +131,12 @@ function pencil(g, mat, m) {
 }
 function addShape(g, pos, k, tag, state, pieceId) {
   const m = new T.Mesh(g, plain); m.position.set(...pos);
+  if (pieceId) m.userData.pieceId = pieceId;
   const lit = new T.MeshStandardMaterial({ color: litCol[k] || '#7d817c', roughness: k === 'silver' ? 0.3 : 0.95, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   g.setAttribute('color', new T.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
   m.castShadow = m.receiveShadow = true;
   const o = new T.Group(); o.add(m, pencil(g, inkLine, m)); S.add(o);
-  shapes.push({ m, k, lit });
+  shapes.push({ o, m, k, lit });
   if (tag === 'near') near.push(o);
   if (tag === 'hidden' || tag === 'secret') { const x = pencil(g, secLine, m); S.add(x); xr.push(x); }
   if (state && pieceId) stateful.push({ pieceId, state, o });
@@ -138,7 +148,7 @@ for (const b of expanded.boxes) {
 for (const pr of expanded.props) {
   if (pr.shape === 'bell') {
     const pts = [[0,2.6],[.5,2.5],[.95,1.9],[1.1,1],[1.5,.2],[1.6,0]].map(p => new T.Vector2(...p));
-    addShape(new T.LatheGeometry(pts, 14), pr.at, pr.material, pr.tag);
+    addShape(new T.LatheGeometry(pts, 14), pr.at, pr.material, pr.tag, undefined, pr.pieceId);
   }
 }
 for (const lad of expanded.ladders) {
@@ -177,7 +187,11 @@ const stops = area.stops.map(st => {
 let mode = 'above', isLit = false, secrets = true, hidePins = params.get('pins') === '0', sel = 0;
 let pos = stops[0]?.s ?? 0, offWay = stops[0]?.s === null ? stops[0].st : null;
 let yaw = area.overview?.yaw ?? 0.62, pitch = area.overview?.pitch ?? 0.62, dist = area.overview?.dist ?? 66;
-let target = V(area.overview?.target ?? [0, 10, 0]), ly = 0, lp = 0, drag = null;
+let target = V(area.overview?.target ?? [0, 10, 0]), ly = 0, lp = 0, drag = null, tap = null;
+const ray = new T.Raycaster(), r2 = n => Math.round(n * 100) / 100;
+const nKey = 'level-design:notes:' + area.id;
+let notes = []; try { notes = JSON.parse(localStorage.getItem(nKey) || '[]'); if (!Array.isArray(notes)) notes = []; } catch {}
+let notePins = [], draftPick = null;
 
 const pins = stops.map(({ st }, i) => { const p = document.createElement('button'); p.className = 'pin ' + (st.kind || ''); p.textContent = i + 1; p.title = st.name; p.onclick = () => pick(i); el.append(p); return p; });
 const badges = area.interactives.map(inter => { const b = document.createElement('div'); b.className = 'badge ' + (inter.tag || ''); b.textContent = inter.label; el.append(b); return { inter, b }; });
@@ -247,6 +261,52 @@ function draw() {
     b.style.display = show ? '' : 'none';
     if (show) b.style.transform = 'translate(' + ((v.x+1)/2*w) + 'px,' + ((1-v.y)/2*h) + 'px)';
   });
+  notePins.forEach(({ note, p }) => {
+    const v = V(note.point).project(cam);
+    const show = !hidePins && v.z >= -1 && v.z < 1;
+    p.style.display = show ? '' : 'none';
+    if (show) p.style.transform = 'translate(' + ((v.x+1)/2*w) + 'px,' + ((1-v.y)/2*h) + 'px)';
+  });
+}
+function renderNotes() {
+  notePins.forEach(x => x.p.remove());
+  notePins = notes.map((note, i) => {
+    const p = document.createElement('button'); p.className = 'npin'; p.textContent = 'N' + (i+1); p.title = note.text;
+    el.append(p); return { note, p };
+  });
+  $('notesList').innerHTML = notes.length ? notes.map((n, i) => '<div class="note-item"><div class="note-meta">N' + (i+1) + ' · ' + (n.pieceId || 'spot') + ' [' + n.point.join(', ') + ']</div><div>' + n.text.replace(/</g,'&lt;') + '</div></div>').join('') : '<div class="note-meta">Click or tap a spot on the sketch to leave a note.</div>';
+  draw();
+}
+function formatNotes() {
+  const out = ['# Notes for ' + area.title + ' (' + area.id + ')'];
+  for (const n of notes) out.push('', '- [open] ' + n.id + ' (piece: ' + (n.pieceId || '(none)') + ', point: [' + n.point.join(', ') + '])', '  note: ' + n.text, '  view: ' + n.camera.mode + ' from [' + n.camera.position.join(', ') + '] looking at [' + n.camera.lookAt.join(', ') + ']');
+  return out.join('\\n');
+}
+$('copyNotes').onclick = async () => {
+  const txt = formatNotes();
+  try { await navigator.clipboard.writeText(txt); } catch { const ta = document.createElement('textarea'); ta.value = txt; document.body.append(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+  $('copyNotes').textContent = 'Copied'; setTimeout(() => $('copyNotes').textContent = 'Copy notes', 1500);
+};
+$('draftCancel').onclick = () => { draftPick = null; $('draft').classList.remove('on'); };
+$('draft').onsubmit = e => {
+  e.preventDefault(); const text = $('draftText').value.trim(); if (!draftPick || !text) return;
+  notes.push({ id: 'n-' + (notes.length + 1), createdAt: new Date().toISOString(), text, status: 'open', ...draftPick });
+  try { localStorage.setItem(nKey, JSON.stringify(notes)); } catch {}
+  draftPick = null; $('draftText').value = ''; $('draft').classList.remove('on'); renderNotes();
+};
+function pickSpot(cx, cy) {
+  const rect = R.domElement.getBoundingClientRect();
+  ray.setFromCamera(new T.Vector2((cx - rect.left) / rect.width * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1), cam);
+  const hits = ray.intersectObjects(shapes.filter(s => s.o.visible && s.m.visible).map(s => s.m), false);
+  if (!hits.length) return;
+  const h = hits[0], dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
+  draftPick = {
+    point: [r2(h.point.x), r2(h.point.y), r2(h.point.z)],
+    pieceId: h.object.userData.pieceId || undefined,
+    camera: { mode, position: [r2(cam.position.x), r2(cam.position.y), r2(cam.position.z)], lookAt: mode === 'above' ? [r2(target.x), r2(target.y), r2(target.z)] : [r2(cam.position.x + dir.x * 8), r2(cam.position.y + dir.y * 8), r2(cam.position.z + dir.z * 8)] }
+  };
+  $('draftMeta').textContent = (draftPick.pieceId || 'Spot') + ' [' + draftPick.point.join(', ') + ']';
+  $('draft').classList.add('on'); $('draftText').focus();
 }
 function mark(i) { sel = i; [...$('list').children].forEach((l, k) => l.classList.toggle('on', k === i)); pins.forEach((p, k) => p.classList.toggle('on', k === i)); }
 function pick(i) { mark(i); const entry = stops[i]; ly = lp = 0; offWay = entry.s === null ? entry.st : null; if (entry.s !== null) pos = entry.s; $('s').value = pos / total * 1000; draw(); }
@@ -255,12 +315,27 @@ $('above').onclick = () => setMode('above'); $('walk').onclick = () => setMode('
 $('light').onclick = () => { isLit = !isLit; $('light').setAttribute('aria-pressed', isLit); paint(); };
 $('xray').onclick = () => { secrets = !secrets; $('xray').setAttribute('aria-pressed', secrets); draw(); };
 $('s').oninput = e => { offWay = null; pos = e.target.value / 1000 * total; ly = lp = 0; let n = 0; stops.forEach((x, i) => { if (x.s !== null && x.s <= pos + 0.5) n = i; }); mark(n); mode === 'walk' ? draw() : setMode('walk'); };
-el.onpointerdown = e => { if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; el.setPointerCapture(e.pointerId); };
-el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (mode === 'walk') { ly += dx*0.005; lp += dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
-el.onpointerup = el.onpointercancel = () => drag = null;
+el.onpointerdown = e => { if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; tap = { m: 0, b: e.button }; el.setPointerCapture(e.pointerId); };
+el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'walk') { ly += dx*0.005; lp += dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
+el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') pickSpot(e.clientX, e.clientY); };
 el.addEventListener('wheel', e => { if (mode === 'walk') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
 
-// Apply URL view parameters for headless screenshot capture
+// Apply URL view or custom note camera parameters for headless screenshot capture
+const camParam = params.get('cam');
+if (camParam) {
+  try {
+    const c = JSON.parse(camParam);
+    mode = c.mode || 'above';
+    if (c.mode === 'above' && c.orbit) {
+      ({ yaw, pitch, dist } = { yaw, pitch, dist, ...c.orbit });
+      if (c.orbit.target) target = V(c.orbit.target);
+    } else if (c.mode === 'walk' && c.walk) {
+      if (c.walk.stopId) { const f = stops.find(x => x.st.id === c.walk.stopId); offWay = f ? f.st : null; }
+      else { offWay = null; pos = (c.walk.progress || 0) * total; }
+      ly = c.walk.lookYaw || 0; lp = c.walk.lookPitch || 0;
+    }
+  } catch {}
+}
 const viewId = params.get('view');
 const viewDef = viewId ? (area.views || []).find(v => v.id === viewId) : null;
 if (viewDef) {
@@ -270,7 +345,7 @@ if (viewDef) {
   if (viewDef.stop) { const idx = stops.findIndex(x => x.st.id === viewDef.stop); if (idx >= 0) pick(idx); }
   mode = viewDef.mode;
 }
-mark(sel); paint();
+mark(sel); renderNotes(); paint();
 new ResizeObserver(draw).observe(el);
 </script></body></html>`;
 }

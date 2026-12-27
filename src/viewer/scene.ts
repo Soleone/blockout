@@ -76,7 +76,9 @@ const MATERIAL_TINT: Record<string, number> = {
 };
 
 const LIT_COLORS: Record<string, string> = {
-  floor: "#4a5552",
+  floor: "#647672",
+  step: "#b1a798",
+  stone: "#8d9198",
   iron: "#24282a",
   wood: "#6e4e34",
   bone: "#d8d2bd",
@@ -99,11 +101,12 @@ function readCssColor(varName: string, fallback: string): THREE.Color {
   document.body.append(probe);
   const raw = getComputedStyle(probe).color;
   probe.remove();
-  try {
-    return new THREE.Color(raw);
-  } catch {
-    return new THREE.Color(fallback);
-  }
+  // Resolve modern CSS colors (including OKLCH) to sRGB before handing them to Three.
+  const ctx = document.createElement("canvas").getContext("2d")!;
+  ctx.fillStyle = raw;
+  ctx.fillRect(0, 0, 1, 1);
+  const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+  return new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
 }
 
 export function createAreaViewer(
@@ -116,9 +119,9 @@ export function createAreaViewer(
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.85;
+  renderer.toneMappingExposure = 1.18;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.append(renderer.domElement);
 
   const scene = new THREE.Scene();
@@ -343,24 +346,38 @@ export function createAreaViewer(
   }
 
   // Lighting
-  const sun = new THREE.DirectionalLight("#a9c4e6", 1.5);
-  sun.position.set(16, 46, 20);
+  const bounds = new THREE.Box3();
+  for (const { mesh } of shapes) bounds.expandByObject(mesh);
+  const center = bounds.getCenter(new THREE.Vector3());
+  const radius = Math.max(5, bounds.getSize(new THREE.Vector3()).length() / 2);
+  const sun = new THREE.DirectionalLight("#c9e2ff", 2.6);
+  sun.target.position.copy(center);
+  sun.position.copy(center).addScaledVector(new THREE.Vector3(0.65, 1, 0.48), radius * 1.5);
+  scene.add(sun.target);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -32, right: 32, top: 32, bottom: -32, far: 110 });
+  Object.assign(sun.shadow.camera, {
+    left: -radius,
+    right: radius,
+    top: radius,
+    bottom: -radius,
+    far: radius * 4,
+  });
   sun.shadow.bias = -0.0006;
   sun.shadow.normalBias = 0.05;
   scene.add(sun);
-  scene.add(new THREE.HemisphereLight("#7d93ad", "#2b2c28", 0.5));
+  scene.add(new THREE.HemisphereLight("#b7d5ff", "#947663", 1.45));
 
+  const emitters: THREE.Mesh[] = [];
   for (const light of area.lights) {
-    const pt = new THREE.PointLight(light.color ?? "#ff9a45", 1.7, light.range ?? 14, 1.5);
+    const pt = new THREE.PointLight(light.color ?? "#ff9a45", 22, light.range ?? 14, 1.5);
     pt.position.set(light.at[0], light.at[1], light.at[2]);
     const flame = new THREE.Mesh(
       new THREE.SphereGeometry(0.16, 8, 6),
-      new THREE.MeshBasicMaterial({ color: "#ffd08a" }),
+      new THREE.MeshBasicMaterial({ color: light.color ?? "#ffd08a", toneMapped: false }),
     );
     flame.position.copy(pt.position);
+    emitters.push(flame);
     scene.add(pt, flame);
   }
 
@@ -430,8 +447,8 @@ export function createAreaViewer(
   let offRouteStop: Stop | null = indexedStops[0]?.routeDist === null ? indexedStops[0].stop : null;
   let yaw = area.overview?.yaw ?? 0.62;
   let pitch = area.overview?.pitch ?? 0.62;
-  let dist = area.overview?.dist ?? 66;
-  let targetVec = v3(area.overview?.target ?? [0, 10, 0]);
+  let dist = area.overview?.dist ?? radius * 3;
+  let targetVec = area.overview ? v3(area.overview.target) : center.clone();
   let lookYaw = 0;
   let lookPitch = 0;
   let drag: [number, number] | null = null;
@@ -500,7 +517,8 @@ export function createAreaViewer(
     const h = container.clientHeight;
     if (!w || !h) return;
 
-    renderer.setSize(w, h);
+    if (renderer.domElement.clientWidth !== w || renderer.domElement.clientHeight !== h)
+      renderer.setSize(w, h);
     camera.aspect = w / h;
     const eyeMode = mode === "walk";
 
@@ -533,7 +551,7 @@ export function createAreaViewer(
       );
     } else {
       camera.fov = 38;
-      const d = dist * Math.max(1, (1.15 * h) / w);
+      const d = dist * Math.max(1.23, (1.32 * h) / w);
       camera.position.set(
         targetVec.x + Math.sin(yaw) * Math.cos(pitch) * d,
         targetVec.y + Math.sin(pitch) * d,
@@ -604,20 +622,26 @@ export function createAreaViewer(
     const secretColor = readCssColor("--destructive", "#b0186a");
     const dark = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114 < 0.35;
 
-    scene.background = isLit ? new THREE.Color("#141d26") : bg;
+    scene.background = isLit ? new THREE.Color("#253344") : bg;
     scene.fog = isLit
-      ? new THREE.Fog("#141d26", mode === "above" ? 60 : 14, mode === "above" ? 130 : 75)
+      ? new THREE.Fog(
+          "#36495f",
+          mode === "above" ? dist : 6,
+          mode === "above" ? dist + radius * 4 : Math.max(45, radius * 1.9),
+        )
       : null;
 
     inkLine.color = isLit ? new THREE.Color("#0c1013") : ink;
-    inkLine.opacity = isLit ? 0.35 : 0.8;
+    inkLine.opacity = isLit ? 0.16 : dark ? 0.52 : 0.7;
+    for (const emitter of emitters) emitter.visible = isLit;
     secretLine.color = secretColor;
     for (const rl of routeLines) {
       (rl.line.material as THREE.LineDashedMaterial).color =
         rl.kind === "main" ? wayColor : secretColor;
     }
 
-    const shadeTarget = new THREE.Color(dark ? "#000000" : "#33424a");
+    const shadeTarget = new THREE.Color(dark ? "#080b12" : "#33424a");
+    const paper = dark ? bg.clone().lerp(new THREE.Color("#a2b3cb"), 0.19) : bg;
     const highlightTarget = new THREE.Color("#ffffff");
     for (const s of shapes) {
       s.mesh.material = isLit ? s.litMat : plainMat;
@@ -629,8 +653,10 @@ export function createAreaViewer(
           (normAttr.getY(i) < -0.5 ? 0.12 : 0) +
           (MATERIAL_TINT[s.materialKey] ?? 0) * 0.8 +
           (s.materialKey === "floor" ? 0.09 : 0);
-        const c = bg.clone().lerp(shadeTarget, Math.max(0, shade));
-        if (shade <= 0) c.lerp(highlightTarget, dark ? 0.13 : 0.5);
+        const c = paper
+          .clone()
+          .lerp(shadeTarget, Math.max(0, Math.min(1, shade * (dark ? 2.6 : 1.4))));
+        if (shade <= 0) c.lerp(highlightTarget, dark ? 0.09 : 0.5);
         colorAttr.setXYZ(i, c.r, c.g, c.b);
       }
       colorAttr.needsUpdate = true;
@@ -898,7 +924,7 @@ export function createAreaViewer(
     activePointers.delete(e.pointerId);
     const wasTap =
       e.type === "pointerup" &&
-      dragMode === "orbit" &&
+      dragMode !== "pan" &&
       tapStart !== null &&
       tapStart.button <= 0 &&
       tapStart.moved <= 6 &&

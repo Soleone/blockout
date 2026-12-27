@@ -25,6 +25,13 @@ export interface CheckReport {
   ok: boolean;
   player: PlayerSpec;
   checks: CheckResult[];
+  profile?: {
+    points: { distance: number; height: number }[];
+    stops: { name: string; distance: number }[];
+    walkSeconds: number;
+    heightSpan: number;
+    longest?: { from: number; to: number; seconds: number };
+  };
 }
 
 function dist3(a: Vec3, b: Vec3): number {
@@ -206,15 +213,23 @@ function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec)
   return results;
 }
 
-function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): CheckResult[] {
+function checkPacing(
+  area: Area,
+  expanded: ExpandedArea,
+  player: PlayerSpec,
+): Pick<CheckReport, "checks" | "profile"> {
   const mainRoute = area.routes.find((r) => r.kind === "main") ?? area.routes[0];
-  if (!mainRoute || mainRoute.points.length < 2) return [];
+  if (!mainRoute || mainRoute.points.length < 2) return { checks: [] };
 
   let walkTotal = 0;
+  let distance = 0;
+  const points = [{ distance, height: mainRoute.points[0][1] }];
   let hasLift = false;
   for (let i = 0; i < mainRoute.points.length - 1; i++) {
     const a = mainRoute.points[i];
     const b = mainRoute.points[i + 1];
+    distance += dist3(a, b);
+    points.push({ distance, height: b[1] });
     if (isLiftSegment(a, b, area.interactives)) {
       hasLift = true;
     } else if (!isLadderSegment(a, b, expanded)) {
@@ -222,18 +237,27 @@ function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): Ch
     }
   }
 
-  const stopDists = [{ distance: 0, name: "Start", point: mainRoute.points[0] }];
+  const stopDists = [{ raw: 0, distance: 0, name: "Start", point: mainRoute.points[0] }];
   for (const stop of area.stops) {
     if (stop.route && stop.route !== mainRoute.id) continue;
     const loc = locateOnRoute(mainRoute, stop.at, area.interactives, expanded);
-    if (loc) stopDists.push({ distance: loc.walkDist, name: stop.name, point: stop.at });
+    if (loc)
+      stopDists.push({ raw: loc.rawDist, distance: loc.walkDist, name: stop.name, point: stop.at });
   }
   stopDists.push({
+    raw: distance,
     distance: walkTotal,
     name: "End",
     point: mainRoute.points[mainRoute.points.length - 1],
   });
-  stopDists.sort((a, b) => a.distance - b.distance);
+  stopDists.sort((a, b) => a.raw - b.raw);
+  const heights = points.map((p) => p.height);
+  const profile: NonNullable<CheckReport["profile"]> = {
+    points,
+    stops: stopDists.slice(1, -1).map((s) => ({ name: s.name, distance: s.raw })),
+    walkSeconds: walkTotal / player.walkSpeed,
+    heightSpan: Math.max(...heights) - Math.min(...heights),
+  };
 
   const results: CheckResult[] = [];
   if (walkTotal > 0) {
@@ -247,6 +271,7 @@ function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): Ch
       }
     }
     const sec = worst / player.walkSpeed;
+    profile.longest = { from: stopDists[start].raw, to: stopDists[start + 1].raw, seconds: sec };
     results.push({
       id: "pacing:longest-walk",
       category: "pacing",
@@ -291,7 +316,7 @@ function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): Ch
     });
   }
 
-  return results;
+  return { checks: results, profile };
 }
 
 function hasSupport(
@@ -530,13 +555,15 @@ function checkRoutesAndGeometry(
 export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): CheckReport {
   const player: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
   const expanded = expandArea(area);
+  const pacing = checkPacing(area, expanded, player);
   const checks: CheckResult[] = [
     ...checkSightlines(area, expanded, player),
-    ...checkPacing(area, expanded, player),
+    ...pacing.checks,
     ...checkRoutesAndGeometry(area, expanded, player),
   ];
   return {
     areaId: area.id,
+    profile: pacing.profile,
     ok: checks.every((c) => c.ok),
     player,
     checks,

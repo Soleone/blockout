@@ -207,7 +207,7 @@ test("area.inspect: the beacon court offers a sighted detour and a return throug
   });
 });
 
-test("area.traversal: pacing includes approach and exit and projects stops between vertices", () => {
+test("area.profile: pacing includes approach and exit and projects stops between vertices", () => {
   const area = loadSunkenBell();
   area.routes = [
     {
@@ -220,7 +220,13 @@ test("area.traversal: pacing includes approach and exit and projects stops betwe
     },
   ];
   area.stops = [{ id: "mid", name: "Turn", at: [0, 0, 30], look: [0, 1, 40], text: "Turn" }];
-  const pacing = checkArea(area).checks.find((c) => c.category === "pacing");
+  const report = checkArea(area);
+  expect(report.profile).toMatchObject({
+    heightSpan: 0,
+    walkSeconds: 15,
+    longest: { from: 30, to: 90, seconds: 10 },
+  });
+  const pacing = report.checks.find((c) => c.category === "pacing");
   expect(pacing).toMatchObject({
     ok: false,
     focus: { point: [0, 0, 30] },

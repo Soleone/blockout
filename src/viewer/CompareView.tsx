@@ -188,7 +188,14 @@ function CompareCard({
             {failedChecks.length} failed
           </span>
         )}
-        {pacingCheck ? <span className="text-muted-foreground">· {pacingCheck.detail}</span> : null}
+        {report.profile && (
+          <span className="text-muted-foreground" title={pacingCheck?.detail}>
+            · {report.profile.walkSeconds.toFixed(1)} s on foot ·{" "}
+            {report.profile.heightSpan.toFixed(1)} m vertical span
+            {report.profile.longest &&
+              ` · ${report.profile.longest.seconds.toFixed(1)} s longest walk`}
+          </span>
+        )}
         <span className="text-muted-foreground">
           · {area.stops.length} stops · {area.interactives.length} interactives
         </span>

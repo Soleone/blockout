@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
+import { RouteProfile } from "./RouteProfile.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import {
   createAreaViewer,
@@ -694,15 +695,14 @@ export function LevelsPage({
                 >
                   Walk it
                 </Button>
-                <input
-                  type="range"
-                  min={0}
-                  max={1000}
-                  value={Math.round(viewerState.progress * 1000)}
-                  aria-label="Position along route"
-                  className="h-9 min-w-[160px] flex-1 accent-primary"
-                  onChange={(e) => viewerRef.current?.setProgress(Number(e.target.value) / 1000)}
-                />
+                {report.profile && (
+                  <RouteProfile
+                    profile={report.profile}
+                    limit={report.player.maxWalkBetweenStopsSec}
+                    progress={viewerState.progress}
+                    onChange={(t) => viewerRef.current?.setProgress(t)}
+                  />
+                )}
                 <Button
                   variant={viewerState.lit ? "default" : "outline"}
                   size="sm"

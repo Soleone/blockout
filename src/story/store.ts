@@ -128,6 +128,20 @@ export function storyStore(folder: string) {
         return { drafts: story.drafts.map((each) => (each.id === draftId ? draft : each)) };
       });
     },
+    updateMeta(id: string, edit: { title?: string; brief?: string }): void {
+      change(id, (story) => {
+        const next: Partial<Storyboard> = {};
+        if (edit.title !== undefined) {
+          const cleanTitle = edit.title.trim();
+          if (!cleanTitle) throw new Error("Storyboard title is required");
+          next.title = cleanTitle;
+        }
+        if (edit.brief !== undefined) {
+          next.brief = edit.brief.trim();
+        }
+        return Object.keys(next).length > 0 ? next : { title: story.title };
+      });
+    },
     removeDraft(id: string, draftId: string): void {
       change(id, (story) => {
         draftOf(story, draftId);

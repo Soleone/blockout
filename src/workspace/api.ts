@@ -64,6 +64,12 @@ export const createLevel = (gameId: string, title: string, brief?: string, story
 export const setLevelStory = (gameId: string, levelId: string, storyId?: string) =>
   call<Game[]>("/api/level/story", { gameId, levelId, storyId });
 
+export const updateLevel = (
+  gameId: string,
+  levelId: string,
+  edit: { title?: string; brief?: string },
+) => call<Game[]>("/api/level/update", { gameId, levelId, ...edit });
+
 export const pickLevelVariant = (gameId: string, levelId: string, variantId: string) =>
   call<Game[]>("/api/level/pick", { gameId, levelId, variantId });
 

@@ -1,4 +1,5 @@
 import { Box, GitFork, Layers } from "lucide-react";
+import { InlineEdit } from "@/components/InlineEdit.tsx";
 import type { LevelGroup } from "@/workspace/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -39,6 +40,8 @@ export function DraftView({
   onLinkLevel,
   onOpenSubStory,
   onExpandBeat,
+  onEditDraft,
+  onEditBeat,
 }: {
   draft: Draft;
   tags?: BeatTag[];
@@ -50,6 +53,8 @@ export function DraftView({
   onLinkLevel: (moment: string, level: string) => void;
   onOpenSubStory?: (storyId: string) => void;
   onExpandBeat?: (beatId: string) => void;
+  onEditDraft?: (edit: { title?: string; idea?: string }) => void;
+  onEditBeat?: (beatId: string, edit: { title?: string; text?: string }) => void;
 }) {
   const toggle = (id: string) => onSelect(id === selected ? undefined : id);
   const usedTags = collectUsedTags(draft, tags);
@@ -122,6 +127,35 @@ export function DraftView({
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
       <div className="space-y-4 self-start xl:sticky xl:top-18">
+        <div className="space-y-0.5">
+          <h2 className="font-heading text-lg font-semibold">
+            {onEditDraft ? (
+              <InlineEdit
+                value={draft.title}
+                required
+                disabled={busy}
+                ariaLabel="Edit variant title"
+                onSave={(title) => onEditDraft({ title })}
+              />
+            ) : (
+              draft.title
+            )}
+          </h2>
+          <div className="text-sm text-muted-foreground">
+            {onEditDraft ? (
+              <InlineEdit
+                value={draft.idea}
+                multiline
+                required
+                disabled={busy}
+                ariaLabel="Edit variant idea"
+                onSave={(idea) => onEditDraft({ idea })}
+              />
+            ) : (
+              draft.idea
+            )}
+          </div>
+        </div>
         <StoryMap draft={draft} tags={tags} selected={selected} labels onSelect={toggle} />
         <Pacing draft={draft} tags={tags} />
         {usedTags.length > 0 || hasSecret || hasShortcut ? (
@@ -156,6 +190,7 @@ export function DraftView({
             onLinkLevel={onLinkLevel}
             onOpenSubStory={onOpenSubStory}
             onExpandBeat={onExpandBeat}
+            onEditBeat={onEditBeat}
           />
         ))}
       </ol>
@@ -184,6 +219,7 @@ function BeatItem({
   onLinkLevel,
   onOpenSubStory,
   onExpandBeat,
+  onEditBeat,
 }: {
   moment: Moment;
   slot: PaletteSlot;
@@ -196,37 +232,89 @@ function BeatItem({
   onLinkLevel: (moment: string, level: string) => void;
   onOpenSubStory?: (storyId: string) => void;
   onExpandBeat?: (beatId: string) => void;
+  onEditBeat?: (beatId: string, edit: { title?: string; text?: string }) => void;
 }) {
   const { title, text, minutes, steps = [], level, storyboard } = moment;
   const linked = level && levels.some((l) => l.variants.some((v) => v.id === level));
   return (
     <li className={open ? "bg-muted/50" : undefined}>
-      <button
-        type="button"
-        aria-expanded={open}
-        className="flex w-full gap-3 px-2 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        onClick={onToggle}
-      >
-        <BeatDot slot={slot} label={number} />
-        <span className="min-w-0 flex-1">
-          <span className="flex items-baseline justify-between gap-3">
-            <span className="flex items-center gap-2 font-medium">
-              <span>{title}</span>
-              {storyboard ? (
-                <Badge variant="outline">
-                  <Layers data-icon="inline-start" />
-                  Sub-storyboard
-                </Badge>
-              ) : null}
+      {open && onEditBeat ? (
+        <div className="flex w-full items-start gap-3 px-2 py-3">
+          <button
+            type="button"
+            aria-expanded
+            aria-label={`Collapse ${title}`}
+            className="mt-0.5 shrink-0 rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={onToggle}
+          >
+            <BeatDot slot={slot} label={number} />
+          </button>
+          <div className="min-w-0 flex-1 space-y-1">
+            <div className="flex items-baseline justify-between gap-3">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 font-medium">
+                <InlineEdit
+                  value={title}
+                  required
+                  disabled={busy}
+                  ariaLabel={`Edit title of beat ${title}`}
+                  onSave={(nextTitle) => onEditBeat(moment.id, { title: nextTitle })}
+                />
+                {storyboard ? (
+                  <Badge variant="outline">
+                    <Layers data-icon="inline-start" />
+                    Sub-storyboard
+                  </Badge>
+                ) : null}
+              </div>
+              <button
+                type="button"
+                className="shrink-0 text-xs text-muted-foreground hover:text-foreground"
+                onClick={onToggle}
+              >
+                {steps.length ? `${steps.length} steps, ` : ""}
+                {minutes} min
+              </button>
+            </div>
+            <div className="text-sm text-muted-foreground">
+              <InlineEdit
+                value={text}
+                multiline
+                required
+                disabled={busy}
+                ariaLabel={`Edit description of beat ${title}`}
+                onSave={(nextText) => onEditBeat(moment.id, { text: nextText })}
+              />
+            </div>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-expanded={open}
+          className="flex w-full gap-3 px-2 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          onClick={onToggle}
+        >
+          <BeatDot slot={slot} label={number} />
+          <span className="min-w-0 flex-1">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="flex items-center gap-2 font-medium">
+                <span>{title}</span>
+                {storyboard ? (
+                  <Badge variant="outline">
+                    <Layers data-icon="inline-start" />
+                    Sub-storyboard
+                  </Badge>
+                ) : null}
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {steps.length ? `${steps.length} steps, ` : ""}
+                {minutes} min
+              </span>
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground">
-              {steps.length ? `${steps.length} steps, ` : ""}
-              {minutes} min
-            </span>
+            <span className="text-sm text-muted-foreground">{text}</span>
           </span>
-          <span className="text-sm text-muted-foreground">{text}</span>
-        </span>
-      </button>
+        </button>
+      )}
       {open ? (
         <div className="space-y-3 pr-2 pb-4 pl-11 text-sm">
           {steps.length ? (

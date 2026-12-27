@@ -190,3 +190,25 @@ test("story.detail: linking a beat to a saved variant and unlinking are undoable
   stories.undo(id);
   expect(draftIn(stories)).toEqual(original);
 });
+
+test("story.edit: storyboard title and brief can be updated, validated, and undone", () => {
+  const stories = makeStories();
+  const original = stories.read(id);
+
+  stories.updateMeta(id, { title: "The First Night", brief: "Escape the cellar." });
+  expect(stories.read(id)).toMatchObject({
+    title: "The First Night",
+    brief: "Escape the cellar.",
+  });
+
+  // Clearing brief is allowed; blank title is refused.
+  stories.updateMeta(id, { brief: "   " });
+  expect(stories.read(id).brief).toBe("");
+  expect(() => stories.updateMeta(id, { title: "   " })).toThrow("title is required");
+
+  // Both changes can be undone back to the original.
+  stories.undo(id);
+  expect(stories.read(id).brief).toBe("Escape the cellar.");
+  stories.undo(id);
+  expect(stories.read(id)).toEqual(original);
+});

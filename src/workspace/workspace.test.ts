@@ -316,6 +316,28 @@ describe("workspace", () => {
     expect(disconnected[0].levels.find((l) => l.id === "the-courtyard")?.storyId).toBe("opening");
   });
 
+  test("workspace.edit: updates a level's title and description in games.json", () => {
+    const dir = makeWorkspace();
+    const store = workspaceStore(dir);
+
+    const updated = store.updateLevel("alpha", "prison", {
+      title: "The Old Prison",
+      brief: "Multi-tier cellblock with a hidden drain.",
+    });
+    expect(updated[0].levels[0]).toMatchObject({
+      id: "prison",
+      title: "The Old Prison",
+      brief: "Multi-tier cellblock with a hidden drain.",
+    });
+
+    // Clearing brief removes it; blank title is refused.
+    const cleared = store.updateLevel("alpha", "prison", { brief: "  " });
+    expect(cleared[0].levels[0].brief).toBeUndefined();
+    expect(() => store.updateLevel("alpha", "prison", { title: "   " })).toThrow(
+      "title is required",
+    );
+  });
+
   test("workspace.paths: uses XDG defaults, config.json dataDir, env overrides, and seeds Sandbox", () => {
     const home = mkdtempSync(join(tmpdir(), "level-design-home-"));
     tempDirs.push(home);

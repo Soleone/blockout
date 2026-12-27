@@ -30,6 +30,17 @@ export const loadStory = (id: string) => call<OpenStory>(at("", id));
 export const createStory = (gameId: string, title: string, brief: string, levelId?: string) =>
   call<{ storyId: string; games?: Game[] }>("/api/story/create", { gameId, title, brief, levelId });
 export const undoStory = (id: string) => call<OpenStory>(at("/undo", id), {});
+export const updateStoryMeta = (id: string, edit: { title?: string; brief?: string }) =>
+  call<OpenStory>(at("/update", id), edit);
+export const updateDraft = (
+  id: string,
+  draft: string,
+  edit: {
+    title?: string;
+    idea?: string;
+    moments?: { id: string; title?: string; text?: string }[];
+  },
+) => call<OpenStory>(at("/change-draft", id), { draft, ...edit });
 export const pickDraft = (id: string, draft: string) => call<OpenStory>(at("/pick", id), { draft });
 export const unpickDraft = (id: string) => call<OpenStory>(at("/unpick", id), {});
 export const duplicateDraft = (id: string, draft: string, title?: string) =>

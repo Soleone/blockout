@@ -1,5 +1,6 @@
 import { BookOpen, Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -17,6 +18,8 @@ import {
   pickDraft,
   undoStory,
   unpickDraft,
+  updateDraft,
+  updateStoryMeta,
 } from "./api.ts";
 import { DraftView } from "./DraftView.tsx";
 import { Pacing, StoryMap } from "./StoryMap.tsx";
@@ -368,13 +371,29 @@ export function StoryPage({
   return (
     <main className="flex flex-col gap-6 pb-20">
       <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-w-2xl space-y-1">
-          <h1 className="font-heading text-3xl font-bold tracking-tight">
-            {compareMode ? `${story.title} · Compare variants` : draft ? draft.title : story.title}
-          </h1>
-          <p className="text-muted-foreground">
-            {compareMode ? story.brief : draft ? draft.idea : story.brief}
-          </p>
+        <div className="min-w-0 flex-1 max-w-2xl space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="min-w-0 font-heading text-3xl font-bold tracking-tight">
+              <InlineEdit
+                value={story.title}
+                required
+                disabled={busy}
+                ariaLabel="Edit storyboard title"
+                onSave={(title) => void run(updateStoryMeta(story.id, { title }))}
+              />
+            </h1>
+            {compareMode ? <Badge variant="outline">Compare variants</Badge> : null}
+          </div>
+          <div className="text-muted-foreground">
+            <InlineEdit
+              value={story.brief}
+              multiline
+              disabled={busy}
+              placeholder="Add a description..."
+              ariaLabel="Edit storyboard description"
+              onSave={(brief) => void run(updateStoryMeta(story.id, { brief }))}
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -424,6 +443,10 @@ export function StoryPage({
             onNavigate({ game: game.id, section: "stories", storyId: childId })
           }
           onExpandBeat={(beatId) => void handleExpandBeat(story.id, draft.id, beatId)}
+          onEditDraft={(edit) => void run(updateDraft(story.id, draft.id, edit))}
+          onEditBeat={(beatId, edit) =>
+            void run(updateDraft(story.id, draft.id, { moments: [{ id: beatId, ...edit }] }))
+          }
         />
       ) : (
         <Variants

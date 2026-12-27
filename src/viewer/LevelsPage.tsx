@@ -24,6 +24,7 @@ import type { AreaNote } from "@/annotations/types.ts";
 import { checkArea } from "@/area/checks.ts";
 import { exportAreaHtml } from "@/area/exportHtml.ts";
 import type { Area } from "@/area/types.ts";
+import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -46,6 +47,7 @@ import {
   duplicateLevelVariant,
   pickLevelVariant,
   unpickLevelVariant,
+  updateLevel,
 } from "@/workspace/api.ts";
 import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
@@ -709,6 +711,20 @@ export function LevelsPage({
     }
   };
 
+  const handleUpdateLevel = async (edit: { title?: string; brief?: string }) => {
+    if (!level || busyAction) return;
+    setBusyAction(true);
+    try {
+      const nextGames = await updateLevel(game.id, level.id, edit);
+      onGamesChange(nextGames);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not update level");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleToggleCompareId = (id: string) => {
     if (!level) return;
     const next = compareIds.includes(id)
@@ -737,21 +753,46 @@ export function LevelsPage({
   return (
     <div className="flex flex-col">
       <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="font-heading text-3xl font-bold tracking-tight sm:text-4xl">
-            {compareMode
-              ? `${level?.title ?? "Level"} · Compare variants`
-              : activeVariant
-                ? level?.variants.length === 1
-                  ? level.title
-                  : activeVariant.label
-                : (area?.title ?? "Level")}
-          </h1>
-          <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
-            {compareMode
-              ? "Orbit, pan, walk, and check competing variants side by side. Click any variant to inspect in full screen, or lock one in."
-              : (area?.brief ?? level?.brief ?? "")}
-          </p>
+        <div className="min-w-0 flex-1 space-y-1">
+          {level ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="min-w-0 font-heading text-3xl font-bold tracking-tight sm:text-4xl">
+                  <InlineEdit
+                    value={level.title}
+                    required
+                    disabled={busyAction}
+                    ariaLabel="Edit level title"
+                    onSave={(title) => void handleUpdateLevel({ title })}
+                  />
+                </h1>
+                {compareMode ? (
+                  <Badge variant="outline">Compare variants</Badge>
+                ) : activeVariant && level.variants.length > 1 ? (
+                  <Badge variant="outline">{activeVariant.label}</Badge>
+                ) : null}
+              </div>
+              <div className="max-w-2xl text-sm text-muted-foreground sm:text-base">
+                <InlineEdit
+                  value={level.brief ?? ""}
+                  multiline
+                  disabled={busyAction}
+                  placeholder="Add a description..."
+                  ariaLabel="Edit level description"
+                  onSave={(brief) => void handleUpdateLevel({ brief })}
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <h1 className="font-heading text-3xl font-bold tracking-tight sm:text-4xl">
+                {area?.title ?? "Level"}
+              </h1>
+              <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
+                {area?.brief ?? ""}
+              </p>
+            </>
+          )}
           {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
         </div>
         <div className="flex flex-wrap items-center gap-2">

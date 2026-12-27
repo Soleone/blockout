@@ -5,7 +5,7 @@ import { agentHost } from "@soleone/agent-host";
 import type { NotesFile } from "../annotations/types.ts";
 import type { Area } from "../area/types.ts";
 import { checkSlug } from "../story/checkDraft.ts";
-import { storyStore } from "../story/store.ts";
+import { type DraftChange, storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
 import { type AppPaths, ensureWorkspace, resolveAppPaths } from "../workspace/paths.ts";
 import { workspaceStore } from "../workspace/store.ts";
@@ -134,6 +134,15 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
       };
       return workspace.createLevel(gameId, title, brief, storyId);
     },
+    "POST /api/level/update": (_id, body) => {
+      const { gameId, levelId, title, brief } = body as {
+        gameId: string;
+        levelId: string;
+        title?: string;
+        brief?: string;
+      };
+      return workspace.updateLevel(gameId, levelId, { title, brief });
+    },
     "POST /api/level/story": (_id, body) => {
       const { gameId, levelId, storyId } = body as {
         gameId: string;
@@ -218,6 +227,16 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
     },
     "POST /api/story/undo": (id) => {
       stories.undo(id);
+      return full(id);
+    },
+    "POST /api/story/update": (id, body) => {
+      const { title, brief } = body as { title?: string; brief?: string };
+      stories.updateMeta(id, { title, brief });
+      return full(id);
+    },
+    "POST /api/story/change-draft": (id, body) => {
+      const { draft, ...edit } = body as DraftChange & { draft: string };
+      stories.changeDraft(id, draft, edit);
       return full(id);
     },
     "POST /api/story/pick": (id, body) => {

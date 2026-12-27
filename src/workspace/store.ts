@@ -185,6 +185,28 @@ export function workspaceStore(root: string) {
     return level;
   }
 
+  function updateLevel(
+    gameId: string,
+    levelId: string,
+    edit: { title?: string; brief?: string },
+  ): Game[] {
+    checkSlug(gameId, "A game");
+    checkSlug(levelId, "A level");
+    const file = readRaw();
+    const level = findLevel(file, gameId, levelId);
+    if (edit.title !== undefined) {
+      const cleanTitle = edit.title.trim();
+      if (!cleanTitle) throw new Error("Level title is required");
+      level.title = cleanTitle;
+    }
+    if (edit.brief !== undefined) {
+      const cleanBrief = edit.brief.trim();
+      level.brief = cleanBrief || undefined;
+    }
+    writeJson(gamesPath, file);
+    return listGames();
+  }
+
   function pickLevelVariant(gameId: string, levelId: string, variantId: string): Game[] {
     checkSlug(gameId, "A game");
     checkSlug(levelId, "A level");
@@ -397,6 +419,7 @@ export function workspaceStore(root: string) {
     addStoryToGame,
     setLevelStory,
     createLevel,
+    updateLevel,
     pickLevelVariant,
     unpickLevelVariant,
     duplicateLevelVariant,

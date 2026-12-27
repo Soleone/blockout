@@ -1,5 +1,5 @@
 import { AlertTriangle, CheckCircle2, GitFork, Lock, Maximize2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { loadNotes } from "@/annotations/api.ts";
 import { checkArea } from "@/area/checks.ts";
 import type { Area } from "@/area/types.ts";
@@ -15,6 +15,7 @@ interface SharedViewControls {
   secrets: boolean;
   progress: number;
   progressRev: number;
+  stop?: { id: string; name: string };
 }
 
 interface CompareCardProps {
@@ -23,6 +24,7 @@ interface CompareCardProps {
   variant: LevelVariant;
   picked: boolean;
   shared: SharedViewControls;
+  onStop: (stop: { id: string; name: string }) => void;
   onFocusVariant: (variantId: string) => void;
   onPickVariant: (variantId: string) => void;
 }
@@ -33,10 +35,12 @@ function CompareCard({
   variant,
   picked,
   shared,
+  onStop,
   onFocusVariant,
   onPickVariant,
 }: CompareCardProps) {
-  const [area, setArea] = useState<Area | null>(null);
+  const [loadedArea, setArea] = useState<Area | null>(null);
+  const area = preview ?? loadedArea;
   const [openNotes, setOpenNotes] = useState(0);
   const [viewerState, setViewerState] = useState<ViewerState>({
     mode: shared.mode,
@@ -46,16 +50,13 @@ function CompareCard({
     progress: shared.progress,
   });
 
+  const syncStop = useEffectEvent(onStop);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<AreaViewer | null>(null);
 
   useEffect(() => {
-    if (preview) {
-      setArea(preview);
-      return;
-    }
+    if (preview) return;
     let cancelled = false;
-    setArea(null);
     void Promise.all([loadAreaById(variant.id), loadNotes(variant.id)]).then(
       ([loaded, notesResult]) => {
         if (cancelled) return;
@@ -74,36 +75,34 @@ function CompareCard({
     const el = stageRef.current;
     if (!el || !area) return;
     const viewer = createAreaViewer(el, area, {
+      onStop: (stop) => syncStop({ id: stop.id, name: stop.name }),
       onStateChange: (next) => setViewerState(next),
     });
-    viewer.setMode(shared.mode);
-    viewer.setLit(shared.lit);
-    viewer.setSecrets(shared.secrets);
+
     viewerRef.current = viewer;
     return () => {
       viewer.dispose();
       viewerRef.current = null;
     };
-    // Initial sync happens on mount; subsequent shared control changes sync below without rebuilding WebGL.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [area]);
 
   useEffect(() => {
     viewerRef.current?.setMode(shared.mode);
-  }, [shared.mode]);
+  }, [area, shared.mode]);
 
   useEffect(() => {
     viewerRef.current?.setLit(shared.lit);
-  }, [shared.lit]);
+  }, [area, shared.lit]);
 
   useEffect(() => {
     viewerRef.current?.setSecrets(shared.secrets);
-  }, [shared.secrets]);
+  }, [area, shared.secrets]);
 
   useEffect(() => {
-    if (shared.progressRev === 0) return;
-    viewerRef.current?.setProgress(shared.progress);
-  }, [shared.progress, shared.progressRev]);
+    if (shared.mode !== "walk") return;
+    if (shared.stop) viewerRef.current?.selectStopById(shared.stop.id);
+    else if (shared.progressRev) viewerRef.current?.setProgress(shared.progress);
+  }, [area, shared.mode, shared.stop, shared.progress, shared.progressRev]);
 
   if (!area || !report) {
     return (
@@ -116,6 +115,8 @@ function CompareCard({
   const failedChecks = report.checks.filter((c) => !c.ok);
   const pacingCheck = report.checks.find((c) => c.category === "pacing");
   const activeStop = area.stops[viewerState.selectedStop];
+  const missing =
+    shared.mode === "walk" && shared.stop && !area.stops.some((s) => s.id === shared.stop?.id);
 
   return (
     <article className="flex flex-col gap-3 rounded-md border border-border bg-card p-3">
@@ -167,6 +168,11 @@ function CompareCard({
         </div>
       </div>
 
+      {missing && (
+        <p role="status" className="text-sm text-muted-foreground">
+          No matching stop for “{shared.stop?.name}”. Showing the previous position.
+        </p>
+      )}
       <div
         ref={stageRef}
         className="ld-stage h-[clamp(340px,48vh,640px)] w-full rounded border border-border"
@@ -213,10 +219,8 @@ function CompareCard({
                 key={stop.id}
                 variant={active ? "default" : "outline"}
                 size="xs"
-                onClick={() => {
-                  viewerRef.current?.setMode("walk");
-                  viewerRef.current?.selectStop(idx);
-                }}
+                title="Show this stop in all variants that share its ID"
+                onClick={() => onStop({ id: stop.id, name: stop.name })}
               >
                 {idx + 1}. {stop.name}
               </Button>
@@ -329,6 +333,7 @@ export function CompareView({
               setShared((s) => ({
                 ...s,
                 mode: "walk",
+                stop: undefined,
                 progress: Number(e.target.value) / 1000,
                 progressRev: s.progressRev + 1,
               }))
@@ -367,6 +372,7 @@ export function CompareView({
               variant={variant}
               picked={variant.id === pickedId}
               shared={shared}
+              onStop={(stop) => setShared((s) => ({ ...s, mode: "walk", stop }))}
               onFocusVariant={onFocusVariant}
               onPickVariant={onPickVariant}
             />

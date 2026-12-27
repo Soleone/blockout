@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
+import { locateOnRoute } from "@/area/checks.ts";
 import { expandArea } from "@/area/expand.ts";
 import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
 import {
@@ -39,7 +40,7 @@ export interface AreaViewer {
   setLit: (lit: boolean) => void;
   setSecrets: (secrets: boolean) => void;
   setProgress: (t: number) => void;
-  selectStop: (index: number) => void;
+  selectStop: (index: number, look?: Vec3) => void;
   selectStopById: (id: string) => void;
   setOrbit: (orbit: OrbitParams) => void;
   setHidePins: (hide: boolean) => void;
@@ -53,6 +54,7 @@ export interface AreaViewer {
 interface ViewerCallbacks {
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
+  onStop?: (stop: Stop) => void;
   onSelectNote?: (noteId: string) => void;
 }
 
@@ -400,18 +402,11 @@ export function createAreaViewer(
 
   // Map each stop to its distance along main route (if it belongs to main)
   const indexedStops: IndexedStop[] = area.stops.map((stop) => {
-    if (stop.route !== mainRoute?.id) return { stop, routeDist: null };
-    let bestDist = 0;
-    let bestErr = Number.POSITIVE_INFINITY;
-    const target = v3(stop.at);
-    for (let i = 0; i < mainPts.length; i++) {
-      const err = mainPts[i].distanceTo(target);
-      if (err < bestErr) {
-        bestErr = err;
-        bestDist = acc[i];
-      }
-    }
-    return { stop, routeDist: bestErr < 1.5 ? bestDist : null };
+    const loc =
+      mainRoute && (!stop.route || stop.route === mainRoute.id)
+        ? locateOnRoute(mainRoute, stop.at, area.interactives, expanded)
+        : null;
+    return { stop, routeDist: loc?.rawDist ?? null };
   });
 
   // Pins for stops and interactive badges
@@ -421,7 +416,9 @@ export function createAreaViewer(
     btn.className = `ld-pin${entry.stop.kind === "secret" ? " ld-pin-secret" : entry.stop.kind === "shortcut" ? " ld-pin-cut" : ""}`;
     btn.textContent = String(idx + 1);
     btn.title = entry.stop.name;
-    btn.addEventListener("click", () => selectStop(idx));
+    btn.addEventListener("click", () =>
+      callbacks.onStop ? callbacks.onStop(entry.stop) : selectStop(idx),
+    );
     container.append(btn);
     return btn;
   });
@@ -668,7 +665,7 @@ export function createAreaViewer(
     draw();
   };
 
-  const selectStop = (idx: number) => {
+  const selectStop = (idx: number, look?: Vec3) => {
     if (idx < 0 || idx >= indexedStops.length) return;
     selectedStop = idx;
     lookYaw = 0;
@@ -680,7 +677,18 @@ export function createAreaViewer(
     } else {
       offRouteStop = entry.stop;
     }
-    draw();
+    if (look) {
+      const eye = getEye();
+      const from = getGaze(eye).sub(eye);
+      const to = v3(look).sub(eye);
+      lookYaw = Math.atan2(to.x, to.z) - Math.atan2(from.x, from.z);
+      lookPitch =
+        Math.atan2(to.y, Math.hypot(to.x, to.z)) - Math.atan2(from.y, Math.hypot(from.x, from.z));
+    }
+    if (mode !== "walk") {
+      mode = "walk";
+      repaint();
+    } else draw();
     notify();
   };
 
@@ -690,6 +698,7 @@ export function createAreaViewer(
   };
 
   const setMode = (next: ViewerMode) => {
+    if (mode === next) return;
     mode = next;
     lookYaw = 0;
     lookPitch = 0;
@@ -698,12 +707,14 @@ export function createAreaViewer(
   };
 
   const setLit = (next: boolean) => {
+    if (isLit === next) return;
     isLit = next;
     repaint();
     notify();
   };
 
   const setSecrets = (next: boolean) => {
+    if (showSecrets === next) return;
     showSecrets = next;
     draw();
     notify();
@@ -716,7 +727,12 @@ export function createAreaViewer(
     lookPitch = 0;
     let nearest = 0;
     indexedStops.forEach((entry, idx) => {
-      if (entry.routeDist !== null && entry.routeDist <= routePos + 0.5) nearest = idx;
+      if (
+        entry.routeDist !== null &&
+        entry.routeDist <= routePos + 0.5 &&
+        entry.routeDist >= (indexedStops[nearest]?.routeDist ?? 0)
+      )
+        nearest = idx;
     });
     selectedStop = nearest;
     if (mode !== "walk") {

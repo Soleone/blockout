@@ -716,7 +716,9 @@ export function LevelsPage({
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">
-                Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move
+                {viewerState.mode === "walk"
+                  ? "Drag to look around · Scrub to move"
+                  : "Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move"}{" "}
                 · Click a spot to leave a note
               </p>
 
@@ -862,7 +864,33 @@ export function LevelsPage({
             <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
               {report.checks.map((c) => (
                 <div key={c.id} className="border-t border-border py-2">
-                  <dt className="text-xs text-muted-foreground">{c.label}</dt>
+                  <dt className="text-xs text-muted-foreground">
+                    {c.focus ? (
+                      <button
+                        type="button"
+                        className="text-left underline underline-offset-4 hover:text-foreground"
+                        onClick={() => {
+                          const viewer = viewerRef.current;
+                          if (!viewer || !c.focus) return;
+                          const focus = c.focus;
+                          if ("stopId" in focus)
+                            viewer.selectStop(
+                              area.stops.findIndex((s) => s.id === focus.stopId),
+                              focus.look,
+                            );
+                          else {
+                            viewer.setMode("above");
+                            viewer.setOrbit({ target: focus.point, dist: 12, pitch: 0.65 });
+                          }
+                          stageRef.current?.scrollIntoView({ block: "center" });
+                        }}
+                      >
+                        {c.label} ↗
+                      </button>
+                    ) : (
+                      c.label
+                    )}
+                  </dt>
                   <dd
                     className={`text-sm font-semibold ${c.ok ? "text-foreground" : "text-destructive"}`}
                   >

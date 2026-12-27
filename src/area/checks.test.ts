@@ -41,6 +41,7 @@ describe("area format and headless checks", () => {
     const stop2 = broken.checks.find((c) => c.label === "Stop 2 sees the skeleton");
     expect(stop2?.ok).toBe(false);
     expect(stop2?.detail).toContain("blocker-wall");
+    expect(stop2?.focus).toMatchObject({ stopId: area.stops[1].id, look: expect.any(Array) });
   });
 
   test("area.traversal: Sunken Bell passes all traversal checks and broken copies fail each one", () => {
@@ -191,7 +192,7 @@ describe("area format and headless checks", () => {
   });
 });
 
-test("area.traversal: the beacon court offers a sighted detour and a return through the released gate", () => {
+test("area.inspect: the beacon court offers a sighted detour and a return through the released gate", () => {
   const area = JSON.parse(
     readFileSync(resolve(import.meta.dirname, "../../areas/last-beacon.json"), "utf8"),
   ) as Area;
@@ -202,5 +203,27 @@ test("area.traversal: the beacon court offers a sighted detour and a return thro
   expect(checkArea(area).checks.find((c) => c.category === "obstruction")).toMatchObject({
     ok: false,
     detail: expect.stringContaining("portcullis"),
+    focus: { point: expect.any(Array) },
+  });
+});
+
+test("area.traversal: pacing includes approach and exit and projects stops between vertices", () => {
+  const area = loadSunkenBell();
+  area.routes = [
+    {
+      id: "test-path",
+      kind: "main",
+      points: [
+        [0, 0, 0],
+        [0, 0, 90],
+      ],
+    },
+  ];
+  area.stops = [{ id: "mid", name: "Turn", at: [0, 0, 30], look: [0, 1, 40], text: "Turn" }];
+  const pacing = checkArea(area).checks.find((c) => c.category === "pacing");
+  expect(pacing).toMatchObject({
+    ok: false,
+    focus: { point: [0, 0, 30] },
+    detail: expect.stringContaining("60 m, 10.0 s"),
   });
 });

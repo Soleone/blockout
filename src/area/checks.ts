@@ -15,6 +15,7 @@ interface CheckResult {
   id: string;
   category: "sightline" | "pacing" | "steps" | "gaps" | "headroom" | "obstruction" | "summary";
   label: string;
+  focus?: { stopId: string; look?: Vec3 } | { point: Vec3 };
   detail: string;
   ok: boolean;
 }
@@ -104,7 +105,7 @@ function isLadderSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): boolean {
 }
 
 /** Distance along a route polyline (excluding vertical lift/ladder segments). */
-function locateOnRoute(
+export function locateOnRoute(
   route: Route,
   point: Vec3,
   interactives: Interactive[],
@@ -164,6 +165,7 @@ function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec)
         results.push({
           id: `sight:${stop.id}:${idx}`,
           category: "sightline",
+          focus: { stopId: stop.id },
           label: sight.label,
           detail: `Unknown target "${targetId}"`,
           ok: false,
@@ -180,18 +182,20 @@ function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec)
       const maxT = Math.max(0.1, len - 0.7);
 
       let blocker: string | null = null;
+      let closest = maxT;
       for (const box of closedBoxes) {
         if (targetId && box.pieceId === targetId) continue;
-        const hit = rayHitBox(eye, dir, box.bounds, 0.05, maxT);
+        const hit = rayHitBox(eye, dir, box.bounds, 0.05, closest);
         if (hit !== null) {
           blocker = box.pieceId;
-          break;
+          closest = hit;
         }
       }
 
       results.push({
         id: `sight:${stop.id}:${idx}`,
         category: "sightline",
+        focus: { stopId: stop.id, look: targetPos },
         label: sight.label,
         detail: blocker ? `Blocked by ${blocker}` : "Clear",
         ok: blocker === null,
@@ -218,26 +222,37 @@ function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): Ch
     }
   }
 
-  const stopDists: number[] = [];
+  const stopDists = [{ distance: 0, name: "Start", point: mainRoute.points[0] }];
   for (const stop of area.stops) {
-    if (stop.route !== mainRoute.id) continue;
+    if (stop.route && stop.route !== mainRoute.id) continue;
     const loc = locateOnRoute(mainRoute, stop.at, area.interactives, expanded);
-    if (loc) stopDists.push(loc.walkDist);
+    if (loc) stopDists.push({ distance: loc.walkDist, name: stop.name, point: stop.at });
   }
-  stopDists.sort((a, b) => a - b);
+  stopDists.push({
+    distance: walkTotal,
+    name: "End",
+    point: mainRoute.points[mainRoute.points.length - 1],
+  });
+  stopDists.sort((a, b) => a.distance - b.distance);
 
   const results: CheckResult[] = [];
-  if (stopDists.length >= 2) {
+  if (walkTotal > 0) {
     let worst = 0;
+    let start = 0;
     for (let i = 1; i < stopDists.length; i++) {
-      worst = Math.max(worst, stopDists[i] - stopDists[i - 1]);
+      const span = stopDists[i].distance - stopDists[i - 1].distance;
+      if (span > worst) {
+        worst = span;
+        start = i - 1;
+      }
     }
     const sec = worst / player.walkSpeed;
     results.push({
       id: "pacing:longest-walk",
       category: "pacing",
+      focus: { point: stopDists[start].point },
       label: "Longest walk between stops",
-      detail: `${Math.round(worst)} m, ${sec.toFixed(1)} s (limit ${player.maxWalkBetweenStopsSec} s)`,
+      detail: `${Math.round(worst)} m, ${sec.toFixed(1)} s (limit ${player.maxWalkBetweenStopsSec} s) · ${stopDists[start].name} → ${stopDists[start + 1].name}`,
       ok: sec <= player.maxWalkBetweenStopsSec,
     });
   }
@@ -245,7 +260,7 @@ function checkPacing(area: Area, expanded: ExpandedArea, player: PlayerSpec): Ch
   results.push({
     id: "pacing:round-trip",
     category: "summary",
-    label: "Round trip on foot",
+    label: "Main route on foot",
     detail: `${Math.round(walkTotal)} m${hasLift ? ", plus the lift" : ""}`,
     ok: true,
   });
@@ -316,6 +331,7 @@ function checkRoutesAndGeometry(
   expanded: ExpandedArea,
   player: PlayerSpec,
 ): CheckResult[] {
+  const focus: Partial<Record<CheckResult["category"], CheckResult["focus"]>> = {};
   const stepIssues: string[] = [];
   const gapIssues: string[] = [];
   const headroomIssues: string[] = [];
@@ -329,6 +345,7 @@ function checkRoutesAndGeometry(
     const n = Math.max(1, Math.ceil(dy / riser));
     const actualRiser = dy / n;
     if (actualRiser > player.maxStep + 1e-4) {
+      focus.steps ??= { point: piece.from };
       stepIssues.push(`${piece.id} riser ${actualRiser.toFixed(2)} m > ${player.maxStep} m`);
     }
   }
@@ -348,6 +365,7 @@ function checkRoutesAndGeometry(
       if (lift || ladder) {
         if (gapStart !== null) {
           const gapDist = dist2XZ(gapStart, a);
+          focus.gaps ??= { point: a };
           gapIssues.push(
             `${route.id}: unclosed ${gapDist.toFixed(1)} m gap before ${lift ? "lift" : "ladder"} near [${Math.round(a[0])},${Math.round(a[1])},${Math.round(a[2])}]`,
           );
@@ -358,11 +376,13 @@ function checkRoutesAndGeometry(
           const bottom = a[1] <= b[1] ? a : b;
           const top = a[1] <= b[1] ? b : a;
           if (hasSupport(bottom, boxes, area.interactives, player) === null) {
+            focus.gaps ??= { point: bottom };
             gapIssues.push(
               `${route.id}: ladder bottom has no floor support near [${Math.round(bottom[0])},${Math.round(bottom[1])},${Math.round(bottom[2])}]`,
             );
           }
           if (hasSupport(top, boxes, area.interactives, player) === null) {
+            focus.gaps ??= { point: top };
             gapIssues.push(
               `${route.id}: ladder top has no floor support near [${Math.round(top[0])},${Math.round(top[1])},${Math.round(top[2])}]`,
             );
@@ -393,10 +413,12 @@ function checkRoutesAndGeometry(
             const gapDist = dist2XZ(gapStart, pos);
             const rise = groundY - gapStart[1];
             if (gapDist > player.maxJumpDist + 0.05) {
+              focus.gaps ??= { point: pos };
               gapIssues.push(
                 `${route.id}: ${gapDist.toFixed(1)} m gap near [${Math.round(pos[0])},${Math.round(pos[1])},${Math.round(pos[2])}] (max ${player.maxJumpDist} m)`,
               );
             } else if (rise > player.maxJumpHeight + 0.05) {
+              focus.gaps ??= { point: pos };
               gapIssues.push(
                 `${route.id}: ${rise.toFixed(2)} m jump up near [${Math.round(pos[0])},${Math.round(pos[1])},${Math.round(pos[2])}] (max ${player.maxJumpHeight} m)`,
               );
@@ -405,6 +427,7 @@ function checkRoutesAndGeometry(
           } else if (prevWasSupported && prevGroundY !== null) {
             const stepUp = groundY - prevGroundY;
             if (stepUp > player.maxStep + 0.05) {
+              focus.steps ??= { point: pos };
               stepIssues.push(
                 `${route.id}: ${stepUp.toFixed(2)} m step up near [${Math.round(pos[0])},${Math.round(pos[1])},${Math.round(pos[2])}]`,
               );
@@ -442,10 +465,12 @@ function checkRoutesAndGeometry(
         for (const box of boxes) {
           if (boxesOverlap(torsoBox, box.bounds)) {
             const msg = `${route.id} hits ${box.pieceId} near [${Math.round(pos[0])},${Math.round(baseY)},${Math.round(pos[2])}]`;
+            focus.obstruction ??= { point: pos };
             if (!obstructionIssues.includes(msg)) obstructionIssues.push(msg);
           } else if (boxesOverlap(headBox, box.bounds)) {
             const clearance = box.bounds[2] - baseY;
             const msg = `${route.id} low headroom (${clearance.toFixed(2)} m < ${player.height} m) under ${box.pieceId}`;
+            focus.headroom ??= { point: pos };
             if (!headroomIssues.includes(msg)) headroomIssues.push(msg);
           }
         }
@@ -455,13 +480,14 @@ function checkRoutesAndGeometry(
     if (gapStart !== null) {
       const end = route.points[route.points.length - 1];
       const gapDist = dist2XZ(gapStart, end);
+      focus.gaps ??= { point: end };
       gapIssues.push(
         `${route.id}: unclosed ${gapDist.toFixed(1)} m gap at route end near [${Math.round(end[0])},${Math.round(end[1])},${Math.round(end[2])}]`,
       );
     }
   }
 
-  return [
+  const checks: CheckResult[] = [
     {
       id: "geo:steps",
       category: "steps",
@@ -498,6 +524,7 @@ function checkRoutesAndGeometry(
       ok: obstructionIssues.length === 0,
     },
   ];
+  return checks.map((c) => ({ ...c, focus: focus[c.category] }));
 }
 
 export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): CheckReport {

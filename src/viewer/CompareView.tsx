@@ -18,6 +18,8 @@ interface SharedViewControls {
 }
 
 interface CompareCardProps {
+  preview?: Area;
+  saving?: boolean;
   variant: LevelVariant;
   picked: boolean;
   shared: SharedViewControls;
@@ -25,7 +27,15 @@ interface CompareCardProps {
   onPickVariant: (variantId: string) => void;
 }
 
-function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }: CompareCardProps) {
+function CompareCard({
+  preview,
+  saving,
+  variant,
+  picked,
+  shared,
+  onFocusVariant,
+  onPickVariant,
+}: CompareCardProps) {
   const [area, setArea] = useState<Area | null>(null);
   const [openNotes, setOpenNotes] = useState(0);
   const [viewerState, setViewerState] = useState<ViewerState>({
@@ -40,6 +50,10 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
   const viewerRef = useRef<AreaViewer | null>(null);
 
   useEffect(() => {
+    if (preview) {
+      setArea(preview);
+      return;
+    }
     let cancelled = false;
     setArea(null);
     void Promise.all([loadAreaById(variant.id), loadNotes(variant.id)]).then(
@@ -52,7 +66,7 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
     return () => {
       cancelled = true;
     };
-  }, [variant.id]);
+  }, [variant.id, preview]);
 
   const report = useMemo(() => (area ? checkArea(area) : null), [area]);
 
@@ -126,9 +140,20 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
           {!picked ? (
-            <Button variant="outline" size="sm" onClick={() => onPickVariant(variant.id)}>
-              <Lock data-icon="inline-start" />
-              Lock in
+            <Button
+              disabled={saving}
+              variant="outline"
+              size="sm"
+              onClick={() => onPickVariant(variant.id)}
+            >
+              {preview ? (
+                "Keep sketch"
+              ) : (
+                <>
+                  <Lock data-icon="inline-start" />
+                  Lock in
+                </>
+              )}
             </Button>
           ) : null}
           <Button
@@ -144,7 +169,7 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
 
       <div
         ref={stageRef}
-        className="ld-stage h-[340px] w-full rounded border border-border"
+        className="ld-stage h-[clamp(340px,48vh,640px)] w-full rounded border border-border"
         aria-label={`3D sketch of ${variant.label}`}
       />
 
@@ -188,7 +213,10 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
                 key={stop.id}
                 variant={active ? "default" : "outline"}
                 size="xs"
-                onClick={() => viewerRef.current?.selectStop(idx)}
+                onClick={() => {
+                  viewerRef.current?.setMode("walk");
+                  viewerRef.current?.selectStop(idx);
+                }}
               >
                 {idx + 1}. {stop.name}
               </Button>
@@ -202,6 +230,8 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
 }
 
 interface CompareViewProps {
+  previews?: Area[];
+  saving?: boolean;
   variants: LevelVariant[];
   pickedId?: string;
   selectedIds: string[];
@@ -213,6 +243,8 @@ interface CompareViewProps {
 const MAX_COMPARE = 3;
 
 export function CompareView({
+  previews,
+  saving,
   variants,
   pickedId,
   selectedIds,
@@ -233,9 +265,11 @@ export function CompareView({
     .filter((v): v is LevelVariant => v !== undefined);
 
   const gridClass =
-    selectedVariants.length <= 2
-      ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
-      : "grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3";
+    selectedVariants.length === 1
+      ? "grid grid-cols-1"
+      : selectedVariants.length <= 2
+        ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
+        : "grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3";
 
   return (
     <section className="mt-4 flex flex-col gap-4 pb-8">
@@ -294,6 +328,7 @@ export function CompareView({
             onChange={(e) =>
               setShared((s) => ({
                 ...s,
+                mode: "walk",
                 progress: Number(e.target.value) / 1000,
                 progressRev: s.progressRev + 1,
               }))
@@ -326,6 +361,8 @@ export function CompareView({
         <div className={gridClass}>
           {selectedVariants.map((variant) => (
             <CompareCard
+              preview={previews?.find((p) => p.id === variant.id)}
+              saving={saving}
               key={variant.id}
               variant={variant}
               picked={variant.id === pickedId}

@@ -1,0 +1,214 @@
+import { z } from "zod";
+import { checkArea } from "../area/checks.ts";
+import type { Area, PlayerSpec } from "../area/types.ts";
+
+const name = z.string().trim().min(1);
+const id = name.regex(/^[a-z0-9-]+$/);
+const n = z.number().min(-1000).max(1000);
+const size = n.min(0.01);
+const pair = z.tuple([n, n]);
+const point = z.tuple([n, n, n]);
+const span = pair.refine(([a, b]) => a < b, "Expected increasing bounds");
+const bounds = z
+  .tuple([n, n, n, n, n, n])
+  .refine(([a, b, c, d, e, f]) => a < b && c < d && e < f, "Expected x0<x1, y0<y1, z0<z1");
+const side = z.enum(["north", "south", "east", "west"]);
+const opening = { id: id.optional(), u: span, y: span, bars: z.int().min(0).max(64).optional() };
+const tag = z.enum(["near", "secret", "hidden"]).optional();
+const base = {
+  id,
+  tag,
+  material: z
+    .enum(["stone", "floor", "step", "iron", "wood", "bone", "silver", "chest", "secret"])
+    .optional(),
+};
+const piece = z.discriminatedUnion("type", [
+  z.strictObject({
+    ...base,
+    type: z.literal("box"),
+    bounds: bounds.optional(),
+    states: z.strictObject({ closed: bounds, open: bounds }).optional(),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("wall"),
+    axis: z.enum(["x", "z"]),
+    u: span,
+    y: span,
+    v: span,
+    openings: z.array(z.strictObject(opening)).max(16).optional(),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("stairs"),
+    from: point,
+    to: point,
+    width: size,
+    riser: size.min(0.1).optional(),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("bridge"),
+    from: pair,
+    to: pair,
+    y: n,
+    width: size,
+    thickness: size.optional(),
+    piers: z.array(n.min(0).max(1)).max(32).optional(),
+    pierFloor: n.optional(),
+    pierSize: size.optional(),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("tower"),
+    at: pair,
+    size: z.tuple([size, size]),
+    y: span,
+    wall: size.optional(),
+    floors: z
+      .array(
+        z.strictObject({
+          y: n,
+          thickness: size.optional(),
+          x: span.optional(),
+          z: span.optional(),
+        }),
+      )
+      .optional(),
+    openings: z
+      .array(z.strictObject({ ...opening, side }))
+      .max(16)
+      .optional(),
+    belfry: z
+      .strictObject({ height: size, roof: size.optional(), overhang: n.optional() })
+      .optional(),
+  }),
+  z.strictObject({
+    ...base,
+    type: z.literal("room"),
+    bounds,
+    wall: size.optional(),
+    openSides: z.array(z.enum([...side.options, "top", "bottom"])).optional(),
+    floors: z
+      .array(
+        z.strictObject({
+          y: n,
+          thickness: size.optional(),
+          hole: z.tuple([n, n, n, n]).optional(),
+        }),
+      )
+      .optional(),
+  }),
+  z.strictObject({
+    id,
+    tag,
+    type: z.literal("ladder"),
+    at: pair,
+    y: span,
+    width: size.optional(),
+    facing: side.optional(),
+  }),
+  z.strictObject({ ...base, type: z.literal("prop"), shape: z.literal("bell"), at: point }),
+]);
+
+const orbit = { target: point, dist: size.optional(), yaw: n.optional(), pitch: n.optional() };
+const sketch = z.strictObject({
+  title: name,
+  brief: name,
+  overview: z.strictObject(orbit).optional(),
+  pieces: z.array(piece).min(1).max(300),
+  routes: z
+    .array(
+      z.strictObject({
+        id,
+        kind: z.enum(["main", "side"]),
+        points: z.array(point).min(2).max(200),
+      }),
+    )
+    .min(1)
+    .max(20),
+  stops: z
+    .array(
+      z.strictObject({
+        id,
+        name,
+        text: name,
+        at: point,
+        look: point,
+        route: id.optional(),
+        kind: z.enum(["main", "shortcut", "secret"]).optional(),
+        sees: z.array(z.strictObject({ target: z.union([id, point]), label: name })).optional(),
+      }),
+    )
+    .min(1),
+  interactives: z
+    .array(
+      z.strictObject({
+        id,
+        label: name,
+        action: name,
+        at: point,
+        kind: z.enum(["lever", "lift", "trigger"]),
+        opens: id.optional(),
+        to: point.optional(),
+        atStop: id.optional(),
+        tag,
+      }),
+    )
+    .default([]),
+  lights: z
+    .array(
+      z.strictObject({
+        id,
+        at: point,
+        color: z
+          .string()
+          .regex(/^#[0-9a-fA-F]{6}$/)
+          .optional(),
+        range: size.optional(),
+      }),
+    )
+    .max(32)
+    .default([]),
+  views: z
+    .array(
+      z.strictObject({
+        id,
+        label: name.optional(),
+        mode: z.enum(["above", "walk"]),
+        stop: id.optional(),
+        lit: z.boolean().optional(),
+        secrets: z.boolean().optional(),
+        orbit: z
+          .strictObject({ ...orbit, target: point.optional(), yaw: n, pitch: n, dist: size })
+          .optional(),
+      }),
+    )
+    .optional(),
+});
+
+export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
+  const parsed = sketch.safeParse(input);
+  if (!parsed.success)
+    throw new Error(
+      parsed.error.issues
+        .slice(0, 5)
+        .map((i) => i.path.join(".") + " " + i.message)
+        .join("\n"),
+    );
+  const area: Area = { id: "preview", ...parsed.data };
+  if (area.routes.filter((r) => r.kind === "main").length !== 1)
+    throw new Error("Provide one main route");
+  for (const stop of area.stops) {
+    if (stop.route && !area.routes.some((r) => r.id === stop.route))
+      throw new Error("Unknown route " + stop.route);
+  }
+  for (const item of area.interactives) {
+    if (item.opens && !area.pieces.some((p) => p.id === item.opens && p.type === "box" && p.states))
+      throw new Error("Expected a box with states for " + item.opens);
+    if (item.atStop && !area.stops.some((s) => s.id === item.atStop))
+      throw new Error("Unknown stop " + item.atStop);
+  }
+  const report = checkArea(area, player);
+  return { area, issues: report.checks.filter((c) => !c.ok) };
+}

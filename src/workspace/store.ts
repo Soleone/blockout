@@ -193,6 +193,7 @@ export function workspaceStore(root: string) {
     gameId: string,
     title: string,
     brief = "",
+    sketch?: Area,
   ): { games: Game[]; levelId: string; variantId: string } {
     checkSlug(gameId, "A game");
     const cleanTitle = title.trim();
@@ -200,7 +201,7 @@ export function workspaceStore(root: string) {
     const baseId = slugify(cleanTitle);
     checkSlug(baseId, "A level");
 
-    const file = readRaw();
+    const file = { games: listGames() };
     const game = file.games.find((g) => g.id === gameId);
     if (!game) throw new Error(`No game ${gameId}`);
 
@@ -273,12 +274,15 @@ export function workspaceStore(root: string) {
       lights: [{ id: "key", at: [0, 5, 0], color: "#ffd8a8", range: 16 }],
     };
 
-    writeJson(join(areasDir, `${variantId}.json`), starterArea);
+    writeJson(
+      join(areasDir, `${variantId}.json`),
+      sketch ? { ...sketch, id: variantId } : starterArea,
+    );
     game.levels.push({
       id: levelId,
       title: cleanTitle,
       brief: cleanBrief,
-      variants: [{ id: variantId, label: "Draft 1" }],
+      variants: [{ id: variantId, label: sketch?.title ?? "Draft 1" }],
     });
     writeJson(gamesPath, file);
     return { games: listGames(), levelId, variantId };
@@ -302,6 +306,19 @@ export function workspaceStore(root: string) {
     if (!existsSync(sourcePath)) throw new Error(`Area file ${sourceVariantId}.json not found`);
     const area = JSON.parse(readFileSync(sourcePath, "utf8")) as Area;
 
+    return appendVariant(file, level, area, label?.trim() || `${sourceEntry.label} (copy)`);
+  }
+
+  function keepSketch(gameId: string, levelId: string | undefined, area: Area) {
+    if (!levelId) return createLevel(gameId, area.title, area.brief, area);
+    checkSlug(levelId, "A level");
+    const file = { games: listGames() };
+    const level = findLevel(file, gameId, levelId);
+    return { ...appendVariant(file, level, area, area.title), levelId };
+  }
+
+  function appendVariant(file: GamesFile, level: LevelGroup, area: Area, nextLabel: string) {
+    const levelId = level.id;
     // Generate a unique slug like <levelId>-v4 or <source>-copy-2.
     let n = level.variants.length + 1;
     let nextId = `${levelId}-v${n}`;
@@ -310,7 +327,6 @@ export function workspaceStore(root: string) {
       nextId = `${levelId}-v${n}`;
     }
 
-    const nextLabel = label?.trim() || `${sourceEntry.label} (copy)`;
     const cloned: Area = {
       ...area,
       id: nextId,
@@ -332,5 +348,6 @@ export function workspaceStore(root: string) {
     pickLevelVariant,
     unpickLevelVariant,
     duplicateLevelVariant,
+    keepSketch,
   };
 }

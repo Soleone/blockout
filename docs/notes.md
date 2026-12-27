@@ -92,3 +92,7 @@ Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concep
 - How do several areas and the shortcuts between them show up together?
 - Which model designs best for its price? Give the same brief to several and compare.
 - Free walking in the browser, with jumping and a controller?
+
+## Review priorities, 2026-12-27
+
+Soleone wants a balance between quickly going from a storyboard to 3D drafts and revisions, making the sketches look better, and designing better reveals, secrets and shortcuts.

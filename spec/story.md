@@ -13,8 +13,9 @@ A storyboard is the journey before the levels. It holds competing variants (draf
 
 # Agent
 
-| Rule           | When                                              | Then                                                                                                          |
-| -------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `agent.view`   | The user writes to the agent                      | It can find out which page, storyboard, draft, moment or level is open                                        |
-| `agent.follow` | The agent changes a storyboard or opens something | Every open page shows it without a reload                                                                     |
-| `agent.limits` | The agent works                                   | It MUST only reach the storyboards, which it can change, and the levels, which it can only read, not the disk |
+| Rule            | When                                                               | Then                                                                                                                                                             |
+| --------------- | ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `agent.view`    | The user writes to the agent                                       | It can find out which page, storyboard, draft, moment or level is open                                                                                           |
+| `agent.follow`  | The agent changes a storyboard or opens something                  | Every open page shows it without a reload                                                                                                                        |
+| `agent.limits`  | The agent works                                                    | It MUST only reach the storyboards, which it can change, and the levels, which it can only read, not the disk                                                    |
+| `agent.preview` | The agent proposes a 3D sketch from a brief or an existing variant | A valid sketch opens for temporary review with geometry feedback. Only the director can keep it as a new level or variant. Existing files and locks stay intact. |

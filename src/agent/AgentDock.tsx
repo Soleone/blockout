@@ -12,11 +12,14 @@ const agent = agentClient("/api/agent/");
 const suggestions: Record<View["page"], string[]> = {
   story: [
     "Draft three different versions of what comes next",
+    "Sketch the open moment in 3D",
     "What is weak in the draft I have open?",
     "Work out the moment I have open, step by step",
     "Let me tell you an idea. Ask me what you need to know",
   ],
   levels: [
+    "Preview a revision that addresses my open spot notes",
+    "Sketch a second route with a shortcut back to the start",
     "Which moment of the story does this level fit?",
     "Turn this level into a storyboard, with three drafts",
   ],
@@ -96,8 +99,8 @@ export function AgentDock({
           }
           error={failure ?? state.error}
           placeholder="Tell it what you have in mind…"
-          emptyTitle="Talk about the story"
-          emptyDescription="It sees what you have open, drafts and changes storyboards, and keeps your ideas in the notes."
+          emptyTitle={page === "levels" ? "Explore a level" : "Talk about the story"}
+          emptyDescription="Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them."
           suggestions={suggestions[page]}
           onSend={(text, images) => run(agent.prompt(text, images))}
           onStop={() => void run(agent.abort())}

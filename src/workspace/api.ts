@@ -72,3 +72,16 @@ export const duplicateLevelVariant = (
     sourceVariantId,
     label,
   });
+
+export function keepSketch(
+  gameId: string,
+  levelId: string | undefined,
+  area: import("../area/types.ts").Area,
+) {
+  const { id: _id, ...sketch } = area;
+  return call<{ games: Game[]; levelId: string; variantId: string }>("/api/level/keep", {
+    gameId,
+    levelId,
+    sketch,
+  });
+}

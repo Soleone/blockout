@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { SketchReview } from "@/viewer/SketchReview.tsx";
 import { AgentDock } from "@/agent/AgentDock.tsx";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
 import { listStories, reportView } from "@/story/api.ts";
@@ -19,7 +20,7 @@ import {
 } from "@/workspace/routes.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 
-function toAgentView(route: AppRoute): View {
+function toAgentView(route: AppRoute, games: Game[]): View {
   if (route.section === "stories") {
     return {
       page: "story",
@@ -29,11 +30,12 @@ function toAgentView(route: AppRoute): View {
       moment: route.momentId,
     };
   }
+  const group = games.find((g) => g.id === route.game)?.levels.find((l) => l.id === route.levelId);
   return {
     page: "levels",
     game: route.game,
-    level: route.variantId ?? route.levelId,
-    variant: route.variantId,
+    level: route.levelId,
+    variant: route.variantId ?? group?.picked ?? group?.variants[0]?.id,
   };
 }
 
@@ -103,8 +105,8 @@ export function App() {
     if (expected !== current) {
       window.history.replaceState(null, "", expected);
     }
-    reportView(toAgentView(route)).catch(() => {});
-  }, [route]);
+    reportView(toAgentView(route, games)).catch(() => {});
+  }, [route, games]);
 
   const activeGame = useMemo(
     () => games.find((g) => g.id === route.game) ?? games[0],
@@ -154,7 +156,13 @@ export function App() {
     [activeGame.id, games, navigate],
   );
 
+  const [previews, setPreviews] = useState<Extract<StoryEvent, { type: "sketch" }>[]>([]);
   function follow(event: StoryEvent) {
+    if (event.type === "sketch") {
+      const proposal = { ...event, area: { ...event.area, id: crypto.randomUUID() } };
+      setPreviews((old) => [proposal, ...old]);
+      return;
+    }
     setChanges((count) => count + 1);
     if (event.type === "show") {
       const owner = findGameByStory(games, event.storyboard);
@@ -189,6 +197,21 @@ export function App() {
 
           <div className="min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
+              <SketchReview
+                game={activeGame}
+                previews={previews.filter((p) => p.game === activeGame.id)}
+                onDiscard={(id) => setPreviews((old) => old.filter((p) => p.area.id !== id))}
+                onKeep={(id, result) => {
+                  setGames(result.games);
+                  setPreviews((old) => old.filter((p) => p.area.id !== id));
+                  navigate({
+                    game: activeGame.id,
+                    section: "levels",
+                    levelId: result.levelId,
+                    variantId: result.variantId,
+                  });
+                }}
+              />
               {route.section === "stories" ? (
                 <StoryPage
                   game={activeGame}

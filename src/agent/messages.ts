@@ -10,6 +10,7 @@ const steps: Record<string, PiStep> = {
   get_view: step("Looking at", "Looked at", "what you have open"),
   list_storyboards: step("Listing", "Listed", "storyboards and levels"),
   get_storyboard: step("Reading", "Read", "the storyboard"),
+  preview_level: step("Sketching", "Sketched", "a 3D preview"),
   get_level: step("Reading", "Read", "the level"),
   create_storyboard: step("Starting", "Started", "a storyboard"),
   save_notes: step("Updating", "Updated", "the notes"),

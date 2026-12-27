@@ -3,6 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { agentHost } from "@soleone/agent-host";
 import type { Plugin } from "vite-plus";
+import type { NotesFile } from "../annotations/types.ts";
+import { reviewSketch } from "./sketch.ts";
 import type { Area } from "../area/types.ts";
 import { checkSlug } from "../story/checkDraft.ts";
 import { storyStore } from "../story/store.ts";
@@ -20,6 +22,14 @@ function levelsIn(folder: string) {
   };
   return {
     read,
+    notes(id: string) {
+      checkSlug(id, "A level");
+      const path = join(folder, id + ".notes.json");
+      if (!existsSync(path)) return [];
+      return (JSON.parse(readFileSync(path, "utf8")) as NotesFile).notes
+        .filter((n) => n.status !== "done")
+        .map(({ text, pieceId, point, camera }) => ({ text, pieceId, point, camera }));
+    },
     list: () =>
       existsSync(folder)
         ? readdirSync(folder)
@@ -65,6 +75,14 @@ export function agentPlugin(): Plugin {
         "POST /api/games/save": (_id, body) =>
           workspace.saveGame(body as Parameters<typeof workspace.saveGame>[0]),
         "POST /api/games/delete": (_id, body) => workspace.deleteGame((body as { id: string }).id),
+        "POST /api/level/keep": (_id, body) => {
+          const { gameId, levelId, sketch } = body as {
+            gameId: string;
+            levelId?: string;
+            sketch: unknown;
+          };
+          return workspace.keepSketch(gameId, levelId, reviewSketch(sketch).area);
+        },
         "POST /api/level/create": (_id, body) => {
           const { gameId, title, brief } = body as {
             gameId: string;

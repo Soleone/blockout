@@ -216,7 +216,10 @@ export function LevelsPage({
     if (customCompare && customCompare.levelId === level.id) {
       return customCompare.ids.filter((id) => level.variants.some((v) => v.id === id));
     }
-    return level.variants.slice(0, 3).map((v) => v.id);
+    const ids = level.variants.map((v) => v.id);
+    return level.picked
+      ? [level.picked, ...ids.filter((id) => id !== level.picked).slice(-2)]
+      : ids.slice(-3);
   }, [customCompare, level]);
   const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

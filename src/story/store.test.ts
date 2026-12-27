@@ -141,7 +141,7 @@ test("agent.follow: the page hears what the agent changed or wants to show", asy
   const heard: unknown[] = [];
   const tools = storyTools({
     stories,
-    levels: { list: () => [], read: () => expect.unreachable() },
+    levels: { notes: () => [], list: () => [], read: () => expect.unreachable() },
     view: () => ({ page: "story" }),
   });
   const run = (name: string, args: object) =>

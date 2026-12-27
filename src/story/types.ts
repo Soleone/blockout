@@ -109,5 +109,6 @@ export interface View {
 
 /** What the agent tells the open pages. */
 export type StoryEvent =
+  | { type: "sketch"; game: string; levelId?: string; area: import("../area/types.ts").Area }
   | { type: "changed"; storyboard: string }
   | { type: "show"; storyboard: string; draft?: string; moment?: string };

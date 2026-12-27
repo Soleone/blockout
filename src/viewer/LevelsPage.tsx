@@ -1,4 +1,4 @@
-import { Box, Download, FolderOpen, GitFork, Lock, Plus, X } from "lucide-react";
+import { Box, Download, FolderOpen, GitFork, Lock, Pause, Play, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
@@ -259,6 +259,7 @@ export function LevelsPage({
     mode: "above",
     lit: false,
     secrets: true,
+    playing: false,
     selectedStop: 0,
     progress: 0,
   });
@@ -699,6 +700,18 @@ export function LevelsPage({
                   onClick={() => viewerRef.current?.setMode("walk")}
                 >
                   Walk it
+                </Button>
+                <Button
+                  size="icon-sm"
+                  variant={viewerState.playing ? "default" : "outline"}
+                  disabled={!!draftPick}
+                  title={
+                    viewerState.playing ? "Pause tour" : "Play main route with a pause at each stop"
+                  }
+                  aria-label={viewerState.playing ? "Pause tour" : "Play tour"}
+                  onClick={() => viewerRef.current?.toggleTour(report.player.walkSpeed)}
+                >
+                  {viewerState.playing ? <Pause /> : <Play />}
                 </Button>
                 {report.profile && (
                   <RouteProfile

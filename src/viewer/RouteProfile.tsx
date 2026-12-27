@@ -64,11 +64,16 @@ export function RouteProfile({
               vectorEffect="non-scaling-stroke"
             />
           ))}
+          <line
+            x1={progress * 100}
+            x2={progress * 100}
+            y1="0"
+            y2="36"
+            className="stroke-foreground"
+            strokeWidth={3}
+            vectorEffect="non-scaling-stroke"
+          />
         </svg>
-        <div
-          className="absolute inset-y-0 w-0.5 bg-foreground"
-          style={{ left: `clamp(0px,${progress * 100}%,100% - 2px)` }}
-        />
         <input
           type="range"
           min={0}

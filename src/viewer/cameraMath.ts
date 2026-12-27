@@ -69,3 +69,12 @@ export function moveOrbitTarget(
     target[2] + (fz * forward + rz * right) * step,
   ];
 }
+
+/** Travel in metres so unevenly spaced route vertices don't change the camera speed. */
+export function advanceTour(position: number, metres: number, total: number, stops: number[]) {
+  const next = stops.find((distance) => distance > position + 1e-6);
+  const end = Math.min(total, position + metres);
+  return next !== undefined && next <= end
+    ? { distance: next, hold: true }
+    : { distance: end, hold: false };
+}

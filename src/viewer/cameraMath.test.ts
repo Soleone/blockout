@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  advanceTour,
   MAX_ORBIT_DIST,
   MIN_ORBIT_DIST,
   moveOrbitTarget,
@@ -35,4 +36,12 @@ describe("cameraMath", () => {
     expect(moved[1]).toBeCloseTo(2, 5);
     expect(moved[2]).toBeCloseTo(-2, 5);
   });
+});
+
+test("viewer.tour: route playback lands on each stop once and ends at the route boundary", () => {
+  const stops = [0, 2, 2, 4.25, 10];
+  expect(advanceTour(0, 3, 10, stops)).toEqual({ distance: 2, hold: true });
+  expect(advanceTour(2, 0.5, 10, stops)).toEqual({ distance: 2.5, hold: false });
+  expect(advanceTour(2.5, 2, 10, stops)).toEqual({ distance: 4.25, hold: true });
+  expect(advanceTour(9, 3, 10, [])).toEqual({ distance: 10, hold: false });
 });

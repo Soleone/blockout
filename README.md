@@ -29,7 +29,7 @@ pnpm install
 pnpm dev
 ```
 
-The **Levels** page opens **The Sunken Bell** (`areas/sunken-bell.json`) by default. Use **Open area** to load any other area JSON file, **From above / Walk it / Light / Secrets** to inspect it, **T** for themes, and **Export HTML** to save a standalone single-file page you can share.
+Open a sketch from **Levels**. Use **Open JSON** to load any other area JSON file, **From above / Walk it / Light / Secrets** to inspect it, **T** for themes, and **Export HTML** to save a standalone single-file page you can share.
 
 ## Check an area and save views (for agents)
 
@@ -54,7 +54,7 @@ Optional flags:
 
 ## Review a route
 
-Click a numbered pin or stop to see its framing at eye height. Scrub the elevation profile to move along the main route. Vertical marks are stops, and the shaded stretch is the longest walk between them, including the approach and exit. Walking time excludes lifts and ladders. Click a sightline in the checks to look at its target, or click a failed traversal check to center the overview there.
+Click a numbered pin or stop to see its framing at eye height. **Play tour** follows the main route, pausing briefly at each stop. Click the scene to pause and leave a spot note. Select a side-route stop separately. Scrub the elevation profile to move along the main route. Vertical marks are stops, and the shaded stretch is the longest walk between them, including the approach and exit. Walking time excludes lifts and ladders. Click a sightline in the checks to look at its target, or click a failed traversal check to center the overview there.
 
 In Compare, choosing a stop visits the same stop ID in each draft. A draft without that ID keeps its previous position and says so. Select an open note to compare all drafts from the recorded camera. When revising, the agent can change individual pieces by ID and compare the result against the saved source.
 

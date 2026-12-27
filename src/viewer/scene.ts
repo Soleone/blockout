@@ -6,6 +6,7 @@ import { expandArea } from "@/area/expand.ts";
 import { DEFAULT_PLAYER } from "@/area/types.ts";
 import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
 import {
+  advanceTour,
   MAX_ORBIT_DIST,
   MIN_ORBIT_DIST,
   moveOrbitTarget,
@@ -28,6 +29,7 @@ export interface ViewerState {
   secrets: boolean;
   selectedStop: number;
   progress: number;
+  playing: boolean;
 }
 
 interface OrbitParams {
@@ -42,6 +44,7 @@ export interface AreaViewer {
   setLit: (lit: boolean) => void;
   setSecrets: (secrets: boolean) => void;
   setProgress: (t: number) => void;
+  toggleTour: (speed: number) => void;
   selectStop: (index: number, look?: Vec3) => void;
   selectStopById: (id: string) => void;
   setOrbit: (orbit: OrbitParams) => void;
@@ -443,12 +446,14 @@ export function createAreaViewer(
   draftPinEl.style.display = "none";
   container.append(draftPinEl);
 
+  let tourFrame: number | null = null;
   const notify = () => {
     callbacks.onStateChange?.({
       mode,
       lit: isLit,
       secrets: showSecrets,
       selectedStop,
+      playing: tourFrame !== null,
       progress: routePos / totalLen,
     });
   };
@@ -647,8 +652,15 @@ export function createAreaViewer(
     draw();
   };
 
+  const pauseTour = () => {
+    if (tourFrame === null) return;
+    cancelAnimationFrame(tourFrame);
+    tourFrame = null;
+    notify();
+  };
   const selectStop = (idx: number, look?: Vec3) => {
     if (idx < 0 || idx >= indexedStops.length) return;
+    pauseTour();
     captured = null;
     selectedStop = idx;
     lookYaw = 0;
@@ -681,6 +693,7 @@ export function createAreaViewer(
   };
 
   const setMode = (next: ViewerMode) => {
+    pauseTour();
     if (mode === next) return;
     mode = next;
     lookYaw = 0;
@@ -703,10 +716,10 @@ export function createAreaViewer(
     notify();
   };
 
-  const setProgress = (t: number) => {
+  const moveToDistance = (metres: number) => {
     captured = null;
     offRouteStop = null;
-    routePos = Math.max(0, Math.min(1, t)) * totalLen;
+    routePos = metres;
     lookYaw = 0;
     lookPitch = 0;
     let nearest = 0;
@@ -726,6 +739,37 @@ export function createAreaViewer(
       draw();
     }
     notify();
+  };
+
+  const setProgress = (t: number) => {
+    pauseTour();
+    moveToDistance(Math.max(0, Math.min(1, t)) * totalLen);
+  };
+
+  const toggleTour = (speed: number) => {
+    if (tourFrame !== null) return pauseTour();
+    if (!(speed > 0) || !Number.isFinite(speed)) return;
+    const stops = indexedStops
+      .flatMap((s) => (s.routeDist === null ? [] : [s.routeDist]))
+      .sort((a, b) => a - b);
+    const start = routePos >= totalLen - 0.01 ? 0 : routePos;
+    let previous = performance.now() + (stops.some((s) => Math.abs(s - start) < 0.05) ? 1200 : 0);
+    const tick = (now: number) => {
+      if (now > previous) {
+        const next = advanceTour(
+          routePos,
+          speed * Math.min(0.1, (now - previous) / 1000),
+          totalLen,
+          stops,
+        );
+        previous = now + (next.hold ? 1600 : 0);
+        if (next.distance >= totalLen) tourFrame = null;
+        moveToDistance(next.distance);
+      }
+      if (tourFrame !== null) tourFrame = requestAnimationFrame(tick);
+    };
+    tourFrame = requestAnimationFrame(tick);
+    moveToDistance(start);
   };
 
   const setOrbit = (orbit: OrbitParams) => {
@@ -812,6 +856,7 @@ export function createAreaViewer(
   };
 
   const applyCamera = (cam: NoteCamera) => {
+    pauseTour();
     mode = cam.mode;
     captured = cam.mode === "walk" ? cam : null;
     if (cam.mode === "above") {
@@ -878,6 +923,7 @@ export function createAreaViewer(
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
   const onPointerDown = (e: PointerEvent) => {
+    pauseTour();
     if ((e.target as HTMLElement).closest(".ld-pin, .ld-note-pin")) return;
     activePointers.add(e.pointerId);
     if (activePointers.size > 1) {
@@ -996,6 +1042,7 @@ export function createAreaViewer(
     heldKeys.delete(e.code);
   };
   const onBlur = () => {
+    pauseTour();
     heldKeys.clear();
   };
 
@@ -1022,6 +1069,7 @@ export function createAreaViewer(
   notify();
 
   const dispose = () => {
+    if (tourFrame !== null) cancelAnimationFrame(tourFrame);
     if (moveRaf !== null) cancelAnimationFrame(moveRaf);
     container.removeEventListener("contextmenu", onContextMenu);
     container.removeEventListener("pointerdown", onPointerDown);
@@ -1047,6 +1095,7 @@ export function createAreaViewer(
     setLit,
     setSecrets,
     setProgress,
+    toggleTour,
     selectStop,
     selectStopById,
     setOrbit,

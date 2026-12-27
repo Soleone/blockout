@@ -103,6 +103,29 @@ export function parseRoute(pathname: string, search: string, games: Game[]): App
   };
 }
 
+export type SectionRouteMemory = Record<string, AppRoute>;
+
+export function sectionMemoryKey(gameId: string, section: AppRoute["section"]): string {
+  return `${gameId}:${section}`;
+}
+
+/** Resolve the target route when clicking a top-level Storyboards/Levels tab. */
+export function resolveTabRoute(
+  current: AppRoute,
+  targetSection: AppRoute["section"],
+  memory: SectionRouteMemory,
+): AppRoute {
+  if (current.section === targetSection) {
+    return { game: current.game, section: targetSection };
+  }
+  return (
+    memory[sectionMemoryKey(current.game, targetSection)] ?? {
+      game: current.game,
+      section: targetSection,
+    }
+  );
+}
+
 /** Serialize an AppRoute into a clean path + optional query string. */
 export function formatRoute(route: AppRoute): string {
   const enc = encodeURIComponent;

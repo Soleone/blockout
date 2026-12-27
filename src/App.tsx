@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentDock } from "@/agent/AgentDock.tsx";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
 import { listStories, reportView } from "@/story/api.ts";
@@ -13,6 +13,9 @@ import {
   findLevelByVariant,
   formatRoute,
   parseRoute,
+  resolveTabRoute,
+  sectionMemoryKey,
+  type SectionRouteMemory,
 } from "@/workspace/routes.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 
@@ -43,6 +46,7 @@ export function App() {
   const [gamesOpen, setGamesOpen] = useState(false);
   /** Counts agent edits so open pages refresh. */
   const [changes, setChanges] = useState(0);
+  const tabRoutesRef = useRef<SectionRouteMemory>({});
 
   useEffect(() => {
     let active = true;
@@ -93,6 +97,7 @@ export function App() {
   }, [games]);
 
   useEffect(() => {
+    tabRoutesRef.current[sectionMemoryKey(route.game, route.section)] = route;
     const expected = formatRoute(route);
     const current = `${window.location.pathname}${window.location.search}`;
     if (expected !== current) {
@@ -104,6 +109,14 @@ export function App() {
   const activeGame = useMemo(
     () => games.find((g) => g.id === route.game) ?? games[0],
     [games, route.game],
+  );
+
+  const selectTab = useCallback(
+    (section: AppRoute["section"]) => {
+      tabRoutesRef.current[sectionMemoryKey(route.game, route.section)] = route;
+      navigate(resolveTabRoute(route, section, tabRoutesRef.current));
+    },
+    [navigate, route],
   );
 
   const selectGame = useCallback(
@@ -169,6 +182,7 @@ export function App() {
             stories={stories}
             route={route}
             onNavigate={navigate}
+            onSelectTab={selectTab}
             onSelectGame={selectGame}
             onOpenGames={() => setGamesOpen(true)}
           />

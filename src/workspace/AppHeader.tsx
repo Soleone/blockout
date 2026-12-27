@@ -54,6 +54,7 @@ export function AppHeader({
   stories,
   route,
   onNavigate,
+  onSelectTab,
   onSelectGame,
   onOpenGames,
 }: {
@@ -62,6 +63,7 @@ export function AppHeader({
   stories: StorySummary[];
   route: AppRoute;
   onNavigate: (route: AppRoute) => void;
+  onSelectTab: (section: AppRoute["section"]) => void;
   onSelectGame: (gameId: string) => void;
   onOpenGames: () => void;
 }) {
@@ -138,7 +140,7 @@ export function AppHeader({
           variant={route.section === "stories" ? "secondary" : "ghost"}
           size="sm"
           aria-current={route.section === "stories" ? "page" : undefined}
-          onClick={() => onNavigate({ game: activeGame.id, section: "stories" })}
+          onClick={() => onSelectTab("stories")}
         >
           <BookOpen data-icon="inline-start" />
           Storyboards
@@ -147,7 +149,7 @@ export function AppHeader({
           variant={route.section === "levels" ? "secondary" : "ghost"}
           size="sm"
           aria-current={route.section === "levels" ? "page" : undefined}
-          onClick={() => onNavigate({ game: activeGame.id, section: "levels" })}
+          onClick={() => onSelectTab("levels")}
         >
           <Box data-icon="inline-start" />
           Levels

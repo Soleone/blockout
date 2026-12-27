@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
 import { storyStore } from "@/story/store.ts";
 import { ensureWorkspace, resolveAppPaths } from "./paths.ts";
-import { formatRoute, parseRoute } from "./routes.ts";
+import {
+  formatRoute,
+  parseRoute,
+  resolveTabRoute,
+  sectionMemoryKey,
+  type SectionRouteMemory,
+} from "./routes.ts";
 import { workspaceStore } from "./store.ts";
 import type { Game } from "./types.ts";
 
@@ -135,6 +141,56 @@ describe("workspace", () => {
       section: "levels",
       levelId: "prison",
       compare: true,
+    });
+  });
+
+  test("workspace.routes: switching tabs preserves previous selection per game and clicking active tab returns to index", () => {
+    const storyRoute = {
+      game: "alpha",
+      section: "stories" as const,
+      storyId: "opening",
+      variantId: "loop",
+      momentId: "cell",
+    };
+    const levelRoute = {
+      game: "alpha",
+      section: "levels" as const,
+      levelId: "prison",
+      variantId: "prison-v2",
+    };
+    const memory: SectionRouteMemory = {
+      [sectionMemoryKey("alpha", "stories")]: storyRoute,
+    };
+
+    // First switch to Levels falls back to the Levels index.
+    expect(resolveTabRoute(storyRoute, "levels", memory)).toEqual({
+      game: "alpha",
+      section: "levels",
+    });
+
+    // After selecting a level, switching back to Storyboards restores the previous story selection.
+    memory[sectionMemoryKey("alpha", "levels")] = levelRoute;
+    expect(resolveTabRoute(levelRoute, "stories", memory)).toEqual(storyRoute);
+
+    // Switching back to Levels restores the previous level selection.
+    expect(resolveTabRoute(storyRoute, "levels", memory)).toEqual(levelRoute);
+
+    // Clicking the already active tab returns to its index.
+    expect(resolveTabRoute(levelRoute, "levels", memory)).toEqual({
+      game: "alpha",
+      section: "levels",
+    });
+
+    // Another game does not inherit alpha's remembered selection.
+    const sandboxLevel = {
+      game: "sandbox",
+      section: "levels" as const,
+      levelId: "sunken-bell",
+      variantId: "sunken-bell",
+    };
+    expect(resolveTabRoute(sandboxLevel, "stories", memory)).toEqual({
+      game: "sandbox",
+      section: "stories",
     });
   });
 

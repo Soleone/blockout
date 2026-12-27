@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, lazyPlugins } from "vite-plus";
+import { annotationsPlugin } from "./src/annotations/vitePlugin";
 import { BUILTIN_THEMES } from "./src/components/soleone/theme/palettes";
 import { themePlugin } from "./src/components/soleone/theme-vite";
 import { DEFAULT_THEME, THEME_STORAGE_KEY } from "./src/theme/config";
@@ -37,6 +38,7 @@ export default defineConfig({
       defaultTheme: DEFAULT_THEME,
       storageKey: THEME_STORAGE_KEY,
     }),
+    annotationsPlugin(),
   ]),
   resolve: { alias: { "@": resolve(import.meta.dirname, "./src") } },
   staged: { "*": "vp check --fix" },

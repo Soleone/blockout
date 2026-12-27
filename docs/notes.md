@@ -22,6 +22,9 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - Storyboards come before levels, in the same app: what the player does, from where to where, where the way splits, and the pacing. An agent quickly makes a few different drafts, Soleone picks one and goes into detail.
 - An agent chat inside the app, as in Supplydrop, so these talks happen beside the storyboard and not in a coding session.
 - For the SoulsLoop opening: "The same night twice", which also introduces the time loop. Open: how the cell's tutorial (journal, hammer, crate, key) changes. The questions are kept in the storyboard itself.
+- Domain hierarchy: Game -> Storyboards and Levels -> Variants. One active game per session, managed in a collapsible left sidebar with a compact game switcher (similar to Supplydrop). Path-based routes reflect this hierarchy.
+- Variants vs iteration: competing drafts during exploration are variants (for both storyboards and levels), visually distinct from a picked variant. Once picked, iteration uses lightweight undo, per-note revert, and "duplicate as variant" rather than a full version history UI.
+- 3D viewer camera: OrbitControls-style mouse controls (left-drag orbit, right-drag pan, scroll zoom down to close inspection) plus WASD movement.
 
 ## Proposed, not decided
 

@@ -1,0 +1,64 @@
+import bundledGames from "../../games.json";
+import type { Game, GamesFile } from "./types.ts";
+
+const BUNDLED_GAMES = (bundledGames as GamesFile).games;
+
+export function listBundledGames(): Game[] {
+  return BUNDLED_GAMES;
+}
+
+async function call<T>(path: string, body?: object): Promise<T> {
+  const res = await fetch(
+    path,
+    body && {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!res.headers.get("content-type")?.startsWith("application/json")) {
+    throw new Error("Workspace changes need the local app: run pnpm dev");
+  }
+  const result = (await res.json()) as T & { error?: string };
+  if (!res.ok) throw new Error(result.error ?? `Request failed (${res.status})`);
+  return result;
+}
+
+export async function loadGames(): Promise<Game[]> {
+  try {
+    const res = await fetch("/api/games", { cache: "no-store" });
+    if (res.ok && res.headers.get("content-type")?.includes("application/json")) {
+      const data = (await res.json()) as Game[];
+      if (Array.isArray(data) && data.length > 0) return data;
+    }
+  } catch {
+    // Fall back to bundled games when running without the local dev server.
+  }
+  return BUNDLED_GAMES;
+}
+
+export const saveGame = (game: {
+  id?: string;
+  name: string;
+  description?: string;
+  unrealProject?: string;
+  player?: Game["player"];
+}) => call<Game[]>("/api/games/save", game);
+
+export const deleteGame = (id: string) => call<Game[]>("/api/games/delete", { id });
+
+export const pickLevelVariant = (gameId: string, levelId: string, variantId: string) =>
+  call<Game[]>("/api/level/pick", { gameId, levelId, variantId });
+
+export const duplicateLevelVariant = (
+  gameId: string,
+  levelId: string,
+  sourceVariantId: string,
+  label?: string,
+) =>
+  call<{ games: Game[]; variantId: string }>("/api/level/duplicate", {
+    gameId,
+    levelId,
+    sourceVariantId,
+    label,
+  });

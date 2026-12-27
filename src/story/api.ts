@@ -28,4 +28,6 @@ export const listStories = () => call<Pick<Storyboard, "id" | "title">[]>("/api/
 export const loadStory = (id: string) => call<OpenStory>(at("", id));
 export const undoStory = (id: string) => call<OpenStory>(at("/undo", id), {});
 export const pickDraft = (id: string, draft: string) => call<OpenStory>(at("/pick", id), { draft });
+export const duplicateDraft = (id: string, draft: string, title?: string) =>
+  call<OpenStory & { variantId: string }>(at("/duplicate", id), { draft, title });
 export const reportView = (view: View) => call("/api/view", view);

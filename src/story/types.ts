@@ -72,10 +72,12 @@ export interface Storyboard {
 /** What the person has open, so the agent knows what "this" is. */
 export interface View {
   page: "story" | "levels";
+  game?: string;
   storyboard?: string;
   draft?: string;
   moment?: string;
   level?: string;
+  variant?: string;
 }
 
 /** What the agent tells the open pages. */

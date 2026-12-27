@@ -1,0 +1,38 @@
+{
+  "games": [
+    {
+      "id": "soulsloop",
+      "name": "SoulsLoop",
+      "description": "Time-looping dark fantasy exploration.",
+      "unrealProject": "/mnt/d/workspace/unreal/SoulsLoop",
+      "stories": ["soulsloop-opening"],
+      "levels": [
+        {
+          "id": "prison",
+          "title": "The Prison",
+          "brief": "Opening gaol built into the cliff above the ravine.",
+          "variants": [
+            { "id": "prison-v1", "label": "The Cellblock Well" },
+            { "id": "prison-v2", "label": "The Stacked Cliff" },
+            { "id": "prison-v3", "label": "The Twin Wings" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sandbox",
+      "name": "Sandbox",
+      "description": "Standalone reference sketches and experiments.",
+      "stories": [],
+      "levels": [
+        {
+          "id": "sunken-bell",
+          "title": "The Sunken Bell",
+          "brief": "Cistern blockout with early landmark sightline and drawbridge shortcut.",
+          "variants": [{ "id": "sunken-bell", "label": "Original sketch" }],
+          "picked": "sunken-bell"
+        }
+      ]
+    }
+  ]
+}

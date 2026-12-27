@@ -2,6 +2,13 @@ import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { expandArea } from "@/area/expand.ts";
 import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
+import {
+  MAX_ORBIT_DIST,
+  MIN_ORBIT_DIST,
+  moveOrbitTarget,
+  panOrbitTarget,
+  zoomOrbitDist,
+} from "./cameraMath.ts";
 
 type ViewerMode = "above" | "walk";
 
@@ -789,10 +796,10 @@ export function createAreaViewer(
       } else {
         targetVec = v3(cam.lookAt);
         const offset = v3(cam.position).sub(targetVec);
-        dist = Math.max(18, Math.min(120, offset.length()));
+        dist = Math.max(MIN_ORBIT_DIST, Math.min(MAX_ORBIT_DIST, offset.length()));
         pitch = Math.max(
-          0.05,
-          Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, offset.y / dist)))),
+          0.02,
+          Math.min(1.52, Math.asin(Math.max(-1, Math.min(1, offset.y / dist)))),
         );
         yaw = Math.atan2(offset.x, offset.z);
       }
@@ -838,7 +845,10 @@ export function createAreaViewer(
     });
   };
 
-  // Pointer & wheel interactions
+  // Pointer, wheel & keyboard interactions
+  let dragMode: "orbit" | "pan" | "look" = "orbit";
+  const onContextMenu = (e: MouseEvent) => e.preventDefault();
+
   const onPointerDown = (e: PointerEvent) => {
     if ((e.target as HTMLElement).closest(".ld-pin, .ld-note-pin")) return;
     activePointers.add(e.pointerId);
@@ -846,6 +856,13 @@ export function createAreaViewer(
       drag = null;
       tapStart = null;
       return;
+    }
+    if (mode === "walk") {
+      dragMode = "look";
+    } else if (e.button === 2 || e.button === 1 || (e.button === 0 && e.shiftKey)) {
+      dragMode = "pan";
+    } else {
+      dragMode = "orbit";
     }
     drag = [e.clientX, e.clientY];
     tapStart = { moved: 0, button: e.button };
@@ -857,12 +874,23 @@ export function createAreaViewer(
     const dy = e.clientY - drag[1];
     drag = [e.clientX, e.clientY];
     if (tapStart) tapStart.moved += Math.hypot(dx, dy);
-    if (mode === "walk") {
+    if (dragMode === "look") {
       lookYaw += dx * 0.005;
       lookPitch += dy * 0.005;
+    } else if (dragMode === "pan") {
+      const next = panOrbitTarget(
+        [targetVec.x, targetVec.y, targetVec.z],
+        yaw,
+        pitch,
+        dist,
+        dx,
+        dy,
+        container.clientHeight,
+      );
+      targetVec.set(next[0], next[1], next[2]);
     } else {
       yaw -= dx * 0.006;
-      pitch = Math.max(0.05, Math.min(1.5, pitch + dy * 0.005));
+      pitch = Math.max(0.02, Math.min(1.52, pitch + dy * 0.005));
     }
     draw();
   };
@@ -870,6 +898,7 @@ export function createAreaViewer(
     activePointers.delete(e.pointerId);
     const wasTap =
       e.type === "pointerup" &&
+      dragMode === "orbit" &&
       tapStart !== null &&
       tapStart.button <= 0 &&
       tapStart.moved <= 6 &&
@@ -883,15 +912,74 @@ export function createAreaViewer(
   const onWheel = (e: WheelEvent) => {
     if (mode === "walk") return;
     e.preventDefault();
-    dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001)));
+    dist = zoomOrbitDist(dist, e.deltaY);
     draw();
   };
 
+  const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
+  const heldKeys = new Set<string>();
+  let moveRaf: number | null = null;
+  let lastTick = 0;
+
+  const isTyping = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLElement)) return false;
+    const tag = target.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+  };
+
+  const stepMove = (now: number) => {
+    if (heldKeys.size === 0 || mode === "walk") {
+      moveRaf = null;
+      return;
+    }
+    const dt = Math.min(0.1, (now - lastTick) / 1000);
+    lastTick = now;
+    const forward = (heldKeys.has("KeyW") ? 1 : 0) - (heldKeys.has("KeyS") ? 1 : 0);
+    const right = (heldKeys.has("KeyD") ? 1 : 0) - (heldKeys.has("KeyA") ? 1 : 0);
+    const up = (heldKeys.has("KeyE") ? 1 : 0) - (heldKeys.has("KeyQ") ? 1 : 0);
+    if (forward !== 0 || right !== 0 || up !== 0) {
+      const speed = Math.max(4, dist * 0.45);
+      const next = moveOrbitTarget(
+        [targetVec.x, targetVec.y, targetVec.z],
+        yaw,
+        forward,
+        right,
+        up,
+        speed * dt,
+      );
+      targetVec.set(next[0], next[1], next[2]);
+      draw();
+    }
+    moveRaf = requestAnimationFrame(stepMove);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (!MOVE_KEYS.has(e.code) || mode === "walk") return;
+    if (!heldKeys.has(e.code)) {
+      heldKeys.add(e.code);
+      if (moveRaf === null) {
+        lastTick = performance.now();
+        moveRaf = requestAnimationFrame(stepMove);
+      }
+    }
+  };
+  const onKeyUp = (e: KeyboardEvent) => {
+    heldKeys.delete(e.code);
+  };
+  const onBlur = () => {
+    heldKeys.clear();
+  };
+
+  container.addEventListener("contextmenu", onContextMenu);
   container.addEventListener("pointerdown", onPointerDown);
   container.addEventListener("pointermove", onPointerMove);
   container.addEventListener("pointerup", onPointerUp);
   container.addEventListener("pointercancel", onPointerUp);
   container.addEventListener("wheel", onWheel, { passive: false });
+  window.addEventListener("keydown", onKeyDown);
+  window.addEventListener("keyup", onKeyUp);
+  window.addEventListener("blur", onBlur);
 
   const resizeObserver = new ResizeObserver(draw);
   resizeObserver.observe(container);
@@ -906,11 +994,16 @@ export function createAreaViewer(
   notify();
 
   const dispose = () => {
+    if (moveRaf !== null) cancelAnimationFrame(moveRaf);
+    container.removeEventListener("contextmenu", onContextMenu);
     container.removeEventListener("pointerdown", onPointerDown);
     container.removeEventListener("pointermove", onPointerMove);
     container.removeEventListener("pointerup", onPointerUp);
     container.removeEventListener("pointercancel", onPointerUp);
     container.removeEventListener("wheel", onWheel);
+    window.removeEventListener("keydown", onKeyDown);
+    window.removeEventListener("keyup", onKeyUp);
+    window.removeEventListener("blur", onBlur);
     resizeObserver.disconnect();
     themeObserver.disconnect();
     for (const p of pinEls) p.remove();

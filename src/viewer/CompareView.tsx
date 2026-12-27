@@ -1,11 +1,13 @@
+import { AlertTriangle, ArrowUpRight, Check, CheckCircle2, GitFork } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUpRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import { loadNotes } from "@/annotations/api.ts";
-import { loadAreaById, type AreaSummary } from "@/viewer/catalog.ts";
 import { checkArea } from "@/area/checks.ts";
 import type { Area } from "@/area/types.ts";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
+import type { LevelVariant } from "@/workspace/types.ts";
 
 interface SharedViewControls {
   mode: "above" | "walk";
@@ -16,12 +18,14 @@ interface SharedViewControls {
 }
 
 interface CompareCardProps {
-  areaId: string;
+  variant: LevelVariant;
+  picked: boolean;
   shared: SharedViewControls;
-  onFocusArea: (area: Area) => void;
+  onFocusVariant: (variantId: string) => void;
+  onPickVariant: (variantId: string) => void;
 }
 
-function CompareCard({ areaId, shared, onFocusArea }: CompareCardProps) {
+function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }: CompareCardProps) {
   const [area, setArea] = useState<Area | null>(null);
   const [openNotes, setOpenNotes] = useState(0);
   const [viewerState, setViewerState] = useState<ViewerState>({
@@ -38,15 +42,17 @@ function CompareCard({ areaId, shared, onFocusArea }: CompareCardProps) {
   useEffect(() => {
     let cancelled = false;
     setArea(null);
-    void Promise.all([loadAreaById(areaId), loadNotes(areaId)]).then(([loaded, notesResult]) => {
-      if (cancelled) return;
-      setArea(loaded);
-      setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done").length);
-    });
+    void Promise.all([loadAreaById(variant.id), loadNotes(variant.id)]).then(
+      ([loaded, notesResult]) => {
+        if (cancelled) return;
+        setArea(loaded);
+        setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done").length);
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [areaId]);
+  }, [variant.id]);
 
   const report = useMemo(() => (area ? checkArea(area) : null), [area]);
 
@@ -88,7 +94,7 @@ function CompareCard({ areaId, shared, onFocusArea }: CompareCardProps) {
   if (!area || !report) {
     return (
       <div className="flex h-[520px] items-center justify-center rounded-md border border-border bg-card text-sm text-muted-foreground">
-        Loading {areaId}...
+        Loading {variant.label}...
       </div>
     );
   }
@@ -102,23 +108,34 @@ function CompareCard({ areaId, shared, onFocusArea }: CompareCardProps) {
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h2 className="truncate font-heading text-lg font-semibold">{area.title}</h2>
-            <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
-              {area.id}
-            </span>
+            {picked ? (
+              <CheckCircle2 className="size-4 shrink-0 text-primary" />
+            ) : (
+              <GitFork className="size-4 shrink-0 text-muted-foreground" />
+            )}
+            <h2 className="truncate font-heading text-lg font-semibold">{variant.label}</h2>
+            {picked ? <Badge>Picked</Badge> : null}
           </div>
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{area.brief}</p>
         </div>
-        <Button variant="outline" size="sm" className="shrink-0" onClick={() => onFocusArea(area)}>
-          Open
-          <ArrowUpRight className="size-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {!picked ? (
+            <Button variant="outline" size="sm" onClick={() => onPickVariant(variant.id)}>
+              <Check data-icon="inline-start" />
+              Pick
+            </Button>
+          ) : null}
+          <Button variant="outline" size="sm" onClick={() => onFocusVariant(variant.id)}>
+            Open
+            <ArrowUpRight className="size-3.5" />
+          </Button>
+        </div>
       </div>
 
       <div
         ref={stageRef}
         className="ld-stage h-[340px] w-full rounded border border-border"
-        aria-label={`3D sketch of ${area.title}`}
+        aria-label={`3D sketch of ${variant.label}`}
       />
 
       <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -175,15 +192,24 @@ function CompareCard({ areaId, shared, onFocusArea }: CompareCardProps) {
 }
 
 interface CompareViewProps {
-  catalog: AreaSummary[];
+  variants: LevelVariant[];
+  pickedId?: string;
   selectedIds: string[];
   onToggleId: (id: string) => void;
-  onFocusArea: (area: Area) => void;
+  onFocusVariant: (variantId: string) => void;
+  onPickVariant: (variantId: string) => void;
 }
 
 const MAX_COMPARE = 3;
 
-export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: CompareViewProps) {
+export function CompareView({
+  variants,
+  pickedId,
+  selectedIds,
+  onToggleId,
+  onFocusVariant,
+  onPickVariant,
+}: CompareViewProps) {
   const [shared, setShared] = useState<SharedViewControls>({
     mode: "above",
     lit: false,
@@ -192,8 +218,12 @@ export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: C
     progressRev: 0,
   });
 
+  const selectedVariants = selectedIds
+    .map((id) => variants.find((v) => v.id === id))
+    .filter((v): v is LevelVariant => v !== undefined);
+
   const gridClass =
-    selectedIds.length <= 2
+    selectedVariants.length <= 2
       ? "grid grid-cols-1 gap-4 lg:grid-cols-2"
       : "grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3";
 
@@ -202,9 +232,9 @@ export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: C
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card p-3">
         <div className="flex flex-wrap items-center gap-1.5">
           <span className="mr-1 text-xs font-medium text-muted-foreground">
-            Compare ({selectedIds.length}/{MAX_COMPARE}):
+            Compare ({selectedVariants.length}/{MAX_COMPARE}):
           </span>
-          {catalog.map((item) => {
+          {variants.map((item) => {
             const active = selectedIds.includes(item.id);
             const disabled = !active && selectedIds.length >= MAX_COMPARE;
             return (
@@ -216,7 +246,12 @@ export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: C
                 aria-pressed={active}
                 onClick={() => onToggleId(item.id)}
               >
-                {item.title}
+                {item.id === pickedId ? (
+                  <CheckCircle2 data-icon="inline-start" />
+                ) : (
+                  <GitFork data-icon="inline-start" />
+                )}
+                {item.label}
               </Button>
             );
           })}
@@ -244,7 +279,7 @@ export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: C
             min={0}
             max={1000}
             value={Math.round(shared.progress * 1000)}
-            aria-label="Sync route position across compared areas"
+            aria-label="Sync route position across compared variants"
             className="h-8 w-36 accent-primary"
             onChange={(e) =>
               setShared((s) => ({
@@ -273,14 +308,21 @@ export function CompareView({ catalog, selectedIds, onToggleId, onFocusArea }: C
         </div>
       </div>
 
-      {selectedIds.length === 0 ? (
+      {selectedVariants.length === 0 ? (
         <p className="rounded-md border border-border p-6 text-center text-sm text-muted-foreground">
-          Pick two or three areas above to compare them side by side.
+          Select two or three variants above to compare them side by side.
         </p>
       ) : (
         <div className={gridClass}>
-          {selectedIds.map((id) => (
-            <CompareCard key={id} areaId={id} shared={shared} onFocusArea={onFocusArea} />
+          {selectedVariants.map((variant) => (
+            <CompareCard
+              key={variant.id}
+              variant={variant}
+              picked={variant.id === pickedId}
+              shared={shared}
+              onFocusVariant={onFocusVariant}
+              onPickVariant={onPickVariant}
+            />
           ))}
         </div>
       )}

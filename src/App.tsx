@@ -1,89 +1,231 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentDock } from "@/agent/AgentDock.tsx";
-import { ThemePicker } from "@/components/soleone/theme-picker";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
-import { Button } from "@/components/ui/button";
-import { reportView } from "@/story/api.ts";
+import { listStories, reportView } from "@/story/api.ts";
 import { StoryPage } from "@/story/StoryPage.tsx";
 import type { StoryEvent, View } from "@/story/types.ts";
 import { LevelsPage } from "@/viewer/LevelsPage.tsx";
+import { listBundledGames, loadGames } from "@/workspace/api.ts";
+import { GamesSheet } from "@/workspace/GamesSheet.tsx";
+import {
+  findGameByStory,
+  findLevelByVariant,
+  formatRoute,
+  parseRoute,
+} from "@/workspace/routes.ts";
+import type { AppRoute, Game } from "@/workspace/types.ts";
+import { type StorySummary, WorkspaceSidebar } from "@/workspace/WorkspaceSidebar.tsx";
 
-function readView(): View {
-  const params = new URLSearchParams(window.location.search);
-  if (params.has("area") || params.has("compare")) return { page: "levels" };
-  const get = (name: string) => params.get(name) ?? undefined;
+const SIDEBAR_STORAGE_KEY = "level-design:sidebar-open";
+
+function readSidebarOpen(): boolean {
+  try {
+    return localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+function toAgentView(route: AppRoute): View {
+  if (route.section === "stories") {
+    return {
+      page: "story",
+      game: route.game,
+      storyboard: route.storyId,
+      draft: route.variantId,
+      moment: route.momentId,
+    };
+  }
   return {
-    page: "story",
-    storyboard: get("story"),
-    draft: get("draft"),
-    moment: get("moment"),
+    page: "levels",
+    game: route.game,
+    level: route.variantId ?? route.levelId,
+    variant: route.variantId,
   };
 }
 
-/** The levels page keeps its own address, so this one only writes the story's. */
-function writeAddress({ storyboard, draft, moment }: View): void {
-  const params = new URLSearchParams();
-  if (storyboard) params.set("story", storyboard);
-  if (draft) params.set("draft", draft);
-  if (moment) params.set("moment", moment);
-  window.history.replaceState(null, "", `?${params}`);
-}
-
 export function App() {
-  const [view, setView] = useState(readView);
-  /** Counts the agent's changes, so the page loads them. */
+  const [games, setGames] = useState<Game[]>(() => listBundledGames());
+  const [stories, setStories] = useState<StorySummary[]>([]);
+  const [route, setRoute] = useState<AppRoute>(() =>
+    parseRoute(window.location.pathname, window.location.search, listBundledGames()),
+  );
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(readSidebarOpen);
+  const [gamesOpen, setGamesOpen] = useState(false);
+  /** Counts agent edits so open pages refresh. */
   const [changes, setChanges] = useState(0);
 
   useEffect(() => {
-    if (view.page === "story") writeAddress(view);
-    // Without the local app there is no agent to tell.
-    reportView(view).catch(() => {});
-  }, [view]);
+    let active = true;
+    void loadGames().then((loaded) => {
+      if (!active || loaded.length === 0) return;
+      setGames(loaded);
+      setRoute((prev) =>
+        loaded.some((g) => g.id === prev.game)
+          ? prev
+          : parseRoute(window.location.pathname, window.location.search, loaded),
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, [changes]);
 
-  const levelOpened = useCallback((level: string) => setView({ page: "levels", level }), []);
+  useEffect(() => {
+    let active = true;
+    listStories().then(
+      (list) => active && setStories(list),
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [changes]);
 
-  function openLevel(level: string) {
-    window.history.replaceState(null, "", `?area=${encodeURIComponent(level)}`);
-    setView({ page: "levels", level });
-  }
+  const navigate = useCallback((next: AppRoute, replace = false) => {
+    setRoute(next);
+    const url = formatRoute(next);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (url !== current) {
+      if (replace) {
+        window.history.replaceState(null, "", url);
+      } else {
+        window.history.pushState(null, "", url);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      setRoute(parseRoute(window.location.pathname, window.location.search, games));
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [games]);
+
+  useEffect(() => {
+    const expected = formatRoute(route);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (expected !== current) {
+      window.history.replaceState(null, "", expected);
+    }
+    reportView(toAgentView(route)).catch(() => {});
+  }, [route]);
+
+  const activeGame = useMemo(
+    () => games.find((g) => g.id === route.game) ?? games[0],
+    [games, route.game],
+  );
+
+  const toggleSidebar = useCallback(() => {
+    setSidebarOpen((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+      } catch {
+        // Ignore storage errors.
+      }
+      return next;
+    });
+  }, []);
+
+  const selectGame = useCallback(
+    (gameId: string) => {
+      const target = games.find((g) => g.id === gameId);
+      if (!target) return;
+      if (target.stories.length > 0) {
+        navigate({ game: target.id, section: "stories", storyId: target.stories[0] });
+      } else {
+        navigate({ game: target.id, section: "levels" });
+      }
+    },
+    [games, navigate],
+  );
+
+  const openLevelByAreaId = useCallback(
+    (areaId: string) => {
+      const hit = findLevelByVariant(games, areaId);
+      if (hit) {
+        navigate({
+          game: hit.game.id,
+          section: "levels",
+          levelId: hit.level.id,
+          variantId: areaId,
+        });
+        return;
+      }
+      navigate({
+        game: activeGame.id,
+        section: "levels",
+        levelId: areaId,
+        variantId: areaId,
+      });
+    },
+    [activeGame.id, games, navigate],
+  );
 
   function follow(event: StoryEvent) {
     setChanges((count) => count + 1);
     if (event.type === "show") {
-      const { storyboard, draft, moment } = event;
-      setView({ page: "story", storyboard, draft, moment });
+      const owner = findGameByStory(games, event.storyboard);
+      navigate({
+        game: owner?.id ?? activeGame.id,
+        section: "stories",
+        storyId: event.storyboard,
+        variantId: event.draft,
+        momentId: event.moment,
+      });
     }
   }
 
+  const page: View["page"] = route.section === "stories" ? "story" : "levels";
+
   return (
     <TooltipProvider>
-      <AgentDock page={view.page} onEvent={follow}>
-        <div className="mx-auto flex min-h-svh max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
-          <nav aria-label="Pages" className="flex items-center gap-1.5">
-            <Button
-              variant={view.page === "story" ? "secondary" : "ghost"}
-              aria-current={view.page === "story" ? "page" : undefined}
-              onClick={() => setView({ page: "story" })}
-            >
-              Story
-            </Button>
-            <Button
-              variant={view.page === "levels" ? "secondary" : "ghost"}
-              aria-current={view.page === "levels" ? "page" : undefined}
-              onClick={() => setView({ page: "levels" })}
-            >
-              Levels
-            </Button>
-            <div className="ml-auto">
-              <ThemePicker />
+      <AgentDock page={page} onEvent={follow}>
+        <div className="flex min-h-svh w-full">
+          <WorkspaceSidebar
+            open={sidebarOpen}
+            onToggle={toggleSidebar}
+            games={games}
+            activeGame={activeGame}
+            stories={stories}
+            route={route}
+            onNavigate={navigate}
+            onSelectGame={selectGame}
+            onOpenGames={() => setGamesOpen(true)}
+          />
+
+          <div className="min-w-0 flex-1 overflow-y-auto">
+            <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
+              {route.section === "stories" ? (
+                <StoryPage
+                  game={activeGame}
+                  route={route}
+                  changes={changes}
+                  onNavigate={navigate}
+                  onOpenLevel={openLevelByAreaId}
+                />
+              ) : (
+                <LevelsPage
+                  game={activeGame}
+                  route={route}
+                  onNavigate={navigate}
+                  onGamesChange={setGames}
+                />
+              )}
             </div>
-          </nav>
-          {view.page === "story" ? (
-            <StoryPage view={view} changes={changes} onView={setView} onOpenLevel={openLevel} />
-          ) : (
-            <LevelsPage onOpen={levelOpened} />
-          )}
+          </div>
         </div>
+
+        <GamesSheet
+          open={gamesOpen}
+          onOpenChange={setGamesOpen}
+          games={games}
+          activeGameId={activeGame.id}
+          onSelectGame={selectGame}
+          onGamesChange={setGames}
+        />
       </AgentDock>
     </TooltipProvider>
   );

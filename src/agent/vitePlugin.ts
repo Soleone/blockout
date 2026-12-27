@@ -8,6 +8,7 @@ import type { Area } from "../area/types.ts";
 import { checkSlug } from "../story/checkDraft.ts";
 import { storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
+import { workspaceStore } from "../workspace/store.ts";
 import { instructions, storyTools } from "./tools.ts";
 
 const root = resolve(import.meta.dirname, "../..");
@@ -46,6 +47,7 @@ export function agentPlugin(): Plugin {
     apply: "serve",
     configureServer(server) {
       const stories = storyStore(join(root, "storyboards"));
+      const workspace = workspaceStore(root);
       let view: View = { page: "story" };
       const agent = agentHost({
         folder: join(dataFolder, "apps/level-design/agent"),
@@ -56,6 +58,27 @@ export function agentPlugin(): Plugin {
 
       const full = (id: string) => ({ story: stories.read(id), canUndo: stories.canUndo(id) });
       const actions: Record<string, (id: string, body: unknown) => unknown> = {
+        "GET /api/games": () => workspace.listGames(),
+        "POST /api/games/save": (_id, body) =>
+          workspace.saveGame(body as Parameters<typeof workspace.saveGame>[0]),
+        "POST /api/games/delete": (_id, body) => workspace.deleteGame((body as { id: string }).id),
+        "POST /api/level/pick": (_id, body) => {
+          const { gameId, levelId, variantId } = body as {
+            gameId: string;
+            levelId: string;
+            variantId: string;
+          };
+          return workspace.pickLevelVariant(gameId, levelId, variantId);
+        },
+        "POST /api/level/duplicate": (_id, body) => {
+          const { gameId, levelId, sourceVariantId, label } = body as {
+            gameId: string;
+            levelId: string;
+            sourceVariantId: string;
+            label?: string;
+          };
+          return workspace.duplicateLevelVariant(gameId, levelId, sourceVariantId, label);
+        },
         "GET /api/stories": () => stories.list().map(({ id, title }) => ({ id, title })),
         "GET /api/story": (id) => full(id),
         "POST /api/story/undo": (id) => {
@@ -65,6 +88,11 @@ export function agentPlugin(): Plugin {
         "POST /api/story/pick": (id, body) => {
           stories.pick(id, (body as { draft: string }).draft);
           return full(id);
+        },
+        "POST /api/story/duplicate": (id, body) => {
+          const { draft, title } = body as { draft: string; title?: string };
+          const variantId = stories.duplicateDraft(id, draft, title);
+          return { ...full(id), variantId };
         },
         "POST /api/view": (_id, body) => {
           view = body as View;

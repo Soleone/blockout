@@ -1,6 +1,16 @@
+import {
+  ArrowLeft,
+  Box,
+  Check,
+  CheckCircle2,
+  Columns3,
+  CopyPlus,
+  Download,
+  FolderOpen,
+  GitFork,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Columns3, Download, FolderOpen, X } from "lucide-react";
-import sunkenBellData from "../../areas/sunken-bell.json";
 import {
   loadAreaFromDisk,
   loadNotes,
@@ -11,17 +21,12 @@ import {
 } from "@/annotations/api.ts";
 import { NotesPanel } from "@/annotations/NotesPanel.tsx";
 import type { AreaNote } from "@/annotations/types.ts";
-import {
-  defaultCompareIds,
-  listBundledAreas,
-  loadAreaById,
-  loadAreaCatalog,
-  type AreaSummary,
-} from "@/viewer/catalog.ts";
 import { checkArea } from "@/area/checks.ts";
 import { exportAreaHtml } from "@/area/exportHtml.ts";
 import type { Area } from "@/area/types.ts";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { loadAreaById } from "@/viewer/catalog.ts";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import {
   createAreaViewer,
@@ -29,35 +34,10 @@ import {
   type SpotPick,
   type ViewerState,
 } from "@/viewer/scene.ts";
+import { duplicateLevelVariant, pickLevelVariant } from "@/workspace/api.ts";
+import type { AppRoute, Game, LevelGroup } from "@/workspace/types.ts";
 
-const defaultArea = sunkenBellData as unknown as Area;
-
-function readInitialUrlState(): { areaId: string | null; compareIds: string[] | null } {
-  const params = new URLSearchParams(window.location.search);
-  const compareRaw = params.get("compare");
-  if (compareRaw) {
-    const ids = compareRaw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean)
-      .slice(0, 3);
-    if (ids.length > 0) return { areaId: ids[0], compareIds: ids };
-  }
-  const areaId = params.get("area")?.trim() || null;
-  return { areaId, compareIds: null };
-}
-
-function syncUrlState(compareMode: boolean, areaId: string, compareIds: string[]): void {
-  const url = new URL(window.location.href);
-  if (compareMode && compareIds.length > 0) {
-    url.searchParams.delete("area");
-    url.searchParams.set("compare", compareIds.join(","));
-  } else {
-    url.searchParams.delete("compare");
-    url.searchParams.set("area", areaId);
-  }
-  window.history.replaceState(null, "", `${url.pathname}${url.search}`);
-}
+type LevelRoute = Extract<AppRoute, { section: "levels" }>;
 
 function nextNoteId(notes: AreaNote[]): string {
   const used = new Set(notes.map((n) => n.id));
@@ -66,14 +46,109 @@ function nextNoteId(notes: AreaNote[]): string {
   return `n-${i}`;
 }
 
-/** The 3D sketches of areas. `onOpen` hears which one is open. */
-export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
-  const initialUrl = useMemo(() => readInitialUrlState(), []);
-  const [catalog, setCatalog] = useState<AreaSummary[]>(() => listBundledAreas());
-  const [area, setArea] = useState<Area>(defaultArea);
-  const [compareMode, setCompareMode] = useState<boolean>(initialUrl.compareIds !== null);
-  const [compareIds, setCompareIds] = useState<string[]>(initialUrl.compareIds ?? []);
+function LevelOverview({
+  game,
+  onOpenLevel,
+}: {
+  game: Game;
+  onOpenLevel: (level: LevelGroup) => void;
+}) {
+  return (
+    <main className="flex flex-col gap-6 pb-20">
+      <header className="space-y-1">
+        <h1 className="font-heading text-3xl font-bold tracking-tight">Levels</h1>
+        <p className="text-muted-foreground">
+          3D area sketches for {game.name}. Compare competing variants, pick one, and iterate with
+          spot notes.
+        </p>
+      </header>
+
+      {game.levels.length === 0 ? (
+        <p className="text-muted-foreground">No levels in {game.name} yet.</p>
+      ) : (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
+          {game.levels.map((level) => {
+            const pickedVariant = level.variants.find((v) => v.id === level.picked);
+            return (
+              <li key={level.id}>
+                <button
+                  type="button"
+                  className="flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-4 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onOpenLevel(level)}
+                >
+                  <div className="flex items-center gap-2">
+                    {pickedVariant ? (
+                      <CheckCircle2 className="size-4 shrink-0 text-primary" />
+                    ) : level.variants.length > 1 ? (
+                      <GitFork className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <Box className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="truncate font-heading text-lg font-semibold">
+                      {level.title}
+                    </span>
+                  </div>
+                  {level.brief ? (
+                    <p className="line-clamp-2 text-sm text-muted-foreground">{level.brief}</p>
+                  ) : null}
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
+                    {pickedVariant ? (
+                      <Badge>Picked: {pickedVariant.label}</Badge>
+                    ) : (
+                      <Badge variant="outline">
+                        <GitFork data-icon="inline-start" />
+                        {level.variants.length}{" "}
+                        {level.variants.length === 1 ? "variant" : "variants"}
+                      </Badge>
+                    )}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </main>
+  );
+}
+
+/** The 3D sketches of levels, grouped by level and variant inside the active game. */
+export function LevelsPage({
+  game,
+  route,
+  onNavigate,
+  onGamesChange,
+}: {
+  game: Game;
+  route: LevelRoute;
+  onNavigate: (route: AppRoute) => void;
+  onGamesChange: (games: Game[]) => void;
+}) {
+  const level = useMemo(
+    () => (route.levelId ? game.levels.find((l) => l.id === route.levelId) : undefined),
+    [game.levels, route.levelId],
+  );
+
+  const compareMode = Boolean(
+    level && (route.compare || (!route.variantId && !level.picked && level.variants.length > 1)),
+  );
+  const activeVariantId =
+    route.variantId ?? level?.picked ?? level?.variants[0]?.id ?? route.levelId;
+  const activeVariant = level?.variants.find((v) => v.id === activeVariantId);
+
+  const [customCompare, setCustomCompare] = useState<{ levelId: string; ids: string[] } | null>(
+    null,
+  );
+  const compareIds = useMemo(() => {
+    if (!level) return [];
+    if (customCompare && customCompare.levelId === level.id) {
+      return customCompare.ids.filter((id) => level.variants.some((v) => v.id === id));
+    }
+    return level.variants.slice(0, 3).map((v) => v.id);
+  }, [customCompare, level]);
+  const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState(false);
   const [viewerState, setViewerState] = useState<ViewerState>({
     mode: "above",
     lit: false,
@@ -95,32 +170,33 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftInputRef = useRef<HTMLInputElement | null>(null);
 
-  const report = useMemo(() => checkArea(area), [area]);
+  const loadedAreaId = area?.id;
 
-  // Load area catalog and initial area from disk in local dev so agent edits appear on refresh.
+  // Load the active variant area JSON.
   useEffect(() => {
+    if (compareMode || !activeVariantId) return;
     let cancelled = false;
-    void loadAreaCatalog().then((list) => {
-      if (!cancelled && list.length > 0) setCatalog(list);
-    });
-    const targetId = initialUrl.areaId ?? defaultArea.id;
-    void loadAreaById(targetId).then((loaded) => {
-      if (!cancelled && loaded) setArea(loaded);
+    void loadAreaById(activeVariantId).then((loaded) => {
+      if (cancelled) return;
+      if (loaded) {
+        setArea(loaded);
+        setLoadError(null);
+      } else {
+        setLoadError(`Could not load variant "${activeVariantId}"`);
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [initialUrl.areaId]);
+  }, [activeVariantId, compareMode]);
 
-  useEffect(() => {
-    syncUrlState(compareMode, area.id, compareIds);
-    onOpen(area.id);
-  }, [compareMode, area.id, compareIds, onOpen]);
+  const report = useMemo(() => (area ? checkArea(area) : null), [area]);
 
   // Load notes whenever the active area ID changes.
   useEffect(() => {
+    if (!loadedAreaId) return;
     let cancelled = false;
-    void loadNotes(area.id).then(({ notesFile, mode }) => {
+    void loadNotes(loadedAreaId).then(({ notesFile, mode }) => {
       if (cancelled) return;
       setNotes(notesFile.notes);
       setStorageMode(mode);
@@ -129,7 +205,7 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
     return () => {
       cancelled = true;
     };
-  }, [area.id]);
+  }, [loadedAreaId]);
 
   // Keep viewer synced with notes and draft marker.
   useEffect(() => {
@@ -149,7 +225,7 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
   }, []);
 
   useEffect(() => {
-    if (compareMode) return;
+    if (compareMode || !area) return;
     const el = stageRef.current;
     if (!el) return;
     const viewer = createAreaViewer(el, area, {
@@ -167,13 +243,31 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
     };
   }, [area, compareMode, handleSelectNoteById]);
 
-  // Re-apply pins whenever the viewer is recreated (e.g. after reloading/reverting area).
+  // Re-apply pins whenever the viewer is recreated.
   useEffect(() => {
     viewerRef.current?.setNotes(notes, selectedNoteId);
     viewerRef.current?.setDraftPoint(draftPick?.point ?? null);
   }, [area, notes, selectedNoteId, draftPick]);
 
+  if (!route.levelId) {
+    return (
+      <LevelOverview
+        game={game}
+        onOpenLevel={(target) =>
+          onNavigate({
+            game: game.id,
+            section: "levels",
+            levelId: target.id,
+            variantId: target.picked,
+            compare: !target.picked && target.variants.length > 1,
+          })
+        }
+      />
+    );
+  }
+
   const persistNotes = async (nextNotes: AreaNote[]) => {
+    if (!area) return;
     setNotes(nextNotes);
     try {
       await saveNotes({ areaId: area.id, notes: nextNotes }, storageMode);
@@ -186,7 +280,7 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
   const handleSaveDraft = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = draftText.trim();
-    if (!draftPick || !text) return;
+    if (!draftPick || !text || !area) return;
 
     const id = nextNoteId(notes);
     let beforeImage: string | undefined;
@@ -240,6 +334,7 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
   };
 
   const handleRevertNote = async (noteId: string) => {
+    if (!area) return;
     setBusyNoteId(noteId);
     try {
       const { area: revertedArea, notesFile } = await revertNoteOnDisk(area.id, noteId);
@@ -260,6 +355,7 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
   };
 
   const handleReload = async () => {
+    if (!area) return;
     const [diskArea, loaded] = await Promise.all([loadAreaFromDisk(area.id), loadNotes(area.id)]);
     if (diskArea) setArea(diskArea);
     setNotes(loaded.notesFile.notes);
@@ -274,7 +370,6 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
       const parsed = JSON.parse(text) as Area;
       checkArea(parsed);
       setArea(parsed);
-      setCompareMode(false);
       setDraftPick(null);
       setSelectedNoteId(null);
       setLoadError(null);
@@ -285,6 +380,7 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
   };
 
   const handleExportHtml = () => {
+    if (!area) return;
     const html = exportAreaHtml(area);
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
@@ -295,98 +391,144 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
     URL.revokeObjectURL(url);
   };
 
-  const handleSelectArea = async (id: string) => {
-    setCompareMode(false);
-    if (id === area.id) return;
-    const loaded = await loadAreaById(id);
-    if (!loaded) {
-      setLoadError(`Could not load area "${id}"`);
-      return;
+  const handlePickVariant = async (variantId: string) => {
+    if (!level || busyAction) return;
+    setBusyAction(true);
+    try {
+      const nextGames = await pickLevelVariant(game.id, level.id, variantId);
+      onGamesChange(nextGames);
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not pick variant");
+    } finally {
+      setBusyAction(false);
     }
-    setArea(loaded);
-    setDraftPick(null);
-    setSelectedNoteId(null);
-    setSidebarTab("stops");
-    setLoadError(null);
   };
 
-  const handleToggleCompare = () => {
-    if (compareMode) {
-      setCompareMode(false);
-      return;
+  const handleDuplicateVariant = async () => {
+    if (!level || !activeVariantId || busyAction) return;
+    setBusyAction(true);
+    try {
+      const result = await duplicateLevelVariant(game.id, level.id, activeVariantId);
+      onGamesChange(result.games);
+      setLoadError(null);
+      onNavigate({
+        game: game.id,
+        section: "levels",
+        levelId: level.id,
+        variantId: result.variantId,
+      });
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not duplicate variant");
+    } finally {
+      setBusyAction(false);
     }
-    setCompareIds((prev) => (prev.length >= 2 ? prev : defaultCompareIds(area.id, catalog)));
-    setCompareMode(true);
   };
 
   const handleToggleCompareId = (id: string) => {
-    setCompareIds((prev) => {
-      if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= 3) return prev;
-      return [...prev, id];
-    });
-  };
-
-  const handleFocusFromCompare = (picked: Area) => {
-    setArea(picked);
-    setDraftPick(null);
-    setSelectedNoteId(null);
-    setSidebarTab("stops");
-    setCompareMode(false);
-    setLoadError(null);
+    if (!level) return;
+    const next = compareIds.includes(id)
+      ? compareIds.filter((item) => item !== id)
+      : compareIds.length >= 3
+        ? compareIds
+        : [...compareIds, id];
+    setCustomCompare({ levelId: level.id, ids: next });
   };
 
   const openNoteCount = notes.filter((n) => n.status !== "done").length;
+  const isPicked = Boolean(level && activeVariantId && level.picked === activeVariantId);
 
   return (
     <div className="flex flex-col">
-      <nav
-        aria-label="Areas"
-        className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3"
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          {catalog.map((item) => {
-            const active = !compareMode && item.id === area.id;
-            return (
-              <Button
-                key={item.id}
-                variant={active ? "default" : "outline"}
-                size="sm"
-                aria-current={active ? "page" : undefined}
-                onClick={() => {
-                  void handleSelectArea(item.id);
-                }}
-              >
-                {item.title}
-              </Button>
-            );
-          })}
-        </div>
-        <Button
-          variant={compareMode ? "default" : "outline"}
-          size="sm"
-          aria-pressed={compareMode}
-          onClick={handleToggleCompare}
-          disabled={catalog.length < 2}
+      {level ? (
+        <nav
+          aria-label="Level variants"
+          className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3"
         >
-          <Columns3 className="size-4" />
-          Compare
-        </Button>
-      </nav>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onNavigate({ game: game.id, section: "levels" })}
+            >
+              <ArrowLeft data-icon="inline-start" />
+              Levels
+            </Button>
+            {level.variants.map((variant) => {
+              const active = !compareMode && variant.id === activeVariantId;
+              const picked = level.picked === variant.id;
+              return (
+                <Button
+                  key={variant.id}
+                  variant={active ? "default" : "outline"}
+                  size="sm"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() =>
+                    onNavigate({
+                      game: game.id,
+                      section: "levels",
+                      levelId: level.id,
+                      variantId: variant.id,
+                    })
+                  }
+                >
+                  {picked ? (
+                    <CheckCircle2 data-icon="inline-start" />
+                  ) : (
+                    <GitFork data-icon="inline-start" />
+                  )}
+                  {variant.label}
+                </Button>
+              );
+            })}
+          </div>
+          {level.variants.length > 1 ? (
+            <Button
+              variant={compareMode ? "default" : "outline"}
+              size="sm"
+              aria-pressed={compareMode}
+              onClick={() =>
+                onNavigate(
+                  compareMode
+                    ? {
+                        game: game.id,
+                        section: "levels",
+                        levelId: level.id,
+                        variantId: activeVariantId,
+                      }
+                    : {
+                        game: game.id,
+                        section: "levels",
+                        levelId: level.id,
+                        compare: true,
+                      },
+                )
+              }
+            >
+              <Columns3 data-icon="inline-start" />
+              Compare variants
+            </Button>
+          ) : null}
+        </nav>
+      ) : null}
 
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-heading text-3xl font-bold tracking-tight sm:text-4xl">
-            {compareMode ? "Compare versions" : area.title}
+            {compareMode
+              ? `${level?.title ?? "Level"} · Compare variants`
+              : activeVariant
+                ? `${level?.title}: ${activeVariant.label}`
+                : (area?.title ?? "Level")}
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
             {compareMode
-              ? "Orbit, walk, and check up to three versions side by side. Open any version to leave spot notes."
-              : area.brief}
+              ? "Orbit, pan, walk, and check competing variants side by side. Pick one or open any variant to leave spot notes."
+              : (area?.brief ?? level?.brief ?? "")}
           </p>
           {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -396,34 +538,71 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
               void handleOpenFile(e);
             }}
           />
+          {!compareMode && level && activeVariantId ? (
+            <>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busyAction}
+                onClick={() => void handleDuplicateVariant()}
+              >
+                <CopyPlus data-icon="inline-start" />
+                Duplicate as variant
+              </Button>
+              {isPicked ? (
+                <Badge>
+                  <CheckCircle2 data-icon="inline-start" />
+                  Picked
+                </Badge>
+              ) : (
+                <Button
+                  size="sm"
+                  disabled={busyAction}
+                  onClick={() => void handlePickVariant(activeVariantId)}
+                >
+                  <Check data-icon="inline-start" />
+                  Pick this variant
+                </Button>
+              )}
+            </>
+          ) : null}
           <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-            <FolderOpen className="size-4" />
-            Open area
+            <FolderOpen data-icon="inline-start" />
+            Open JSON
           </Button>
-          {!compareMode ? (
+          {!compareMode && area ? (
             <Button variant="outline" size="sm" onClick={handleExportHtml}>
-              <Download className="size-4" />
+              <Download data-icon="inline-start" />
               Export HTML
             </Button>
           ) : null}
         </div>
       </header>
 
-      {compareMode ? (
+      {compareMode && level ? (
         <CompareView
-          catalog={catalog}
+          variants={level.variants}
+          pickedId={level.picked}
           selectedIds={compareIds}
           onToggleId={handleToggleCompareId}
-          onFocusArea={handleFocusFromCompare}
+          onFocusVariant={(variantId) =>
+            onNavigate({
+              game: game.id,
+              section: "levels",
+              levelId: level.id,
+              variantId,
+            })
+          }
+          onPickVariant={(variantId) => void handlePickVariant(variantId)}
         />
-      ) : (
+      ) : area && report ? (
         <>
           <main className="mt-4 grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
             <div className="flex flex-col gap-3">
               <div
                 ref={stageRef}
                 className="ld-stage h-[64vh] min-h-[360px] w-full rounded-md border border-border"
-                aria-label="3D level design sketch. Drag to orbit or look around. Click or tap a spot to leave a note."
+                aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
               />
               <div className="flex flex-wrap items-center gap-2">
                 <Button
@@ -468,6 +647,10 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
                   Secrets
                 </Button>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move
+                · Click a spot to leave a note
+              </p>
 
               {draftPick ? (
                 <form
@@ -622,6 +805,8 @@ export function LevelsPage({ onOpen }: { onOpen: (areaId: string) => void }) {
             </dl>
           </section>
         </>
+      ) : (
+        <p className="mt-8 text-sm text-muted-foreground">Loading level...</p>
       )}
     </div>
   );

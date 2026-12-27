@@ -1,0 +1,178 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, test } from "vite-plus/test";
+import { storyStore } from "@/story/store.ts";
+import { formatRoute, parseRoute } from "./routes.ts";
+import { workspaceStore } from "./store.ts";
+import type { Game } from "./types.ts";
+
+const tempDirs: string[] = [];
+
+function makeWorkspace() {
+  const dir = mkdtempSync(join(tmpdir(), "level-design-ws-"));
+  tempDirs.push(dir);
+  mkdirSync(join(dir, "areas"), { recursive: true });
+  mkdirSync(join(dir, "storyboards"), { recursive: true });
+  writeFileSync(
+    join(dir, "areas", "prison-v1.json"),
+    JSON.stringify({ id: "prison-v1", title: "Prison V1", brief: "Draft 1", pieces: [] }),
+  );
+  writeFileSync(
+    join(dir, "games.json"),
+    JSON.stringify({
+      games: [
+        {
+          id: "alpha",
+          name: "Alpha",
+          stories: ["opening"],
+          levels: [
+            {
+              id: "prison",
+              title: "The Prison",
+              variants: [{ id: "prison-v1", label: "Cellblock" }],
+            },
+          ],
+        },
+      ],
+    }),
+  );
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir) rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const sampleGames: Game[] = [
+  {
+    id: "alpha",
+    name: "Alpha",
+    stories: ["opening"],
+    levels: [
+      {
+        id: "prison",
+        title: "The Prison",
+        variants: [
+          { id: "prison-v1", label: "Cellblock" },
+          { id: "prison-v2", label: "Cliff" },
+        ],
+      },
+    ],
+  },
+  {
+    id: "sandbox",
+    name: "Sandbox",
+    stories: [],
+    levels: [
+      {
+        id: "sunken-bell",
+        title: "The Sunken Bell",
+        variants: [{ id: "sunken-bell", label: "Original" }],
+        picked: "sunken-bell",
+      },
+    ],
+  },
+];
+
+describe("workspace", () => {
+  test("workspace.routes: round-trips story, level, variant, and compare paths", () => {
+    const cases = [
+      {
+        route: {
+          game: "alpha",
+          section: "stories" as const,
+          storyId: "opening",
+          variantId: "loop",
+          momentId: "cell",
+        },
+        url: "/alpha/stories/opening/loop?moment=cell",
+      },
+      {
+        route: { game: "alpha", section: "levels" as const, levelId: "prison", compare: true },
+        url: "/alpha/levels/prison/compare",
+      },
+      {
+        route: {
+          game: "alpha",
+          section: "levels" as const,
+          levelId: "prison",
+          variantId: "prison-v2",
+        },
+        url: "/alpha/levels/prison/prison-v2",
+      },
+    ];
+
+    for (const item of cases) {
+      expect(formatRoute(item.route)).toBe(item.url);
+      const parsedUrl = new URL(`http://localhost${item.url}`);
+      expect(parseRoute(parsedUrl.pathname, parsedUrl.search, sampleGames)).toEqual(item.route);
+    }
+  });
+
+  test("workspace.routes: maps legacy query URLs to the owning game and level", () => {
+    expect(parseRoute("/", "?area=prison-v2", sampleGames)).toEqual({
+      game: "alpha",
+      section: "levels",
+      levelId: "prison",
+      variantId: "prison-v2",
+    });
+    expect(parseRoute("/", "?compare=prison-v1,prison-v2", sampleGames)).toEqual({
+      game: "alpha",
+      section: "levels",
+      levelId: "prison",
+      compare: true,
+    });
+  });
+
+  test("workspace.games: creates, updates, and removes games while keeping at least one", () => {
+    const dir = makeWorkspace();
+    const store = workspaceStore(dir);
+
+    const added = store.saveGame({ name: "Hollow Crown", description: "Dark delve" });
+    expect(added.map((g) => g.id)).toEqual(["alpha", "hollow-crown"]);
+
+    const updated = store.saveGame({ id: "hollow-crown", name: "Hollow Crown II" });
+    expect(updated.find((g) => g.id === "hollow-crown")?.name).toBe("Hollow Crown II");
+
+    const afterDelete = store.deleteGame("hollow-crown");
+    expect(afterDelete.map((g) => g.id)).toEqual(["alpha"]);
+
+    expect(() => store.deleteGame("alpha")).toThrow(/at least one/i);
+  });
+
+  test("workspace.variants: picks and duplicates level and story variants", () => {
+    const dir = makeWorkspace();
+    const store = workspaceStore(dir);
+
+    const dup = store.duplicateLevelVariant("alpha", "prison", "prison-v1", "Flooded wing");
+    expect(dup.variantId).toBe("prison-v2");
+    const prison = dup.games[0].levels[0];
+    expect(prison.variants).toHaveLength(2);
+    expect(prison.variants[1]).toEqual({ id: "prison-v2", label: "Flooded wing" });
+
+    const picked = store.pickLevelVariant("alpha", "prison", "prison-v2");
+    expect(picked[0].levels[0].picked).toBe("prison-v2");
+
+    // Storyboard variant duplication
+    const stories = storyStore(join(dir, "storyboards"));
+    stories.create("opening", "Opening", "Escape the cell");
+    stories.saveDraft("opening", {
+      id: "loop",
+      title: "Same night twice",
+      idea: "Loop back after failing at the gate",
+      spaces: [{ name: "Cell", x: 10, y: 10, w: 30, h: 20 }],
+      moments: [
+        { id: "wake", title: "Wake", text: "In the dark", mood: "quiet", minutes: 1, x: 20, y: 20 },
+      ],
+      ways: [],
+    });
+    const clonedId = stories.duplicateDraft("opening", "loop", "Same night twice (alt)");
+    const story = stories.read("opening");
+    expect(story.drafts.map((d) => d.id)).toEqual(["loop", clonedId]);
+    expect(story.drafts[1].title).toBe("Same night twice (alt)");
+  });
+});

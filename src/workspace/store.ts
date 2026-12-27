@@ -1,0 +1,207 @@
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import type { Area } from "../area/types.ts";
+import { checkSlug } from "../story/checkDraft.ts";
+import type { Game, GamesFile, LevelGroup } from "./types.ts";
+
+function writeJson(path: string, value: unknown): void {
+  const tmp = `${path}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmp, `${JSON.stringify(value, null, 2)}\n`);
+  renameSync(tmp, path);
+}
+
+function slugify(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+/** Manages games.json alongside storyboards/ and areas/ without moving existing files. */
+export function workspaceStore(root: string) {
+  const gamesPath = join(root, "games.json");
+  const areasDir = join(root, "areas");
+  const storiesDir = join(root, "storyboards");
+
+  function readRaw(): GamesFile {
+    if (!existsSync(gamesPath)) {
+      return {
+        games: [
+          {
+            id: "default",
+            name: "Default Game",
+            stories: [],
+            levels: [],
+          },
+        ],
+      };
+    }
+    return JSON.parse(readFileSync(gamesPath, "utf8")) as GamesFile;
+  }
+
+  /** Returns games and appends any untracked storyboards/areas on disk to the first game. */
+  function listGames(): Game[] {
+    const file = readRaw();
+    const games = file.games.map((g) => ({
+      ...g,
+      stories: [...g.stories],
+      levels: g.levels.map((l) => ({ ...l, variants: [...l.variants] })),
+    }));
+    if (games.length === 0) return games;
+
+    const knownStories = new Set(games.flatMap((g) => g.stories));
+    if (existsSync(storiesDir)) {
+      for (const f of readdirSync(storiesDir).sort()) {
+        if (!f.endsWith(".json")) continue;
+        const id = f.slice(0, -".json".length);
+        if (!knownStories.has(id)) {
+          games[0].stories.push(id);
+          knownStories.add(id);
+        }
+      }
+    }
+
+    const knownAreas = new Set(
+      games.flatMap((g) => g.levels.flatMap((l) => l.variants.map((v) => v.id))),
+    );
+    if (existsSync(areasDir)) {
+      for (const f of readdirSync(areasDir).sort()) {
+        if (!f.endsWith(".json") || f.endsWith(".notes.json")) continue;
+        const id = f.slice(0, -".json".length);
+        if (!knownAreas.has(id)) {
+          let title = id;
+          let brief = "";
+          try {
+            const parsed = JSON.parse(readFileSync(join(areasDir, f), "utf8")) as Partial<Area>;
+            if (parsed.title) title = parsed.title;
+            if (parsed.brief) brief = parsed.brief;
+          } catch {
+            // Keep filename as fallback title.
+          }
+          games[0].levels.push({
+            id,
+            title,
+            brief,
+            variants: [{ id, label: "Draft" }],
+          });
+          knownAreas.add(id);
+        }
+      }
+    }
+
+    return games;
+  }
+
+  function saveGame(input: {
+    id?: string;
+    name: string;
+    description?: string;
+    unrealProject?: string;
+    player?: Game["player"];
+  }): Game[] {
+    const name = input.name.trim();
+    if (!name) throw new Error("Game name is required");
+    const id = (input.id?.trim() || slugify(name)).toLowerCase();
+    checkSlug(id, "A game");
+
+    const file = readRaw();
+    const existing = file.games.find((g) => g.id === id);
+    if (existing) {
+      existing.name = name;
+      existing.description = input.description?.trim() || undefined;
+      existing.unrealProject = input.unrealProject?.trim() || undefined;
+      existing.player = input.player;
+    } else {
+      file.games.push({
+        id,
+        name,
+        description: input.description?.trim() || undefined,
+        unrealProject: input.unrealProject?.trim() || undefined,
+        player: input.player,
+        stories: [],
+        levels: [],
+      });
+    }
+    writeJson(gamesPath, file);
+    return listGames();
+  }
+
+  function deleteGame(id: string): Game[] {
+    checkSlug(id, "A game");
+    const file = readRaw();
+    if (file.games.length <= 1) throw new Error("Keep at least one game");
+    const next = file.games.filter((g) => g.id !== id);
+    if (next.length === file.games.length) throw new Error(`No game ${id}`);
+    writeJson(gamesPath, { games: next });
+    return listGames();
+  }
+
+  function findLevel(file: GamesFile, gameId: string, levelId: string): LevelGroup {
+    const game = file.games.find((g) => g.id === gameId);
+    if (!game) throw new Error(`No game ${gameId}`);
+    const level = game.levels.find((l) => l.id === levelId);
+    if (!level) throw new Error(`No level ${levelId} in ${gameId}`);
+    return level;
+  }
+
+  function pickLevelVariant(gameId: string, levelId: string, variantId: string): Game[] {
+    checkSlug(gameId, "A game");
+    checkSlug(levelId, "A level");
+    checkSlug(variantId, "A variant");
+    const file = readRaw();
+    const level = findLevel(file, gameId, levelId);
+    if (!level.variants.some((v) => v.id === variantId)) {
+      throw new Error(`No variant ${variantId} in ${levelId}`);
+    }
+    level.picked = variantId;
+    writeJson(gamesPath, file);
+    return listGames();
+  }
+
+  function duplicateLevelVariant(
+    gameId: string,
+    levelId: string,
+    sourceVariantId: string,
+    label?: string,
+  ): { games: Game[]; variantId: string } {
+    checkSlug(gameId, "A game");
+    checkSlug(levelId, "A level");
+    checkSlug(sourceVariantId, "A variant");
+    const file = readRaw();
+    const level = findLevel(file, gameId, levelId);
+    const sourceEntry = level.variants.find((v) => v.id === sourceVariantId);
+    if (!sourceEntry) throw new Error(`No variant ${sourceVariantId} in ${levelId}`);
+
+    const sourcePath = join(areasDir, `${sourceVariantId}.json`);
+    if (!existsSync(sourcePath)) throw new Error(`Area file ${sourceVariantId}.json not found`);
+    const area = JSON.parse(readFileSync(sourcePath, "utf8")) as Area;
+
+    // Generate a unique slug like <levelId>-v4 or <source>-copy-2.
+    let n = level.variants.length + 1;
+    let nextId = `${levelId}-v${n}`;
+    while (existsSync(join(areasDir, `${nextId}.json`))) {
+      n++;
+      nextId = `${levelId}-v${n}`;
+    }
+
+    const nextLabel = label?.trim() || `${sourceEntry.label} (copy)`;
+    const cloned: Area = {
+      ...area,
+      id: nextId,
+      title: `${level.title}: ${nextLabel}`,
+    };
+    writeJson(join(areasDir, `${nextId}.json`), cloned);
+
+    level.variants.push({ id: nextId, label: nextLabel });
+    writeJson(gamesPath, file);
+    return { games: listGames(), variantId: nextId };
+  }
+
+  return {
+    listGames,
+    saveGame,
+    deleteGame,
+    pickLevelVariant,
+    duplicateLevelVariant,
+  };
+}

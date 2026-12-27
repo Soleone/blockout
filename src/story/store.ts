@@ -136,6 +136,25 @@ export function storyStore(folder: string) {
     pick(id: string, draftId: string): void {
       change(id, (story) => ({ picked: draftOf(story, draftId).id }));
     },
+    duplicateDraft(id: string, draftId: string, title?: string): string {
+      let nextId = "";
+      change(id, (story) => {
+        const source = draftOf(story, draftId);
+        let n = 2;
+        nextId = `${source.id}-v${n}`;
+        while (story.drafts.some((each) => each.id === nextId)) {
+          n++;
+          nextId = `${source.id}-v${n}`;
+        }
+        const clone: Draft = {
+          ...structuredClone(source),
+          id: nextId,
+          title: title?.trim() || `${source.title} (copy)`,
+        };
+        return { drafts: [...story.drafts, clone] };
+      });
+      return nextId;
+    },
   };
 }
 

@@ -40,19 +40,6 @@ export function getBundledArea(id: string): Area | undefined {
   return BUNDLED_AREAS.get(id);
 }
 
-export async function loadAreaCatalog(): Promise<AreaSummary[]> {
-  try {
-    const res = await fetch("/api/areas", { cache: "no-store" });
-    if (res.ok && res.headers.get("content-type")?.includes("application/json")) {
-      const list = (await res.json()) as AreaSummary[];
-      if (Array.isArray(list) && list.length > 0) return list;
-    }
-  } catch {
-    // Fall back to bundled areas when running without the local dev server.
-  }
-  return listBundledAreas();
-}
-
 export async function loadAreaById(id: string): Promise<Area | null> {
   const fromDisk = await loadAreaFromDisk(id);
   if (fromDisk) return fromDisk;

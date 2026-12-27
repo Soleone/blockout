@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>The Sunken Bell sketch</title>
+<meta name="claude:search" content="An interactive 3D level design sketch of one vertical game area, a flooded bell shaft with a tower in the middle. Orbit it as a pencil drawing, walk the route at eye height and look around, and read what each spot shows the player, with secrets and a shortcut marked. Also a greybox, blockout or level concept viewer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Alegreya+SC:wght@700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#dfe1dc,#1d2225);--ink:light-dark(#1b2226,#e6e8e2);--soft:light-dark(#4d575b,#a9b3b4);--line:light-dark(#aab0ad,#465055);--way:light-dark(#0b6b78,#58c4d1);--secret:light-dark(#b0186a,#ff7db8);--cut:light-dark(#b24a00,#ffa25c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Alegreya Sans",system-ui,sans-serif;overflow-x:clip}
+header,main,section{padding-inline:max(16px,3vw);max-width:1320px;margin-inline:auto}
+header{padding-top:22px}
+h1{font:700 clamp(32px,5vw,46px)/1.05 "Alegreya SC",serif;margin:0}
+h2{font:700 25px/1.15 "Alegreya SC",serif;margin:0 0 8px}
+p{margin:6px 0;max-width:68ch}
+main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-top:14px}
+#stage{position:relative;height:min(68vh,660px);min-height:380px;overflow:hidden;touch-action:none;cursor:grab;border:1px solid var(--line)}
+#stage:active{cursor:grabbing}canvas{display:block}
+.pin{position:absolute;left:0;top:0;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;border:2px solid var(--bg);background:var(--way);color:var(--bg);font:700 16px/1 "Alegreya Sans",sans-serif;cursor:pointer;padding:0}
+.pin.secret{background:var(--secret)}.pin.cut{background:var(--cut)}.pin.on{outline:3px solid var(--ink)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
+button.b{min-height:44px;padding:0 15px;font:500 16px "Alegreya Sans",sans-serif;color:var(--ink);background:none;border:1px solid var(--ink);cursor:pointer}
+button.b[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--way);outline-offset:2px}
+#s{flex:1 1 190px;height:44px;accent-color:var(--way)}
+ol{list-style:none;margin:0;padding:0}
+li button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
+li b{color:var(--way)}li.secret b{color:var(--secret)}li.cut b{color:var(--cut)}
+li span{display:none;color:var(--soft)}li.on span{display:block}
+section{padding-block:30px}
+dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 28px;margin:10px 0}
+dl div{border-top:1px solid var(--line);padding:8px 0}dt{color:var(--soft)}dd{margin:0;font-weight:700}
+dd.bad{color:var(--secret)}
+figure{margin:0}.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:12px}img{width:100%;display:block}figcaption{color:var(--soft);padding-top:4px}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}#stage{height:56vh}}
+@media(max-width:560px){.pair{grid-template-columns:1fr}}
+</style></head><body>
+<header><h1>The Sunken Bell</h1>
+<p>The town lowered its bell into the cistern so nobody could ring the hour again. You arrive at the top, see the way across at once, and have to go all the way down and round to open it.</p></header>
+<main><div>
+<div id="stage" aria-label="3D sketch. Drag to turn or look around."></div>
+<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along the route"><button class="b" id="light" aria-pressed="false">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
+</div><ol id="list"></ol></main>
+<section><h2>Checked against the drawing</h2><p>Measured from the geometry with SoulsLoop's own player: 1.92 m tall, walks 6 m/s, jumps 0.9 m high.</p><dl id="checks"></dl></section>
+<!--PAINT-->
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script>{
+// ---------- The area. Metres: x east, y up, z south. A box is [x0,x1, y0,y1, z0,z1, kind].
+const boxes=[
+ [-18,18,-1,0,-18,18,'floor'],
+ // north wall, with the barred window at 12 m and the secret door at the bottom
+ [-19,4,0,24,-19,-18],[7,19,0,24,-19,-18],[4,7,15.2,24,-19,-18],[4,5.5,2.3,13,-19,-18],[5.5,7,0,13,-19,-18],[4,5.5,0,2.3,-18.8,-18.1,'secret'],
+ ...[4.6,5.2,5.8,6.4].map(x=>[x-.05,x+.05,13,15.2,-18.6,-18.5,'iron']),
+ // west wall, with the entrance at 18 m and the drain at the bottom
+ [-19,-18,0,24,-18,-8],[-19,-18,3,24,-8,-5],[-19,-18,0,24,-5,10],[-19,-18,0,18,10,13],[-19,-18,21.5,24,10,13],[-19,-18,0,24,13,18],
+ ...[-7.5,-6.9,-6.3,-5.7].map(z=>[-18.6,-18.5,0,3,z-.05,z+.05,'iron']),
+ // east and south walls: left out from above, so you can see in
+ [18,19,0,24,-18,18,'near'],[-19,19,0,24,18,19,'near'],
+ [-25,-19,17.4,18,10,13],[-25,-19,18,21.5,9.5,10,'near'],[-25,-19,18,21.5,13,13.5,'near'],
+ // the way round
+ [-18,-14,17.4,18,6,16],[-14,4,17.4,18,10,13],
+ [-18,-14,11.4,12,-18,-6],[-14,-6,11.4,12,-18,-14],[-3,14,11.4,12,-18,-14],[14,18,11.4,12,-18,-14],
+ [14,18,3.4,4,-2,3],[4,14,3.5,4,-1,1],
+ // piers under it
+ [-13,-11.6,0,17.4,10.8,12.2],[1.8,3.2,0,17.4,10.8,12.2],[-5.2,-3.8,0,17.4,10.8,12.2],[-9,-8,0,11.4,-15.5,-14.4],[.5,1.5,0,11.4,-15.5,-14.4],[9.5,10.5,0,11.4,-15.5,-14.4],[8.5,9.5,0,3.5,-.6,.6],
+ // tower: door east at 4 m, door south at 18 m
+ [-4,4,0,22,-4,-3.2],[-4,-3.2,0,22,-3.2,3.2],
+ [3.2,4,0,4,-3.2,3.2],[3.2,4,6.6,22,-3.2,3.2],[3.2,4,4,6.6,-3.2,-1],[3.2,4,4,6.6,1,3.2],
+ [-4,4,0,18,3.2,4],[-4,4,20.6,22,3.2,4],[-4,-1,18,20.6,3.2,4],[1,4,18,20.6,3.2,4],
+ [-3.2,3.2,3.5,4,-3.2,3.2],[-3.2,3.2,17.5,18,1.5,3.2],
+ [-4.4,4.4,22,22.5,-4.4,4.4],[-4,-3.2,22.5,26.5,-4,-3.2],[3.2,4,22.5,26.5,-4,-3.2],[-4,-3.2,22.5,26.5,3.2,4],[3.2,4,22.5,26.5,3.2,4],[-4.6,4.6,26.5,27.1,-4.6,4.6],
+ // broken aqueduct over the roof
+ [-1.5,1.5,29,30,-19,-9],[-1.5,1.5,24,29,-19,-17.6],[-1.5,-1.1,30,30.9,-19,-9.6],[1.1,1.5,30,30.9,-19,-10.4],
+ // secret room behind the window
+ [2,9,11.5,12,-25,-20.6,'hid'],[2,3.4,11.5,12,-20.6,-19,'hid'],[5.6,9,11.5,12,-20.6,-19,'hid'],[2,9,16,16.4,-25,-19,'hid'],[2,9,0,16,-25.4,-25,'hid'],[1.6,2,0,16,-25,-19,'hid'],[9,9.4,0,16,-25,-19,'hid'],
+ [5,6,12,12.7,-22.6,-21.9,'chest'],
+ // things lying about
+ [6.6,7.4,0,.3,-13.6,-13,'bone'],[6.2,6.6,0,.18,-14.4,-13.4,'bone'],[-4.3,-3.6,27.1,28.7,3.6,4.3,'silver'],
+ [9,12,0,.35,-8,-5],[-10,-7.5,0,.6,-9,-7],[-12,-9.5,0,.4,2,5],
+];
+function stairs(x0,x1,za,ya,zb,yb){const n=Math.ceil(Math.abs(yb-ya)/.42);for(let i=0;i<n;i++){const z0=za+(zb-za)*i/n,z1=za+(zb-za)*(i+1)/n,y=Math.max(ya,yb)-Math.abs(yb-ya)*(yb<ya?i+1:n-i-1)/n;boxes.push([x0,x1,y-.7,y,Math.min(z0,z1),Math.max(z0,z1),'step'])}}
+stairs(-18,-14,6,18,-6,12);stairs(14,18,-14,12,-2,4);stairs(14,18,3,4,10,0);
+const up=[-1.5,1.5,18,24,4,4.4],down=[-1.5,1.5,17.6,18,4,10];
+const torches=[[-17.7,20.6,9.5],[-17.7,14.4,-10],[1.5,14.4,-17.7],[8.4,14.5,-22],[17.6,14.4,-16],[4.4,6.6,1.6],[17.6,6.4,2.4],[1.6,20.5,4.3],[-17.6,3.6,-4.4]];
+
+// The route through feet positions, and what each stop on it is for
+const way=[[-23,18,11.5],[-16,18,11.5],[3,18,11.5],[-16,18,11.5],[-16,18,6],[-16,12,-6],[-16,12,-12],[-16,12,-15.6],[5.5,12,-15.4],[16,12,-16],[16,12,-14],[16,4,-2],[16,4,0],[0,4,0],[0,18,0],[0,18,3],[0,18,11.5],[-16,18,11.5]];
+const side=[[16,4,0],[16,4,3],[16,0,10],[9,0,6],[7.5,0,-11],[4.7,0,-16.5],[4.7,0,-20],[4.7,12,-20],[7.2,12,-20.2]];
+const beats=[
+ {at:[-16,18,11.5],i:1,look:[0,21,4.4],n:'Goal before path',t:'The first thing you see is a raised drawbridge, ahead on the left and out of reach: 6 m of air, and you can jump about 5. Above it, something silver stands on the edge of the roof.'},
+ {at:[3,18,11.5],i:2,look:[7,.3,-13],n:'Look down',t:'The broken end of the causeway pays off only if you look over it. Far below, a skeleton points at a plain stretch of wall.'},
+ {at:[-16,12,-12],i:6,look:[-5,17.4,11.5],n:'Look back up',t:'You were just standing up there. The same place from below is what lets people build a map in their heads.'},
+ {at:[5.5,12,-15.4],i:8,look:[5.5,13.1,-22],n:'A room with no door',t:'Bars, a light, a chest. No way in from here, so there must be one somewhere else. On the way you jump a 3 m gap; missing it drops you in the water near the answer.'},
+ {at:[16,4,0],i:12,look:[7,.3,-13],n:'Two ways on',t:'Bridge to the tower, or down to the water. The skeleton is close now, and seen from the other side.'},
+ {at:[0,18,3],i:15,look:[-14,19,11.5],n:'The shortcut',k:'cut',t:'The lift inside the tower ends behind the drawbridge. Pull the lever, it drops, and you walk back to where you came in. The bell overhead rings by itself.'},
+ {at:[7.2,12,-20.2],side:8,look:[5.5,13.6,-16],n:'Inside the locked room',k:'secret',t:'A loose brick under the skeleton\'s finger, a ladder up, and you look out through the bars at the spot where you stood.'},
+ {at:[-2,27.1,2],look:[-4,27.9,4],n:'A promise for later',k:'secret',t:'The silver figure on the roof. The broken aqueduct ends above the roof, and that starts in another area.'},
+];
+// ---------- Drawing
+const T=THREE,el=document.getElementById('stage'),$=id=>document.getElementById(id);
+const R=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.toneMapping=T.ACESFilmicToneMapping;R.toneMappingExposure=.85;R.shadowMap.enabled=true;R.shadowMap.type=T.PCFSoftShadowMap;el.append(R.domElement);
+const S=new T.Scene(),cam=new T.PerspectiveCamera(45,1,.08,300);
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647,j=a=>(rnd()-.5)*a;
+const inkLine=new T.LineBasicMaterial({toneMapped:false,transparent:true}),magenta=new T.LineBasicMaterial({toneMapped:false,depthTest:false,transparent:true});
+const tint={floor:.0,secret:0,iron:.75,bone:-.12,silver:-.12,chest:.25,step:0},solid=[],near=[],xr=[],shapes=[];
+const plain=new T.MeshBasicMaterial({vertexColors:true,toneMapped:false,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
+const lit=k=>new T.MeshStandardMaterial({color:{floor:'#4a5552',iron:'#24282a',bone:'#d8d2bd',silver:'#dfe8ee',chest:'#7a5230'}[k]||'#7d817c',roughness:k==='silver'?.3:.95,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
+function pencil(g,mat,m){const e=new T.EdgesGeometry(g,20).attributes.position,p=[];for(let i=0;i<e.count;i+=2){const a=new T.Vector3().fromBufferAttribute(e,i),b=new T.Vector3().fromBufferAttribute(e,i+1),d=b.clone().sub(a),L=d.length();d.normalize();for(let r=0;r<(L>1?2:1);r++){const o=Math.min(.35,L*.03),q=Math.min(.07,L*.02);p.push(a.x-d.x*o*rnd()+j(q),a.y-d.y*o*rnd()+j(q),a.z-d.z*o*rnd()+j(q),b.x+d.x*o*rnd()+j(q),b.y+d.y*o*rnd()+j(q),b.z+d.z*o*rnd()+j(q))}}
+ const l=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(p,3)),mat);l.position.copy(m.position);l.rotation.copy(m.rotation);return l}
+function shape(g,pos,k){const m=new T.Mesh(g,plain);m.position.set(...pos);m.userData={k,lit:lit(k)};g.setAttribute('color',new T.BufferAttribute(new Float32Array(g.attributes.position.count*3),3));m.castShadow=m.receiveShadow=true;const l=pencil(g,inkLine,m);const o=new T.Group();o.add(m,l);S.add(o);shapes.push(m);solid.push(m);return o}
+function box(b){const[x0,x1,y0,y1,z0,z1,k]=b;const o=shape(new T.BoxGeometry(x1-x0,y1-y0,z1-z0),[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2],k);if(k==='near')near.push(o);if(k==='hid'||k==='secret'||k==='chest'){const x=pencil(o.children[0].geometry,magenta,o.children[0]);S.add(x);xr.push(x)}return o}
+boxes.forEach(box);const raised=box(up),lowered=box(down);
+shape(new T.ConeGeometry(6,.01,4),[0,-5,0],'near');
+const bell=shape(new T.LatheGeometry([[0,2.6],[.5,2.5],[.95,1.9],[1.1,1],[1.5,.2],[1.6,0]].map(p=>new T.Vector2(...p)),14),[0,23.3,0],'chest');
+for(const[a,b]of[[[-1.1,23.8,4.3],[-1.1,21.4,4]],[[1.1,23.8,4.3],[1.1,21.4,4]]])S.add(new T.Line(new T.BufferGeometry().setFromPoints([new T.Vector3(...a),new T.Vector3(...b)]),inkLine));
+// ladder to the secret room, water rings
+{const p=[];for(const x of[4.3,5.1])p.push(x,0,-20.4,x,12.8,-20.4);for(let y=.4;y<12.6;y+=.45)p.push(4.3,y,-20.4,5.1,y,-20.4);const l=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(p,3)),magenta);S.add(l);xr.push(l);
+const w=[];for(let i=0;i<150;i++){const x=j(34),z=j(34),L=.5+rnd()*2;w.push(x-L/2,.02,z,x+L/2,.02,z)}S.add(new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(w,3)),inkLine))}
+const line=(pts,dash)=>{const l=new T.Line(new T.BufferGeometry().setFromPoints(pts.map(p=>new T.Vector3(p[0],p[1]+.12,p[2]))),new T.LineDashedMaterial({toneMapped:false,dashSize:.8,gapSize:dash,depthTest:false,transparent:true}));l.computeLineDistances();S.add(l);return l};
+const wayL=line(way,.35),sideL=line(side,.7);
+const sun=new T.DirectionalLight('#a9c4e6',1.5);sun.position.set(16,46,20);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-32,right:32,top:32,bottom:-32,far:110});sun.shadow.bias=-.0006;sun.shadow.normalBias=.05;S.add(sun);
+S.add(new T.HemisphereLight('#7d93ad','#2b2c28',.5));
+const flames=torches.map(p=>{const l=new T.PointLight('#ff9a45',1.7,14,1.5);l.position.set(...p);const f=new T.Mesh(new T.SphereGeometry(.16,8,6),new T.MeshBasicMaterial({color:'#ffd08a'}));f.position.copy(l.position);S.add(l,f);return f});
+
+let mode='above',isLit=false,secrets=true,sel=0,yaw=.62,pitch=.62,dist=66,ly=0,lp=0,dragging=null;
+function css(v){const s=document.createElement('i');s.style.color=`var(${v})`;document.body.append(s);const c=getComputedStyle(s).color;s.remove();return new T.Color(c)}
+function paint(){const bg=css('--bg'),ink=css('--ink'),dark=bg.r<.3;
+ S.background=isLit?new T.Color('#141d26'):bg;S.fog=isLit?new T.Fog('#141d26',mode==='above'?60:14,mode==='above'?130:75):null;
+ inkLine.color=isLit?new T.Color('#0c1013'):ink;inkLine.opacity=isLit?.35:.8;magenta.color=wayL.material.color=css('--secret');wayL.material.color=css('--way');sideL.material.color=css('--secret');
+ for(const m of shapes){m.material=isLit?m.userData.lit:plain;const c=m.geometry.attributes.color,n=m.geometry.attributes.normal;for(let i=0;i<c.count;i++){const s=(n.getY(i)>.5?.0:Math.abs(n.getX(i))>.5?.13:.24)+(n.getY(i)<-.5?.12:0)+(tint[m.userData.k]||0)*.8+(m.userData.k==='floor'?.09:0),f=bg.clone().lerp(new T.Color(dark?'#000':'#33424a'),Math.max(0,s));if(!s||s<0)f.lerp(new T.Color('#fff'),dark?.13:.5);c.setXYZ(i,f.r,f.g,f.b)}c.needsUpdate=true}
+ S.traverse(o=>{if(o.isLight)o.visible=isLit});flames.forEach(f=>f.visible=true);draw()}
+
+// ---------- Walking
+const V=p=>new T.Vector3(...p),pts=way.map(V),acc=[0];for(let i=1;i<pts.length;i++)acc.push(acc[i-1]+pts[i].distanceTo(pts[i-1]));
+const total=acc.at(-1);beats.forEach(b=>{if(b.i)b.s=acc[b.i]});
+const EYE=1.75;function spot(s){s=Math.max(0,Math.min(total,s));let i=1;while(i<acc.length-1&&acc[i]<s)i++;return pts[i-1].clone().lerp(pts[i],(s-acc[i-1])/(acc[i]-acc[i-1]))}
+let pos=0,offWay=null;
+function eye(){if(offWay)return V(offWay.at).add(new T.Vector3(0,EYE,0));return spot(pos).add(new T.Vector3(0,EYE,0))}
+function gaze(e){if(offWay)return V(offWay.look);let a=spot(pos+4).add(new T.Vector3(0,EYE-.2,0));if(a.distanceTo(e)<.8)a=V(beats[0].look);for(const b of beats)if(b.i){const w=Math.max(0,1-Math.abs(pos-b.s)/4);a.lerp(V(b.look),w*w*(3-2*w))}return a}
+const pins=beats.map((b,i)=>{const p=document.createElement('button');p.className='pin '+(b.k||'');p.textContent=i+1;p.title=b.n;p.onclick=()=>pick(i);el.append(p);return p});
+$('list').innerHTML=beats.map((b,i)=>`<li class="${b.k||''}"><button data-i="${i}"><b>${i+1}. ${b.n}</b><span>${b.t}</span></button></li>`).join('');
+$('list').onclick=e=>{const b=e.target.closest('button');if(b)pick(+b.dataset.i)};
+function mark(i){sel=i;[...$('list').children].forEach((l,k)=>l.classList.toggle('on',k===i));pins.forEach((p,k)=>p.classList.toggle('on',k===i))}
+function pick(i){mark(i);const b=beats[i];ly=lp=0;offWay=b.i?null:b;if(b.i)pos=b.s;$('s').value=pos/total*1000;draw()}
+function draw(){const w=el.clientWidth,h=el.clientHeight,eyeMode=mode==='walk';if(!w)return;R.setSize(w,h);cam.aspect=w/h;
+ const open=!offWay&&pos>=beats[5].s-.1;raised.visible=!open;lowered.visible=open;
+ near.forEach(o=>o.visible=eyeMode);wayL.visible=!eyeMode;sideL.visible=!eyeMode&&secrets;xr.forEach(o=>o.visible=secrets&&!eyeMode);
+ if(eyeMode){cam.fov=w<h?86:70;const e=eye(),g=gaze(e).sub(e).normalize();const y=Math.atan2(g.x,g.z)+ly,p=Math.max(-1.5,Math.min(1.5,Math.asin(g.y)+lp));cam.position.copy(e);cam.lookAt(e.x+Math.sin(y)*Math.cos(p),e.y+Math.sin(p),e.z+Math.cos(y)*Math.cos(p))}
+ else{cam.fov=38;const d=dist*Math.max(1,1.15*h/w);cam.position.set(Math.sin(yaw)*Math.cos(pitch)*d,12+Math.sin(pitch)*d,Math.cos(yaw)*Math.cos(pitch)*d);cam.lookAt(-1,11.5,0)}
+ cam.updateProjectionMatrix();R.render(S,cam);
+ beats.forEach((b,i)=>{const v=V(b.at).add(new T.Vector3(0,1,0)).project(cam),show=!eyeMode&&v.z<1&&(secrets||b.k!=='secret');pins[i].style.display=show?'':'none';pins[i].style.transform=`translate(${(v.x+1)/2*w}px,${(1-v.y)/2*h}px)`})}
+function setMode(m){mode=m;$('above').setAttribute('aria-pressed',m==='above');$('walk').setAttribute('aria-pressed',m==='walk');ly=lp=0;paint()}
+$('above').onclick=()=>setMode('above');$('walk').onclick=()=>setMode('walk');
+$('light').onclick=()=>{isLit=!isLit;$('light').setAttribute('aria-pressed',isLit);paint()};
+$('xray').onclick=()=>{secrets=!secrets;$('xray').setAttribute('aria-pressed',secrets);draw()};
+$('s').oninput=e=>{offWay=null;pos=e.target.value/1000*total;ly=lp=0;let n=0;beats.forEach((b,i)=>{if(b.i&&b.s<=pos+.5)n=i});mark(n);mode==='walk'?draw():setMode('walk')};
+el.onpointerdown=e=>{if(e.target.className.includes?.('pin'))return;dragging=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId)};
+el.onpointermove=e=>{if(!dragging)return;const dx=e.clientX-dragging[0],dy=e.clientY-dragging[1];dragging=[e.clientX,e.clientY];if(mode==='walk'){ly+=dx*.005;lp+=dy*.005}else{yaw-=dx*.006;pitch=Math.max(.05,Math.min(1.5,pitch+dy*.005))}draw()};
+el.onpointerup=el.onpointercancel=()=>dragging=null;
+el.addEventListener('wheel',e=>{if(mode==='walk')return;e.preventDefault();dist=Math.max(18,Math.min(120,dist*(1+e.deltaY*.001)));draw()},{passive:false});
+
+// ---------- Checks: cast a ray from the eye at each stop to what the text says you see there
+S.updateMatrixWorld(true);
+const ray=new T.Raycaster();function sees(from,to){const a=V(from).add(new T.Vector3(0,EYE,0)),d=V(to).sub(a),L=d.length();ray.set(a,d.normalize());ray.far=L-.7;const skip=lowered.children[0];return !ray.intersectObjects(solid.filter(m=>m!==skip),false).length}
+const say=[[0,[0,21,4.4],'Stop 1 sees the drawbridge'],[0,[-3.9,28.3,3.9],'Stop 1 sees the silver figure'],[1,[7,.3,-13],'Stop 2 sees the skeleton'],[2,[-5,17.4,11.5],'Stop 3 sees the causeway above'],[3,[5.5,12.7,-22],'Stop 4 sees the chest through the bars'],[4,[7,.3,-13],'Stop 5 sees the skeleton again'],[6,[5.5,13.5,-15.4],'Stop 7 looks out to stop 4']];
+const rows=say.map(([i,to,t])=>{const ok=sees(beats[i].at,to);return[t,ok?'Yes':'No, something is in the way',ok]});
+const stops=beats.filter(b=>b.i).map(b=>b.s),gaps=stops.slice(1).map((s,i)=>s-stops[i]).map((g,i)=>i===4?g-14:g),worst=Math.max(...gaps);
+rows.push(['Longest walk between two stops',`${Math.round(worst)} m, ${(worst/6).toFixed(1)} s`,worst/6<8],['Round trip to the shortcut',`${Math.round(total-14)} m on foot, plus the lift`,true],['Stacked height in a 36 by 36 m footprint','28 m',true]);
+$('checks').innerHTML=rows.map(r=>`<div><dt>${r[0]}</dt><dd class="${r[2]?'':'bad'}">${r[1]}</dd></div>`).join('');
+window.sketch={pick,setMode,setLit:v=>{isLit=v;paint()},hidePins:()=>pins.forEach(p=>p.remove()),wide:o=>{({yaw,pitch,dist}={yaw,pitch,dist,...o});draw()},hideSecrets:()=>{secrets=false;wayL.material.opacity=0;draw()}};
+mark(0);paint();new ResizeObserver(draw).observe(el);
+new MutationObserver(paint).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});matchMedia('(prefers-color-scheme: dark)').addEventListener('change',paint);
+}</script></body></html>

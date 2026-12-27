@@ -15,6 +15,7 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - The first sketch (The Sunken Bell) is the direction to follow. It is already good enough for design decisions, review and adjustments before going to Unreal.
 - Iterate quickly and cheaply, above all in tokens: good level design and 3D understanding probably need a very smart model, so its output should go into the design and not into overhead.
 - Don't depend on paid image generation. A setting that ignores cost can come later.
+- Notes on any spot in the scene, which tell the agent what to adjust. Changing shapes by hand (extending a path, shortening something) only if that turns out not to be quick enough.
 - Sketches point out what can be interacted with, such as "this lever opens the shortcut", from the first stage.
 
 ## Proposed, not decided
@@ -75,7 +76,7 @@ Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concep
 
 ## Open questions
 
-- Can the director change the sketch directly (drag a wall, leave a note on a spot), or only tell the agent?
+- After using notes on a real area: is anything still faster to change by hand?
 - After Unreal, which is the source: the sketch or the level? Going back and forth is the hard part.
 - How do several areas and the shortcuts between them show up together?
 - Which model designs best for its price? Give the same brief to several and compare.

@@ -62,6 +62,17 @@ A companion app: this one designs the place, Supplydrop finds or makes what goes
 - It checks what a stop can see, the distance between stops and the round trip. It does not check that every jump, step or doorway works.
 - Shapes are straight boxes. Curves, rock and outdoor ground are untested.
 
+## Painted views, first test
+
+2026-12-27, sketch on the left, painting on the right: [from above](../sketches/painted/from-above.jpg), [eye level](../sketches/painted/eye-level.jpg). FLUX.2 klein 4B on the local GPU, through Supplydrop's `mesh/image.py`: about 2 s a picture after 105 s of loading, 9.2 GB of video memory at its peak. Ask `gpu run` for 12 GB, not 16.
+
+- From above it kept nearly everything, but turned the raised drawbridge into a barred window.
+- At eye level it painted a different level: the causeway you stand on is gone, and a finished bridge stands where the gap should be. That gives away the shortcut.
+- So a painting is for mood only. The sketch says what is where.
+- To try next: name what each shape is and where it sits, more detail in the sketch before painting, or a model that follows depth.
+
+Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concept painting for a dark fantasy game. Keep the exact camera, composition, and the position and size of every wall, walkway, stair, pillar, tower, window and opening. Turn the plain boxes into worn, mossy old masonry with chipped edges, stone arches under the walkways, a heavy wooden drawbridge raised against the tower, a large bronze bell hanging in the open belfry, iron bars on the lit window, dark rippling water on the floor. Cold moonlight from above, small warm torches, light mist. No people, no text."
+
 ## Open questions
 
 - Can the director change the sketch directly (drag a wall, leave a note on a spot), or only tell the agent?

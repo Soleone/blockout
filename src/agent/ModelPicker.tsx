@@ -1,11 +1,21 @@
 import type { AgentEngine, AgentSettings } from "@soleone/agent-host/client";
+import { useId } from "react";
 import { AgentModelFields } from "@/components/soleone/agent";
+import { Field, FieldLabel } from "@/components/ui/field";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /** Leaves the choice to the agent's own settings. */
 const DEFAULT = "default";
 const AUTO = "auto";
 
-/** Both agents' models in one list, by "agent/model". */
+/** Provider first, then that provider's models and thinking level. */
 export function ModelPicker({
   engines,
   settings,
@@ -15,44 +25,71 @@ export function ModelPicker({
   settings: AgentSettings;
   onChange: (settings: AgentSettings) => void;
 }) {
-  const models = engines.flatMap(({ agent, label, models, error }) =>
-    [
-      {
-        id: DEFAULT,
-        label: error ? `${label} (not available)` : `${label} default`,
-        efforts: [] as string[],
-      },
-      ...models,
-    ].map((model) => ({
-      id: `${agent}/${model.id}`,
-      label: model.label,
-      thinkingLevels: [AUTO, ...model.efforts],
+  const providerId = useId();
+  const active = engines.find((each) => each.agent === settings.agent);
+  const providers = engines.map(({ agent, label, error }) => ({
+    value: agent,
+    label: error ? `${label} (not available)` : label,
+    disabled: Boolean(error),
+  }));
+  const models = [
+    { id: DEFAULT, label: "Default", thinkingLevels: [AUTO], thinking: AUTO },
+    ...(active?.models ?? []).map(({ id, label, efforts }) => ({
+      id,
+      label,
+      thinkingLevels: [AUTO, ...efforts],
       thinking: AUTO,
-      disabled: Boolean(error),
     })),
-  );
+  ];
+
   return (
-    <>
+    <div className="flex flex-col gap-3">
+      <Field data-disabled={!engines.length}>
+        <FieldLabel htmlFor={providerId}>Provider</FieldLabel>
+        <Select
+          value={settings.agent}
+          onValueChange={(next) =>
+            next !== null &&
+            next !== settings.agent &&
+            onChange({ agent: next, model: undefined, effort: undefined })
+          }
+          disabled={!engines.length}
+          items={providers}
+        >
+          <SelectTrigger id={providerId} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectGroup>
+              {providers.map((option) => (
+                <SelectItem key={option.value} value={option.value} disabled={option.disabled}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
+      </Field>
       <AgentModelFields
         models={models}
-        model={`${settings.agent}/${settings.model ?? DEFAULT}`}
+        model={settings.model ?? DEFAULT}
         thinking={settings.effort ?? AUTO}
-        disabled={!engines.length}
-        onChange={(id, effort) => {
-          const slash = id.indexOf("/");
-          const model = id.slice(slash + 1);
+        disabled={!engines.length || Boolean(active?.error)}
+        onChange={(model, effort) => {
           onChange({
-            agent: id.slice(0, slash),
+            agent: settings.agent,
             model: model === DEFAULT ? undefined : model,
             effort: effort === AUTO ? undefined : effort,
           });
         }}
       />
       <p className="text-xs text-muted-foreground">
-        {engines.length
-          ? "Applies from the next message. Switching between Claude and Pi starts a new chat."
-          : "Asking Claude and Pi which models they have…"}
+        {!engines.length
+          ? "Asking providers which models they have…"
+          : active?.error
+            ? active.error
+            : "Applies from the next message. Switching providers starts a new chat."}
       </p>
-    </>
+    </div>
   );
 }

@@ -120,7 +120,13 @@ def main():
         for existing in list(actor_sub.get_all_level_actors()):
             if isinstance(
                 existing,
-                (unreal.StaticMeshActor, unreal.PlayerStart, unreal.Light, unreal.SkyAtmosphere),
+                (
+                    unreal.StaticMeshActor,
+                    unreal.PlayerStart,
+                    unreal.Light,
+                    unreal.SkyLight,
+                    unreal.SkyAtmosphere,
+                ),
             ):
                 actor_sub.destroy_actor(existing)
     else:
@@ -204,10 +210,13 @@ def main():
     all_actors = actor_sub.get_all_level_actors()
     static_meshes = [a for a in all_actors if isinstance(a, unreal.StaticMeshActor)]
     player_starts = [a for a in all_actors if isinstance(a, unreal.PlayerStart)]
+    sky_lights = [a for a in all_actors if isinstance(a, unreal.SkyLight)]
     if len(static_meshes) != spawned_boxes:
         raise RuntimeError(f"Expected {spawned_boxes} StaticMeshActors, found {len(static_meshes)}")
     if len(player_starts) != 1:
         raise RuntimeError(f"Expected 1 PlayerStart, found {len(player_starts)}")
+    if len(sky_lights) != 1:
+        raise RuntimeError(f"Expected 1 SkyLight, found {len(sky_lights)}")
     for a in static_meshes:
         comp = a.get_editor_property("static_mesh_component")
         if comp.get_collision_profile_name() != "BlockAll":

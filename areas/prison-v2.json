@@ -1,0 +1,422 @@
+{
+  "id": "prison-v2",
+  "title": "Prison V2: The Stacked Cliff",
+  "brief": "A gaol carved into the cliff wall beside the ravine. Prisoners are stacked in two tiers of cells along the west rock face, but the upper catwalk collapsed years ago. The guard camps in the lower court, the workshop sits tucked under the gatehouse stairs, and a hidden wall leads up into the ruined upper cells.",
+  "overview": { "target": [0, 5, 0], "dist": 46, "yaw": 0.62, "pitch": 0.62 },
+  "pieces": [
+    {
+      "id": "court-floor",
+      "type": "box",
+      "bounds": [-14, 14, -0.8, 0, -12, 12],
+      "material": "floor"
+    },
+    {
+      "id": "north-wall",
+      "type": "wall",
+      "axis": "x",
+      "u": [-15, 15],
+      "y": [0, 14],
+      "v": [-13, -12],
+      "openings": [
+        { "id": "ravine-arch", "u": [8.5, 12.5], "y": [8, 11.4] },
+        { "id": "chute-hook-opening", "u": [-11, -8], "y": [9, 11.8], "bars": 2 }
+      ]
+    },
+    {
+      "id": "west-wall",
+      "type": "box",
+      "bounds": [-15, -14, 0, 14, -12, 12]
+    },
+    {
+      "id": "east-wall",
+      "type": "box",
+      "bounds": [14, 15, 0, 14, -12, 12],
+      "tag": "near"
+    },
+    {
+      "id": "south-wall",
+      "type": "box",
+      "bounds": [-15, 15, 0, 14, 12, 13],
+      "tag": "near"
+    },
+
+    {
+      "id": "lower-cell-front",
+      "type": "wall",
+      "axis": "z",
+      "u": [-8, 10],
+      "y": [0, 4],
+      "v": [-9.6, -9],
+      "openings": [
+        { "id": "low-cell-1-bars", "u": [-7, -3.5], "y": [0, 3], "bars": 4 },
+        { "id": "low-cell-2-door", "u": [-1.8, 1.4], "y": [0, 3.6] },
+        { "id": "low-cell-3-bars", "u": [3.5, 7], "y": [0, 3], "bars": 4 }
+      ]
+    },
+    {
+      "id": "low-cell-div-1",
+      "type": "box",
+      "bounds": [-14, -9.6, 0, 4, -2.6, -2.2]
+    },
+    {
+      "id": "low-cell-div-2",
+      "type": "box",
+      "bounds": [-14, -9.6, 0, 4, 2.2, 2.6]
+    },
+    {
+      "id": "upper-cell-floor",
+      "type": "box",
+      "bounds": [-14, -7.2, 4.4, 5, -8, 10]
+    },
+    {
+      "id": "upper-cell-front",
+      "type": "wall",
+      "axis": "z",
+      "u": [-8, 10],
+      "y": [5, 9],
+      "v": [-9.6, -9],
+      "openings": [
+        { "id": "up-cell-1-open", "u": [-6.5, -3], "y": [5, 8] },
+        { "id": "up-cell-2-bars", "u": [1, 5], "y": [5, 8], "bars": 4 }
+      ]
+    },
+    {
+      "id": "upper-cell-div",
+      "type": "box",
+      "bounds": [-14, -9.6, 5, 9, -1, -0.6]
+    },
+    {
+      "id": "upper-catwalk-north",
+      "type": "bridge",
+      "from": [-7.2, -8],
+      "to": [-7.2, -1],
+      "y": 5,
+      "width": 2.4,
+      "piers": [0.85],
+      "pierFloor": 0
+    },
+    {
+      "id": "upper-catwalk-south",
+      "type": "bridge",
+      "from": [-7.2, 2],
+      "to": [-7.2, 9],
+      "y": 5,
+      "width": 2.4,
+      "piers": [0.2],
+      "pierFloor": 0
+    },
+    {
+      "id": "upper-chest",
+      "type": "box",
+      "bounds": [-6.9, -6.1, 5, 6.1, -5.6, -4.4],
+      "material": "chest"
+    },
+    {
+      "id": "chute-hook-marker",
+      "type": "box",
+      "bounds": [-10.7, -9.9, 9.4, 10.8, -14.2, -13.2],
+      "material": "silver"
+    },
+
+    {
+      "id": "secret-shaft-room",
+      "type": "room",
+      "bounds": [-14, -9, 0, 5, -12, -8],
+      "wall": 0.4,
+      "openSides": ["west", "east", "north", "south", "top"],
+      "floors": [{ "y": 5, "thickness": 0.5, "hole": [-12.5, -10.5, -11.5, -9.5] }],
+      "tag": "hidden"
+    },
+    {
+      "id": "secret-wall-door",
+      "type": "box",
+      "states": {
+        "closed": [-9.2, -8.6, 0, 2.8, -11.2, -8.8],
+        "open": [-9.2, -8.6, 2.8, 3.0, -11.2, -8.8]
+      },
+      "material": "secret",
+      "tag": "secret"
+    },
+    {
+      "id": "secret-ladder",
+      "type": "ladder",
+      "at": [-11.5, -10.5],
+      "y": [0, 5.4],
+      "width": 0.9,
+      "facing": "east",
+      "tag": "hidden"
+    },
+
+    {
+      "id": "guard-campfire",
+      "type": "box",
+      "bounds": [-3.6, -2.6, 0, 0.5, 0.8, 1.8],
+      "material": "chest"
+    },
+    {
+      "id": "guard-post",
+      "type": "box",
+      "bounds": [-4.4, -3.6, 0, 1.8, 2.2, 3.0],
+      "material": "iron"
+    },
+    {
+      "id": "skeleton-clue",
+      "type": "box",
+      "bounds": [-7.4, -6.6, 0, 0.35, -10.2, -9.4],
+      "material": "bone"
+    },
+
+    {
+      "id": "main-stairs-1",
+      "type": "stairs",
+      "from": [2, 0, 6],
+      "to": [2, 4, -4],
+      "width": 3.4,
+      "riser": 0.4
+    },
+    {
+      "id": "mid-landing",
+      "type": "box",
+      "bounds": [0.3, 14, 3.4, 4, -12, -4]
+    },
+    {
+      "id": "workshop-floor",
+      "type": "box",
+      "bounds": [5, 14, 3.4, 4, -4, 6]
+    },
+    {
+      "id": "workshop-wall-west",
+      "type": "wall",
+      "axis": "z",
+      "u": [-4, 6],
+      "y": [4, 7.6],
+      "v": [5, 5.6],
+      "openings": [
+        { "id": "workshop-door", "u": [-3, -0.5], "y": [4, 6.8] },
+        { "id": "workshop-window", "u": [1.5, 4.5], "y": [5, 6.8] }
+      ]
+    },
+    {
+      "id": "workshop-bench",
+      "type": "box",
+      "bounds": [11.6, 13.4, 4, 5, -1, 3.5],
+      "material": "wood"
+    },
+    {
+      "id": "stairs-2-run",
+      "type": "stairs",
+      "from": [1.5, 4, -8],
+      "to": [7.5, 8, -8],
+      "width": 3,
+      "riser": 0.4
+    },
+    {
+      "id": "upper-gate-landing",
+      "type": "box",
+      "bounds": [7.5, 13.5, 7.4, 8, -12, -6]
+    },
+    {
+      "id": "ravine-gate",
+      "type": "box",
+      "states": {
+        "closed": [8.5, 12.5, 8, 11.4, -12.6, -12.2],
+        "open": [8.5, 12.5, 11.4, 11.7, -12.6, -12.2]
+      },
+      "material": "iron"
+    },
+    {
+      "id": "ravine-apron",
+      "type": "box",
+      "bounds": [7.5, 13.5, 7.4, 8, -17, -12],
+      "material": "floor"
+    }
+  ],
+  "interactives": [
+    {
+      "id": "gate-lever",
+      "label": "Gatehouse lever",
+      "action": "Raises the iron ravine gate at the top of the east stairs.",
+      "at": [9.5, 4, 1],
+      "kind": "lever",
+      "opens": "ravine-gate",
+      "atStop": "workshop-stop"
+    },
+    {
+      "id": "secret-switch",
+      "label": "Concealed forge switch",
+      "action": "Slides open the false wall in the north alcove, revealing the ladder up to the collapsed upper cells.",
+      "at": [12.5, 4, 5],
+      "kind": "trigger",
+      "opens": "secret-wall-door",
+      "tag": "secret"
+    }
+  ],
+  "routes": [
+    {
+      "id": "main",
+      "kind": "main",
+      "points": [
+        [-7.5, 0, -0.2],
+        [-6, 0, -0.2],
+        [-1.5, 0, 2.5],
+        [-1.5, 0, 6.5],
+        [2, 0, 6.5],
+        [2, 0, 6],
+        [2, 4, -4],
+        [2, 4, -6],
+        [3.5, 4, -1.8],
+        [7.5, 4, -1.8],
+        [9.5, 4, 1],
+        [10.8, 4, 4.5],
+        [7.5, 4, -1.8],
+        [3.5, 4, -1.8],
+        [1.5, 4, -8],
+        [7.5, 8, -8],
+        [8.0, 8, -6.5],
+        [10.5, 8, -10],
+        [10.5, 8, -15]
+      ]
+    },
+    {
+      "id": "side-upper-cells",
+      "kind": "side",
+      "points": [
+        [10.8, 4, 4.5],
+        [9.5, 4, 1],
+        [7.5, 4, -1.8],
+        [3.5, 4, -1.8],
+        [2, 4, -4],
+        [2, 0, 6],
+        [-1.5, 0, 6.5],
+        [-6, 0, 6.5],
+        [-6, 0, -0.2],
+        [-6, 0, -10],
+        [-11.5, 0, -10],
+        [-11.5, 5, -10],
+        [-11.5, 5, -5],
+        [-7.2, 5, -5],
+        [-7.2, 5, -1.5],
+        [-7.2, 5, 2.5],
+        [-7.2, 5, 7]
+      ]
+    }
+  ],
+  "stops": [
+    {
+      "id": "your-cell",
+      "name": "Lower tier cell",
+      "text": "You wake in one of three lower cells cut into the cliff. Looking out and up, you spot the collapsed upper cell catwalk overhead and the ravine gate high on the far wall.",
+      "at": [-7.5, 0, -0.2],
+      "look": [10.5, 9.5, -12],
+      "route": "main",
+      "sees": [
+        { "target": "ravine-gate", "label": "Stop 1 sees the ravine gate up high" },
+        { "target": "guard-campfire", "label": "Stop 1 sees the campfire in the court" }
+      ]
+    },
+    {
+      "id": "campfire-court",
+      "name": "Campfire court",
+      "text": "Past the guard at the fire, the grand stair climbs east toward the gatehouse, while a shadowed alcove runs north beside the cliff wall where a skeleton faces dead stone.",
+      "at": [-1.5, 0, 2.5],
+      "look": [-6.5, 5.6, -5],
+      "route": "main",
+      "sees": [
+        { "target": "upper-chest", "label": "Court sees the chest in the collapsed upper cell" },
+        { "target": "skeleton-clue", "label": "Court sees the skeleton in the north alcove" }
+      ]
+    },
+    {
+      "id": "workshop-stop",
+      "name": "Under-stair workshop",
+      "text": "The gatehouse workshop holds the lever for the ravine gate. Through the west window you look straight across at the broken upper catwalk; behind the bench sits a hidden forge switch.",
+      "at": [9.5, 4, 1],
+      "look": [-8, 5.4, 2],
+      "route": "main",
+      "sees": [
+        {
+          "target": "upper-catwalk-south",
+          "label": "Workshop window sees the broken upper catwalk"
+        }
+      ]
+    },
+    {
+      "id": "ravine-gate-stop",
+      "name": "Gate to the ravine",
+      "text": "From the top landing by the open ravine gate, look back over the court: both tiers of cells and the campfire sit spread out below you.",
+      "at": [8.0, 8, -6.5],
+      "look": [-3, 1.5, 1],
+      "route": "main",
+      "kind": "shortcut",
+      "sees": [
+        { "target": "guard-campfire", "label": "Ravine landing looks back to the campfire" },
+        { "target": "upper-catwalk-south", "label": "Ravine landing sees the upper cell tier" }
+      ]
+    },
+    {
+      "id": "upper-cells-stop",
+      "name": "Collapsed upper tier",
+      "text": "The hidden wall and ladder bring you out onto the ruined upper cells above the campfire. Jump the 3 m gap in the broken catwalk, claim the chest, and notice the barred high chute in the north cliff for later.",
+      "at": [-7.2, 5, -5],
+      "look": [-10.3, 10.1, -13.7],
+      "route": "side-upper-cells",
+      "kind": "secret",
+      "sees": [
+        { "target": "upper-chest", "label": "Upper tier reaches the chest" },
+        { "target": "chute-hook-marker", "label": "Upper tier sees the high cliff chute hook" }
+      ]
+    }
+  ],
+  "lights": [
+    { "id": "light-cell", "at": [-12.5, 2.2, 0.5], "color": "#ffaa55", "range": 8 },
+    { "id": "light-campfire", "at": [-3.1, 1.2, 1.3], "color": "#ff8833", "range": 14 },
+    { "id": "light-workshop", "at": [10.5, 6.4, 1], "color": "#ffbb66", "range": 12 },
+    { "id": "light-upper-cell", "at": [-11.5, 7.2, -5], "color": "#ffcc77", "range": 9 },
+    { "id": "light-ravine-gate", "at": [10.5, 10.2, -14], "color": "#99bbff", "range": 16 }
+  ],
+  "views": [
+    { "id": "above", "label": "Overview", "mode": "above", "lit": false, "secrets": true },
+    {
+      "id": "above-lit",
+      "label": "Overview (lit)",
+      "mode": "above",
+      "lit": true,
+      "secrets": false
+    },
+    {
+      "id": "stop-1",
+      "label": "Lower tier cell",
+      "mode": "walk",
+      "stop": "your-cell",
+      "lit": true
+    },
+    {
+      "id": "stop-2",
+      "label": "Campfire court",
+      "mode": "walk",
+      "stop": "campfire-court",
+      "lit": true
+    },
+    {
+      "id": "stop-3",
+      "label": "Under-stair workshop",
+      "mode": "walk",
+      "stop": "workshop-stop",
+      "lit": true
+    },
+    {
+      "id": "stop-4",
+      "label": "Gate to the ravine",
+      "mode": "walk",
+      "stop": "ravine-gate-stop",
+      "lit": true
+    },
+    {
+      "id": "stop-5",
+      "label": "Collapsed upper tier",
+      "mode": "walk",
+      "stop": "upper-cells-stop",
+      "lit": true
+    }
+  ]
+}

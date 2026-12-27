@@ -1,0 +1,94 @@
+import { readdirSync, readFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { agentHost } from "@soleone/agent-host";
+import type { Plugin } from "vite-plus";
+import type { Area } from "../area/types.ts";
+import { checkSlug } from "../story/checkDraft.ts";
+import { storyStore } from "../story/store.ts";
+import type { View } from "../story/types.ts";
+import { instructions, storyTools } from "./tools.ts";
+
+const root = resolve(import.meta.dirname, "../..");
+const dataFolder = process.env.DATA ?? join(homedir(), "data");
+
+function levelsIn(folder: string) {
+  const read = (id: string) => {
+    checkSlug(id, "A level");
+    return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8")) as Area;
+  };
+  return {
+    read,
+    list: () =>
+      readdirSync(folder)
+        .filter((file) => file.endsWith(".json") && !file.endsWith(".notes.json"))
+        .map((file) => read(file.slice(0, -".json".length)))
+        .map(({ id, title }) => ({ id, title })),
+  };
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+function send(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+/** Serves the storyboards and runs the agent beside them, while the app runs locally. */
+export function agentPlugin(): Plugin {
+  return {
+    name: "level-design-agent",
+    apply: "serve",
+    configureServer(server) {
+      const stories = storyStore(join(root, "storyboards"));
+      let view: View = { page: "story" };
+      const agent = agentHost({
+        folder: join(dataFolder, "apps/level-design/agent"),
+        instructions,
+        tools: storyTools({ stories, levels: levelsIn(join(root, "areas")), view: () => view }),
+      });
+      server.httpServer?.on("close", () => agent.stop());
+
+      const full = (id: string) => ({ story: stories.read(id), canUndo: stories.canUndo(id) });
+      const actions: Record<string, (id: string, body: unknown) => unknown> = {
+        "GET /api/stories": () => stories.list().map(({ id, title }) => ({ id, title })),
+        "GET /api/story": (id) => full(id),
+        "POST /api/story/undo": (id) => {
+          stories.undo(id);
+          return full(id);
+        },
+        "POST /api/story/pick": (id, body) => {
+          stories.pick(id, (body as { draft: string }).draft);
+          return full(id);
+        },
+        "POST /api/view": (_id, body) => {
+          view = body as View;
+          return {};
+        },
+      };
+
+      server.middlewares.use(async (req, res, next) => {
+        const url = new URL(req.url ?? "/", "http://localhost");
+        const action = actions[`${req.method} ${url.pathname}`];
+        const forAgent = url.pathname.startsWith("/api/agent/");
+        if (!action && !forAgent) return next();
+        // Another website can't send JSON here without the browser asking first.
+        if (req.method !== "GET" && !req.headers["content-type"]?.startsWith("application/json")) {
+          return send(res, 415, { error: "Send JSON" });
+        }
+        if (forAgent) return agent.handle("/api/agent/", req, res);
+        try {
+          const body = req.method === "GET" ? undefined : await readJson(req);
+          send(res, 200, action(url.searchParams.get("id") ?? "", body));
+        } catch (error) {
+          send(res, 400, { error: (error as Error).message });
+        }
+      });
+    },
+  };
+}

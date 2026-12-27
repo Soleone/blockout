@@ -19,6 +19,10 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - Sketches point out what can be interacted with, such as "this lever opens the shortcut", from the first stage.
 - Compare different area versions side by side directly in the app (to pick, adjust, or mix them and test right away with notes), rather than opening separate standalone HTML files.
 
+- Storyboards come before levels, in the same app: what the player does, from where to where, where the way splits, and the pacing. An agent quickly makes a few different drafts, Soleone picks one and goes into detail.
+- An agent chat inside the app, as in Supplydrop, so these talks happen beside the storyboard and not in a coding session.
+- For the SoulsLoop opening: "The same night twice", which also introduces the time loop. Open: how the cell's tutorial (journal, hammer, crate, key) changes. The questions are kept in the storyboard itself.
+
 ## Proposed, not decided
 
 ### Stages

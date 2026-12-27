@@ -1,6 +1,6 @@
 # level-design specification
 
-TODO: two or three sentences on what the app is.
+An app to design game levels with an agent. It starts with a storyboard: what the player does, where the way splits and how it feels. Then areas are sketched in 3D, walked, noted on and exported to Unreal.
 
 This spec says what the app does. It doesn't say how it is built, what is proven where, or why every decision was made; that lives in docs/.
 
@@ -25,6 +25,7 @@ Rules live in one file per area, listed here. This README only explains the form
 | ----------------------------- | ----------------------------------------- |
 | [Annotations](annotations.md) | Spot notes, agent workflow, before/after  |
 | [Area](area.md)               | Area format, headless checks, HTML export |
+| [Story](story.md)             | Storyboards and the agent beside them     |
 | [Theme](theme.md)             | Picking a theme                           |
 | [Unreal](unreal.md)           | Exporting areas to Unreal Engine          |
 

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig, lazyPlugins } from "vite-plus";
+import { agentPlugin } from "./src/agent/vitePlugin";
 import { annotationsPlugin } from "./src/annotations/vitePlugin";
 import { BUILTIN_THEMES } from "./src/components/soleone/theme/palettes";
 import { themePlugin } from "./src/components/soleone/theme-vite";
@@ -39,10 +40,13 @@ export default defineConfig({
       storageKey: THEME_STORAGE_KEY,
     }),
     annotationsPlugin(),
+    agentPlugin(),
   ]),
   resolve: { alias: { "@": resolve(import.meta.dirname, "./src") } },
   staged: { "*": "vp check --fix" },
-  fmt: { ignorePatterns: ["CHANGELOG.md", "docs/**", "sketches/**", ...vendored] },
+  fmt: {
+    ignorePatterns: ["CHANGELOG.md", "docs/**", "sketches/**", "storyboards/**", ...vendored],
+  },
   lint: {
     plugins: ["react", "typescript", "oxc", "unicorn"],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }, "@shadcn/lint"],

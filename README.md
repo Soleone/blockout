@@ -1,6 +1,17 @@
 # Level Design
 
-A tool for designing game levels with agents: they draft an area in one small JSON file, you review it as an interactive 3D sketch, and once approved it goes into Unreal Engine. Not tied to one game.
+A tool for designing game levels with agents. It starts with a storyboard: what the player does, where they go and how it feels. Then agents draft an area in one small JSON file, you review it as an interactive 3D sketch, and once approved it goes into Unreal Engine. Not tied to one game.
+
+## Work on the story
+
+```sh
+pnpm install
+pnpm dev
+```
+
+The **Story** page shows a storyboard's drafts side by side. Open one to see its moments, and open a moment to see it step by step. The **Agent** button opens a chat that sees what you have open: tell it an idea, ask for three drafts, or have it work out a moment. It keeps your ideas and open questions in the notes, and **Undo** takes back its changes one by one.
+
+It uses the sign-in of Claude Code or Pi on this computer. It can change storyboards and read levels, nothing else. Storyboards are files in `storyboards/`; chats are kept in `$DATA/apps/level-design/agent`.
 
 ## Open an area in the viewer
 
@@ -9,7 +20,7 @@ pnpm install
 pnpm dev
 ```
 
-This opens **The Sunken Bell** (`areas/sunken-bell.json`) by default. Use **Open area** to load any other area JSON file, **From above / Walk it / Light / Secrets** to inspect it, **T** for themes, and **Export HTML** to save a standalone single-file page you can share.
+The **Levels** page opens **The Sunken Bell** (`areas/sunken-bell.json`) by default. Use **Open area** to load any other area JSON file, **From above / Walk it / Light / Secrets** to inspect it, **T** for themes, and **Export HTML** to save a standalone single-file page you can share.
 
 ## Check an area and save views (for agents)
 

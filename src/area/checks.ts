@@ -343,8 +343,31 @@ function checkRoutesAndGeometry(
     for (let i = 0; i < route.points.length - 1; i++) {
       const a = route.points[i];
       const b = route.points[i + 1];
-      if (isLiftSegment(a, b, area.interactives) || isLadderSegment(a, b, expanded)) {
-        gapStart = null;
+      const lift = isLiftSegment(a, b, area.interactives);
+      const ladder = !lift && isLadderSegment(a, b, expanded);
+      if (lift || ladder) {
+        if (gapStart !== null) {
+          const gapDist = dist2XZ(gapStart, a);
+          gapIssues.push(
+            `${route.id}: unclosed ${gapDist.toFixed(1)} m gap before ${lift ? "lift" : "ladder"} near [${Math.round(a[0])},${Math.round(a[1])},${Math.round(a[2])}]`,
+          );
+          gapStart = null;
+        }
+        if (ladder) {
+          const boxes = activeBoxes(expanded, opened);
+          const bottom = a[1] <= b[1] ? a : b;
+          const top = a[1] <= b[1] ? b : a;
+          if (hasSupport(bottom, boxes, area.interactives, player) === null) {
+            gapIssues.push(
+              `${route.id}: ladder bottom has no floor support near [${Math.round(bottom[0])},${Math.round(bottom[1])},${Math.round(bottom[2])}]`,
+            );
+          }
+          if (hasSupport(top, boxes, area.interactives, player) === null) {
+            gapIssues.push(
+              `${route.id}: ladder top has no floor support near [${Math.round(top[0])},${Math.round(top[1])},${Math.round(top[2])}]`,
+            );
+          }
+        }
         prevWasSupported = false;
         continue;
       }
@@ -397,7 +420,7 @@ function checkRoutesAndGeometry(
         }
 
         // Body obstruction and headroom checks
-        const r = player.radius * 0.85;
+        const r = player.radius;
         const baseY = groundY ?? pos[1];
         const torsoBox: Bounds = [
           pos[0] - r,
@@ -427,6 +450,14 @@ function checkRoutesAndGeometry(
           }
         }
       }
+    }
+
+    if (gapStart !== null) {
+      const end = route.points[route.points.length - 1];
+      const gapDist = dist2XZ(gapStart, end);
+      gapIssues.push(
+        `${route.id}: unclosed ${gapDist.toFixed(1)} m gap at route end near [${Math.round(end[0])},${Math.round(end[1])},${Math.round(end[2])}]`,
+      );
     }
   }
 

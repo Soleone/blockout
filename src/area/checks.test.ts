@@ -79,6 +79,109 @@ describe("area format and headless checks", () => {
     expect(checkArea(blockedRoute).checks.find((c) => c.id === "geo:obstruction")?.ok).toBe(false);
   });
 
+  test("area.traversal: catches unclosed gaps before ladders/lifts, unsupported ladder ends, and full-radius grazing", () => {
+    // 1. Unclosed void right before a ladder (removing secret-room's y=0 floor)
+    const noSecretFloor = loadSunkenBell();
+    const secretRoom = noSecretFloor.pieces.find((p) => p.id === "secret-room");
+    if (secretRoom && secretRoom.type === "room") {
+      secretRoom.floors = secretRoom.floors?.filter((f) => f.y !== 0);
+    }
+    const noFloorGap = checkArea(noSecretFloor).checks.find((c) => c.id === "geo:gaps");
+    expect(noFloorGap?.ok).toBe(false);
+    expect(noFloorGap?.detail).toContain("before ladder");
+
+    // 2. Unclosed void right before a lift
+    const voidBeforeLift: Area = {
+      id: "void-lift",
+      title: "Void before lift",
+      brief: "Test area",
+      pieces: [{ id: "start-pad", type: "box", bounds: [-2, 2, -1, 0, -2, 2] }],
+      interactives: [
+        {
+          id: "lift-1",
+          label: "Lift",
+          action: "Goes up",
+          at: [5, 0, 0],
+          to: [5, 6, 0],
+          kind: "lift",
+        },
+      ],
+      routes: [
+        {
+          id: "main",
+          kind: "main",
+          points: [
+            [0, 0, 0],
+            [5, 0.7, 0],
+            [5, 6, 0],
+          ],
+        },
+      ],
+      stops: [],
+      lights: [],
+    };
+    const liftGap = checkArea(voidBeforeLift).checks.find((c) => c.id === "geo:gaps");
+    expect(liftGap?.ok).toBe(false);
+    expect(liftGap?.detail).toContain("before lift");
+
+    // 3. Ladder top ending over an open floor cutout
+    const ladderTopInHole = loadSunkenBell();
+    const sideRoute = ladderTopInHole.routes.find((r) => r.id === "side");
+    if (sideRoute) {
+      const idx = sideRoute.points.findIndex(
+        (pt) => pt[0] === 4.7 && pt[1] === 12 && pt[2] === -21,
+      );
+      sideRoute.points[idx] = [4.7, 12, -20];
+    }
+    const topGap = checkArea(ladderTopInHole).checks.find((c) => c.id === "geo:gaps");
+    expect(topGap?.ok).toBe(false);
+    expect(topGap?.detail).toContain("ladder top has no floor support");
+
+    // 4. Ladder bottom with no floor support (descending into a void)
+    const ladderBottomVoid: Area = {
+      id: "void-ladder-bottom",
+      title: "Void ladder bottom",
+      brief: "Test area",
+      pieces: [
+        { id: "upper-pad", type: "box", bounds: [-2, 2, 5.5, 6, -2, 2] },
+        { id: "lad-1", type: "ladder", at: [0, 0], y: [0, 6] },
+      ],
+      interactives: [],
+      routes: [
+        {
+          id: "main",
+          kind: "main",
+          points: [
+            [0, 6, 0],
+            [0, 0, 0],
+          ],
+        },
+      ],
+      stops: [],
+      lights: [],
+    };
+    const bottomGap = checkArea(ladderBottomVoid).checks.find((c) => c.id === "geo:gaps");
+    expect(bottomGap?.ok).toBe(false);
+    expect(bottomGap?.detail).toContain("ladder bottom has no floor support");
+
+    // 5. Full player.radius (0.35 m) catches torso and headroom grazes that 0.85*radius missed (0.32 m from centerline)
+    const torsoGraze = loadSunkenBell();
+    torsoGraze.pieces.push({
+      id: "narrow-post",
+      type: "box",
+      bounds: [-8, -7, 18, 20, 11.82, 12.2],
+    });
+    expect(checkArea(torsoGraze).checks.find((c) => c.id === "geo:obstruction")?.ok).toBe(false);
+
+    const headGraze = loadSunkenBell();
+    headGraze.pieces.push({
+      id: "narrow-eave",
+      type: "box",
+      bounds: [-8, -7, 19.4, 20, 11.82, 12.2],
+    });
+    expect(checkArea(headGraze).checks.find((c) => c.id === "geo:headroom")?.ok).toBe(false);
+  });
+
   test("area.export: generates a self-contained single-file HTML sketch with embedded checks", () => {
     const html = exportAreaHtml(loadSunkenBell());
     expect(html).toContain("<!DOCTYPE html>");

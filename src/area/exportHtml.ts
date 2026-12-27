@@ -1,4 +1,5 @@
-import { checkArea } from "./checks.ts";
+import { MATERIAL_TINT, LIT_COLORS } from "./palette.ts";
+import { checkArea, locateOnRoute } from "./checks.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, PlayerSpec } from "./types.ts";
 
@@ -28,7 +29,13 @@ export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): str
   const report = checkArea(area, options.player);
   const threeUrl = options.threeModuleUrl ?? "https://esm.sh/three@0.188.0";
 
+  const main = area.routes.find((r) => r.kind === "main") ?? area.routes[0];
   const payload = {
+    stopPositions: area.stops.map((stop) =>
+      main && (!stop.route || stop.route === main.id)
+        ? (locateOnRoute(main, stop.at, area.interactives, expanded)?.rawDist ?? null)
+        : null,
+    ),
     area,
     expanded: {
       boxes: expanded.boxes,
@@ -103,8 +110,8 @@ if (params.get('shot') === '1') document.body.classList.add('shot');
 
 const R = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 R.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 0.85;
-R.shadowMap.enabled = true; R.shadowMap.type = T.PCFSoftShadowMap;
+R.toneMapping = T.ACESFilmicToneMapping; R.toneMappingExposure = 1.18;
+R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap;
 el.append(R.domElement);
 
 const S = new T.Scene(), cam = new T.PerspectiveCamera(45, 1, 0.08, 300);
@@ -112,8 +119,8 @@ let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 const inkLine = new T.LineBasicMaterial({ toneMapped: false, transparent: true });
 const secLine = new T.LineBasicMaterial({ toneMapped: false, depthTest: false, transparent: true });
 const plain = new T.MeshBasicMaterial({ vertexColors: true, toneMapped: false, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
-const tint = { floor: 0, secret: 0, iron: 0.75, wood: 0.2, bone: -0.12, silver: -0.12, chest: 0.25, step: 0, stone: 0 };
-const litCol = { floor: '#4a5552', iron: '#24282a', wood: '#6e4e34', bone: '#d8d2bd', silver: '#dfe8ee', chest: '#7a5230' };
+const tint = ${safeJson(MATERIAL_TINT)};
+const litCol = ${safeJson(LIT_COLORS)};
 const shapes = [], near = [], xr = [], stateful = [];
 
 function pencil(g, mat, m) {
@@ -163,49 +170,49 @@ const routeLines = area.routes.map(r => {
     new T.LineDashedMaterial({ toneMapped: false, dashSize: 0.8, gapSize: r.kind === 'main' ? 0.35 : 0.7, depthTest: false, transparent: true }));
   l.computeLineDistances(); S.add(l); return { kind: r.kind, l };
 });
-const sun = new T.DirectionalLight('#a9c4e6', 1.5); sun.position.set(16,46,20); sun.castShadow = true;
-sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-32,right:32,top:32,bottom:-32,far:110});
-sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; S.add(sun, new T.HemisphereLight('#7d93ad','#2b2c28',0.5));
+const bounds=new T.Box3();
+for (const {m} of shapes) bounds.expandByObject(m);
+const center=bounds.getCenter(new T.Vector3()), radius=Math.max(5,bounds.getSize(new T.Vector3()).length()/2);
+const sun = new T.DirectionalLight('#c9e2ff', 2.6);
+sun.target.position.copy(center); sun.position.copy(center).addScaledVector(new T.Vector3(.65,1,.48),radius*1.5); sun.castShadow=true;
+sun.shadow.mapSize.set(2048,2048); Object.assign(sun.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,far:radius*4});
+sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.05; S.add(sun.target,sun, new T.HemisphereLight('#b7d5ff','#947663',1.45));
+const emitters=[];
 for (const lt of area.lights) {
-  const pt = new T.PointLight(lt.color || '#ff9a45', 1.7, lt.range || 14, 1.5); pt.position.set(...lt.at);
-  const f = new T.Mesh(new T.SphereGeometry(0.16, 8, 6), new T.MeshBasicMaterial({ color: '#ffd08a' })); f.position.copy(pt.position); S.add(pt, f);
+  const pt = new T.PointLight(lt.color || '#ff9a45', 22, lt.range || 14, 1.5); pt.position.set(...lt.at);
+  const f = new T.Mesh(new T.SphereGeometry(0.16, 8, 6), new T.MeshBasicMaterial({ color: lt.color || '#ffd08a',toneMapped:false })); f.position.copy(pt.position); S.add(pt, f); emitters.push(f);
 }
 
 const V = p => new T.Vector3(...p);
 const mainR = area.routes.find(r => r.kind === 'main') || area.routes[0];
 const pts = (mainR ? mainR.points : [[0,0,0]]).map(V), acc = [0];
 for (let i = 1; i < pts.length; i++) acc.push(acc[i-1] + pts[i].distanceTo(pts[i-1]));
-const total = Math.max(0.01, acc.at(-1)), EYE = 1.75;
+const total = Math.max(0.01, acc.at(-1)), EYE = report.player.eyeHeight;
 const spot = s => { s = Math.max(0, Math.min(total, s)); let i = 1; while (i < acc.length-1 && acc[i] < s) i++; return pts[i-1].clone().lerp(pts[i], (s-acc[i-1])/Math.max(1e-5, acc[i]-acc[i-1])); };
-const stops = area.stops.map(st => {
-  if (st.route !== mainR?.id) return { st, s: null };
-  let best = 0, err = 1e9; const t = V(st.at);
-  pts.forEach((p, i) => { const d = p.distanceTo(t); if (d < err) { err = d; best = acc[i]; } });
-  return { st, s: err < 1.5 ? best : null };
-});
-
-let mode = 'above', isLit = false, secrets = true, hidePins = params.get('pins') === '0', sel = 0;
+const stops=area.stops.map((st,i)=>({st,s:DATA.stopPositions[i]}));
+let mode = 'above', isLit = params.get('light') === '1', secrets = true, hidePins = params.get('pins') === '0', sel = 0;
 let pos = stops[0]?.s ?? 0, offWay = stops[0]?.s === null ? stops[0].st : null;
-let yaw = area.overview?.yaw ?? 0.62, pitch = area.overview?.pitch ?? 0.62, dist = area.overview?.dist ?? 66;
-let target = V(area.overview?.target ?? [0, 10, 0]), ly = 0, lp = 0, drag = null, tap = null;
+let yaw = area.overview?.yaw ?? 0.62, pitch = area.overview?.pitch ?? 0.62, dist = area.overview?.dist ?? radius*3;
+let target = area.overview?V(area.overview.target):center.clone(), ly = 0, lp = 0, drag = null, tap = null;
 const ray = new T.Raycaster(), r2 = n => Math.round(n * 100) / 100;
 const nKey = 'level-design:notes:' + area.id;
 let notes = []; try { notes = JSON.parse(localStorage.getItem(nKey) || '[]'); if (!Array.isArray(notes)) notes = []; } catch {}
 let notePins = [], draftPick = null;
 
-const pins = stops.map(({ st }, i) => { const p = document.createElement('button'); p.className = 'pin ' + (st.kind || ''); p.textContent = i + 1; p.title = st.name; p.onclick = () => pick(i); el.append(p); return p; });
+const pins = stops.map(({ st }, i) => { const p = document.createElement('button'); p.className = 'pin ' + (['main','secret','shortcut'].includes(st.kind)?st.kind:''); p.textContent = i + 1; p.title = st.name; p.onclick = () => pick(i); el.append(p); return p; });
 const badges = area.interactives.map(inter => { const b = document.createElement('div'); b.className = 'badge ' + (inter.tag || ''); b.textContent = inter.label; el.append(b); return { inter, b }; });
-$('list').innerHTML = stops.map(({ st }, i) => '<li class="' + (st.kind || '') + '"><button data-i="' + i + '"><b>' + (i+1) + '. ' + st.name + '</b><span>' + st.text + '</span></button></li>').join('');
+function text(value) { const span=document.createElement('span'); span.textContent=value; return span.innerHTML; }
+$('list').innerHTML = stops.map(({ st }, i) => '<li class="' + (['main','secret','shortcut'].includes(st.kind)?st.kind:'') + '"><button data-i="' + i + '"><b>' + (i+1) + '. ' + text(st.name) + '</b><span>' + text(st.text) + '</span></button></li>').join('');
 $('list').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
-$('inter').innerHTML = area.interactives.map(i => '<div><b>' + i.label + '</b>: <span>' + i.action + '</span></div>').join('');
-$('checks').innerHTML = report.checks.map(c => '<div><dt>' + c.label + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + c.detail + '</dd></div>').join('');
+$('inter').innerHTML = area.interactives.map(i => '<div><b>' + text(i.label) + '</b>: <span>' + text(i.action) + '</span></div>').join('');
+$('checks').innerHTML = report.checks.map(c => '<div><dt>' + text(c.label) + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + text(c.detail) + '</dd></div>').join('');
 
 function css(v) { const s = document.createElement('i'); s.style.color = 'var(' + v + ')'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return new T.Color(c); }
 function paint() {
   const bg = css('--bg'), ink = css('--ink'), dark = bg.r < 0.3;
-  S.background = isLit ? new T.Color('#141d26') : bg;
-  S.fog = isLit ? new T.Fog('#141d26', mode === 'above' ? 60 : 14, mode === 'above' ? 130 : 75) : null;
-  inkLine.color = isLit ? new T.Color('#0c1013') : ink; inkLine.opacity = isLit ? 0.35 : 0.8;
+  S.background = isLit ? new T.Color('#253344') : bg;
+  S.fog = isLit ? new T.Fog('#36495f', mode === 'above' ? dist : 6, mode === 'above' ? dist+radius*4 : Math.max(45,radius*1.9)) : null;
+  inkLine.color = isLit ? new T.Color('#0c1013') : ink; inkLine.opacity = isLit ? 0.16 : dark ? 0.52 : 0.7;
   secLine.color = css('--secret');
   routeLines.forEach(r => r.l.material.color = css(r.kind === 'main' ? '--way' : '--secret'));
   for (const { m, k, lit } of shapes) {
@@ -213,12 +220,13 @@ function paint() {
     const c = m.geometry.attributes.color, n = m.geometry.attributes.normal;
     for (let i = 0; i < c.count; i++) {
       const s = (n.getY(i) > 0.5 ? 0 : Math.abs(n.getX(i)) > 0.5 ? 0.13 : 0.24) + (n.getY(i) < -0.5 ? 0.12 : 0) + (tint[k] || 0) * 0.8 + (k === 'floor' ? 0.09 : 0);
-      const f = bg.clone().lerp(new T.Color(dark ? '#000' : '#33424a'), Math.max(0, s));
-      if (s <= 0) f.lerp(new T.Color('#fff'), dark ? 0.13 : 0.5);
+      const f = (dark?bg.clone().lerp(new T.Color('#a2b3cb'),.19):bg.clone()).lerp(new T.Color(dark ? '#080b12' : '#33424a'), Math.max(0,Math.min(1,s*(dark?2.6:1.4))));
+      if (s <= 0) f.lerp(new T.Color('#fff'), dark ? 0.09 : 0.5);
       c.setXYZ(i, f.r, f.g, f.b);
     }
     c.needsUpdate = true;
   }
+  emitters.forEach(f=>f.visible=isLit);
   S.traverse(o => { if (o.isLight) o.visible = isLit; });
   draw();
 }
@@ -244,7 +252,7 @@ function draw() {
     const g = a.sub(e).normalize(), y = Math.atan2(g.x, g.z) + ly, p = Math.max(-1.5, Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, g.y))) + lp));
     cam.position.copy(e); cam.lookAt(e.x + Math.sin(y)*Math.cos(p), e.y + Math.sin(p), e.z + Math.cos(y)*Math.cos(p));
   } else {
-    cam.fov = 38; const d = dist * Math.max(1, 1.15 * h / w);
+    cam.fov = 38; const d = dist * Math.max(1.23, 1.32 * h / w);
     cam.position.set(target.x + Math.sin(yaw)*Math.cos(pitch)*d, target.y + Math.sin(pitch)*d, target.z + Math.cos(yaw)*Math.cos(pitch)*d);
     cam.lookAt(target);
   }
@@ -274,7 +282,7 @@ function renderNotes() {
     const p = document.createElement('button'); p.className = 'npin'; p.textContent = 'N' + (i+1); p.title = note.text;
     el.append(p); return { note, p };
   });
-  $('notesList').innerHTML = notes.length ? notes.map((n, i) => '<div class="note-item"><div class="note-meta">N' + (i+1) + ' · ' + (n.pieceId || 'spot') + ' [' + n.point.join(', ') + ']</div><div>' + n.text.replace(/</g,'&lt;') + '</div></div>').join('') : '<div class="note-meta">Click or tap a spot on the sketch to leave a note.</div>';
+  $('notesList').innerHTML = notes.length ? notes.map((n, i) => '<div class="note-item"><div class="note-meta">N' + (i+1) + ' · ' + text(n.pieceId || 'spot') + ' [' + text(n.point.join(', ')) + ']</div><div>' + text(n.text) + '</div></div>').join('') : '<div class="note-meta">Click or tap a spot on the sketch to leave a note.</div>';
   draw();
 }
 function formatNotes() {
@@ -309,7 +317,7 @@ function pickSpot(cx, cy) {
   $('draft').classList.add('on'); $('draftText').focus();
 }
 function mark(i) { sel = i; [...$('list').children].forEach((l, k) => l.classList.toggle('on', k === i)); pins.forEach((p, k) => p.classList.toggle('on', k === i)); }
-function pick(i) { mark(i); const entry = stops[i]; ly = lp = 0; offWay = entry.s === null ? entry.st : null; if (entry.s !== null) pos = entry.s; $('s').value = pos / total * 1000; draw(); }
+function pick(i) { mark(i); const entry = stops[i]; ly = lp = 0; offWay = entry.s === null ? entry.st : null; if (entry.s !== null) pos = entry.s; $('s').value = pos / total * 1000; setMode('walk'); }
 function setMode(m) { mode = m; $('above').setAttribute('aria-pressed', m === 'above'); $('walk').setAttribute('aria-pressed', m === 'walk'); ly = lp = 0; paint(); }
 $('above').onclick = () => setMode('above'); $('walk').onclick = () => setMode('walk');
 $('light').onclick = () => { isLit = !isLit; $('light').setAttribute('aria-pressed', isLit); paint(); };
@@ -345,7 +353,9 @@ if (viewDef) {
   if (viewDef.stop) { const idx = stops.findIndex(x => x.st.id === viewDef.stop); if (idx >= 0) pick(idx); }
   mode = viewDef.mode;
 }
-mark(sel); renderNotes(); paint();
+$('light').setAttribute('aria-pressed', isLit);
+$('xray').setAttribute('aria-pressed', secrets);
+mark(sel); renderNotes(); setMode(mode);
 new ResizeObserver(draw).observe(el);
 </script></body></html>`;
 }

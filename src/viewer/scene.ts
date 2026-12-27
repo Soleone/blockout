@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { locateOnRoute } from "@/area/checks.ts";
+import { MATERIAL_TINT, LIT_COLORS } from "@/area/palette.ts";
 import { expandArea } from "@/area/expand.ts";
 import type { Area, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
 import {
@@ -64,29 +65,6 @@ interface IndexedStop {
 }
 
 const EYE_HEIGHT = 1.75;
-
-const MATERIAL_TINT: Record<string, number> = {
-  floor: 0,
-  secret: 0,
-  iron: 0.75,
-  wood: 0.2,
-  bone: -0.12,
-  silver: -0.12,
-  chest: 0.25,
-  step: 0,
-  stone: 0,
-};
-
-const LIT_COLORS: Record<string, string> = {
-  floor: "#647672",
-  step: "#b1a798",
-  stone: "#8d9198",
-  iron: "#24282a",
-  wood: "#6e4e34",
-  bone: "#d8d2bd",
-  silver: "#dfe8ee",
-  chest: "#7a5230",
-};
 
 function v3(p: Vec3): THREE.Vector3 {
   return new THREE.Vector3(p[0], p[1], p[2]);

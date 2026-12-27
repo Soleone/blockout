@@ -33,6 +33,13 @@ export const pickDraft = (id: string, draft: string) => call<OpenStory>(at("/pic
 export const unpickDraft = (id: string) => call<OpenStory>(at("/unpick", id), {});
 export const duplicateDraft = (id: string, draft: string, title?: string) =>
   call<OpenStory & { variantId: string }>(at("/duplicate", id), { draft, title });
+export const linkLevel = (
+  id: string,
+  gameId: string,
+  draft: string,
+  moment: string,
+  level: string,
+) => call<OpenStory>(at("/link-level", id), { gameId, draft, moment, level });
 export const expandBeat = (id: string, draft: string, beatId: string, gameId?: string) =>
   call<{ childId: string }>(at("/expand-beat", id), { draft, beatId, gameId });
 export const reportView = (view: View) => call("/api/view", view);

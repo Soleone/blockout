@@ -11,7 +11,7 @@ pnpm dev
 
 The **Story** page shows a storyboard's drafts side by side. Open one to see its moments, and open a moment to see it step by step. The **Agent** button opens a chat that sees what you have open: tell it an idea, ask for three drafts, or have it work out a moment. It keeps your ideas and open questions in the notes, and **Undo** takes back its changes one by one.
 
-It uses the sign-in of Claude Code or Pi on this computer. It can change storyboards and read levels and their open spot notes. Ask it to “sketch this moment in 3D” or “show a revision based on my notes”. Compare the temporary sketches, choose a destination and click **Keep sketch** to save a new level or variant. The agent cannot overwrite a level or lock a choice. Reloading drops unsaved previews.
+It uses the sign-in of Claude Code or Pi on this computer. It can change storyboards and read levels and their open spot notes. Ask it to “sketch this moment in 3D” or “show a revision based on my notes”. Compare the temporary sketches, choose a destination and click **Keep sketch** to save a new level or variant. The agent cannot overwrite a level or lock a choice. Reloading drops unsaved previews. To link a saved sketch, open the storyboard beat and choose its variant under **Link a 3D sketch**. Click **Open 3D level** to return to that exact draft. Storyboard Undo reverses a link change.
 
 ## Where data is stored
 

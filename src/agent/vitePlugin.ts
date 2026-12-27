@@ -154,6 +154,20 @@ export function agentPlugin(): Plugin {
           workspace.addStoryToGame(gameId, storyId);
           return { storyId };
         },
+        "POST /api/story/link-level": (id, body) => {
+          const { gameId, draft, moment, level } = body as {
+            gameId: string;
+            draft: string;
+            moment: string;
+            level: string;
+          };
+          const game = workspace.listGames().find((g) => g.id === gameId);
+          if (!game?.stories.includes(id)) throw new Error("Storyboard is not in this game");
+          if (level !== "" && !game.levels.some((l) => l.variants.some((v) => v.id === level)))
+            throw new Error("Choose a sketch from this game");
+          stories.changeDraft(id, draft, { moments: [{ id: moment, level: level || undefined }] });
+          return full(id);
+        },
         "POST /api/story/undo": (id) => {
           stories.undo(id);
           return full(id);

@@ -175,3 +175,18 @@ test("story.nesting: expanding a beat creates a linked child storyboard seeded f
   const parentBeat = draftIn(stories).moments.find((m) => m.id === "entry");
   expect(parentBeat?.storyboard).toBe(childId);
 });
+
+test("story.detail: linking a beat to a saved variant and unlinking are undoable", () => {
+  const stories = makeStories();
+  const original = draftIn(stories);
+  const link = (level?: string) =>
+    stories.changeDraft(id, draftId, { moments: [{ id: "entry", level }] });
+  link("beacon-v2");
+  expect(draftIn(stories).moments[0]).toEqual({ ...original.moments[0], level: "beacon-v2" });
+  link();
+  expect(draftIn(stories)).toEqual(original);
+  stories.undo(id);
+  expect(draftIn(stories).moments[0].level).toBe("beacon-v2");
+  stories.undo(id);
+  expect(draftIn(stories)).toEqual(original);
+});

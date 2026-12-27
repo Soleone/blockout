@@ -10,6 +10,7 @@ import {
   duplicateDraft,
   expandBeat,
   loadStory,
+  linkLevel,
   type OpenStory,
   pickDraft,
   undoStory,
@@ -372,6 +373,10 @@ export function StoryPage({
           selected={route.momentId}
           busy={busy}
           onSelect={(momentId) => show(draft.id, momentId)}
+          levels={game.levels}
+          onLinkLevel={(moment, level) =>
+            void run(linkLevel(story.id, game.id, draft.id, moment, level))
+          }
           onOpenLevel={onOpenLevel}
           onOpenSubStory={(childId) =>
             onNavigate({ game: game.id, section: "stories", storyId: childId })

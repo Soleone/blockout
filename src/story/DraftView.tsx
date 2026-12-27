@@ -1,4 +1,5 @@
 import { Box, GitFork, Layers } from "lucide-react";
+import type { LevelGroup } from "@/workspace/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { collectUsedTags, Pacing, resolveBeatFill, StoryMap } from "./StoryMap.tsx";
@@ -25,6 +26,8 @@ export function DraftView({
   busy = false,
   onSelect,
   onOpenLevel,
+  levels,
+  onLinkLevel,
   onOpenSubStory,
   onExpandBeat,
 }: {
@@ -34,6 +37,8 @@ export function DraftView({
   busy?: boolean;
   onSelect: (moment?: string) => void;
   onOpenLevel: (level: string) => void;
+  levels: LevelGroup[];
+  onLinkLevel: (moment: string, level: string) => void;
   onOpenSubStory?: (storyId: string) => void;
   onExpandBeat?: (beatId: string) => void;
 }) {
@@ -75,6 +80,8 @@ export function DraftView({
             busy={busy}
             onToggle={() => toggle(moment.id)}
             onOpenLevel={onOpenLevel}
+            levels={levels}
+            onLinkLevel={onLinkLevel}
             onOpenSubStory={onOpenSubStory}
             onExpandBeat={onExpandBeat}
           />
@@ -101,6 +108,8 @@ function BeatItem({
   busy,
   onToggle,
   onOpenLevel,
+  levels,
+  onLinkLevel,
   onOpenSubStory,
   onExpandBeat,
 }: {
@@ -111,10 +120,13 @@ function BeatItem({
   busy: boolean;
   onToggle: () => void;
   onOpenLevel: (level: string) => void;
+  levels: LevelGroup[];
+  onLinkLevel: (moment: string, level: string) => void;
   onOpenSubStory?: (storyId: string) => void;
   onExpandBeat?: (beatId: string) => void;
 }) {
   const { title, text, minutes, steps = [], level, storyboard } = moment;
+  const linked = level && levels.some((l) => l.variants.some((v) => v.id === level));
   return (
     <li className={open ? "bg-muted/50" : undefined}>
       <button
@@ -178,7 +190,34 @@ function BeatItem({
                 Explore as sub-storyboard
               </Button>
             ) : null}
-            {level ? (
+            {levels.length || level ? (
+              <select
+                aria-label={`Linked 3D sketch for ${title}`}
+                value={level ?? ""}
+                disabled={busy}
+                className="h-8 max-w-full rounded-md border bg-background px-2 text-sm"
+                onChange={(e) => onLinkLevel(moment.id, e.target.value)}
+              >
+                <option value="">{level ? "Unlink 3D sketch" : "Link a 3D sketch…"}</option>
+                {level && !linked && (
+                  <option value={level} disabled>
+                    Missing · {level}
+                  </option>
+                )}
+                {levels.map((group) => (
+                  <optgroup label={group.title} key={group.id}>
+                    {group.variants.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {group.title}
+                        {v.label !== group.title ? ` · ${v.label}` : ""}
+                        {group.picked === v.id ? " (locked)" : ""}
+                      </option>
+                    ))}
+                  </optgroup>
+                ))}
+              </select>
+            ) : null}
+            {linked && level ? (
               <Button variant="outline" size="sm" onClick={() => onOpenLevel(level)}>
                 <Box data-icon="inline-start" />
                 Open 3D level

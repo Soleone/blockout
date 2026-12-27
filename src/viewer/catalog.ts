@@ -48,7 +48,7 @@ export async function loadAreaById(id: string): Promise<Area | null> {
 
 const VERSION_SUFFIX = /^(.+)-v\d+$/;
 
-/** Pick up to 3 default areas to compare, preferring version siblings (e.g. prison-v1..v3). */
+/** Pick up to 3 default areas to compare, preferring version siblings (e.g. hall-v1..v3). */
 export function defaultCompareIds(currentId: string, catalog: AreaSummary[], limit = 3): string[] {
   const match = VERSION_SUFFIX.exec(currentId);
   if (match) {

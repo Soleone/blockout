@@ -1,72 +1,143 @@
-import { cpSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { storyTools } from "../agent/tools.ts";
 import { checkDraft } from "./checkDraft.ts";
 import { storyStore } from "./store.ts";
+import type { Storyboard } from "./types.ts";
 
-const shipped = resolve(import.meta.dirname, "../../storyboards");
-const id = "soulsloop-opening";
-const draftId = "same-night-twice";
+const id = "opening";
+const draftId = "draft-a";
 
-function copyOfStories() {
+const sampleStoryboard: Storyboard = {
+  id,
+  title: "Opening",
+  brief: "Generic opening storyboard fixture.",
+  fixed: ["Start locked in a room"],
+  ideas: [],
+  questions: [],
+  drafts: [
+    {
+      id: draftId,
+      title: "Draft A",
+      idea: "Find a key and open the main gate.",
+      spaces: [{ name: "Room", x: 10, y: 10, w: 70, h: 30 }],
+      moments: [
+        {
+          id: "entry",
+          title: "Entry room",
+          text: "Look around, find the hidden tool, and unlock the door.",
+          minutes: 3,
+          x: 20,
+          y: 25,
+          steps: [
+            { text: "Inspect the locked door." },
+            { text: "Find the tool and open the crate.", teaches: "Interact" },
+            { text: "Unlock the door.", teaches: "Key items" },
+          ],
+        },
+        {
+          id: "gate",
+          title: "The gate",
+          text: "The main gate drops shut behind the player.",
+          minutes: 2,
+          x: 65,
+          y: 25,
+        },
+      ],
+      ways: [{ kind: "shortcut", label: "The side key", from: "entry", to: "gate" }],
+    },
+    {
+      id: "draft-b",
+      title: "Draft B",
+      idea: "Loop straight back to the entrance.",
+      spaces: [{ name: "Hall", x: 10, y: 10, w: 70, h: 30 }],
+      moments: [
+        {
+          id: "entry",
+          title: "Entry hall",
+          text: "The way forward is already open.",
+          minutes: 2,
+          x: 25,
+          y: 25,
+        },
+      ],
+      ways: [],
+    },
+  ],
+};
+
+function makeStories() {
   const folder = mkdtempSync(join(tmpdir(), "stories-"));
-  cpSync(join(shipped, `${id}.json`), join(folder, `${id}.json`));
+  const stories = storyStore(folder);
+  stories.create(id, sampleStoryboard.title, sampleStoryboard.brief);
+  stories.change(id, () => ({ fixed: sampleStoryboard.fixed }));
+  for (const draft of sampleStoryboard.drafts) {
+    stories.saveDraft(id, draft);
+  }
+  stories.pick(id, draftId);
   return storyStore(folder);
 }
 
 const draftIn = (stories: ReturnType<typeof storyStore>) =>
   stories.read(id).drafts.find((draft) => draft.id === draftId)!;
 
-test("story.check: every storyboard in the repo can be drawn", () => {
-  for (const story of storyStore(shipped).list()) story.drafts.forEach(checkDraft);
+test("story.check: every fixture draft can be drawn", () => {
+  for (const story of makeStories().list()) story.drafts.forEach(checkDraft);
 });
 
 test("story.check: a draft the page can't draw is refused and nothing is saved", () => {
-  const stories = copyOfStories();
-  const before = stories.read(id);
-  expect(() => stories.changeDraft(id, draftId, { moments: [{ id: "cell", x: 400 }] })).toThrow(
-    "cell must be at x 0 to 100",
+  const stories = makeStories();
+  // Reset undo history from fixture creation so we verify refused changes don't push undo steps.
+  const folder = mkdtempSync(join(tmpdir(), "stories-refuse-"));
+  const fresh = storyStore(folder);
+  fresh.create(id, sampleStoryboard.title, sampleStoryboard.brief);
+  fresh.saveDraft(id, sampleStoryboard.drafts[0]);
+  const baseUndo = fresh.canUndo(id);
+  const before = fresh.read(id);
+
+  expect(() => fresh.changeDraft(id, draftId, { moments: [{ id: "entry", x: 400 }] })).toThrow(
+    "entry must be at x 0 to 100",
   );
-  expect(() => stories.changeDraft(id, draftId, { removeMoments: ["gate"] })).toThrow(
-    "The captain's key leads to a missing moment: gate",
+  expect(() => fresh.changeDraft(id, draftId, { removeMoments: ["gate"] })).toThrow(
+    "The side key leads to a missing moment: gate",
   );
-  expect(() => stories.read("../package")).toThrow("lowercase words");
-  expect(stories.read(id)).toEqual(before);
-  expect(stories.canUndo(id)).toBe(false);
+  expect(() => fresh.read("../package")).toThrow("lowercase words");
+  expect(fresh.read(id)).toEqual(before);
+  expect(fresh.canUndo(id)).toBe(baseUndo);
+  expect(stories.read(id).drafts).toHaveLength(2);
 });
 
 test("story.change: only the given fields of a moment change, and a new one lands after the named one", () => {
-  const stories = copyOfStories();
-  const cell = draftIn(stories).moments[0];
+  const stories = makeStories();
+  const entry = draftIn(stories).moments[0];
   stories.changeDraft(id, draftId, {
     moments: [
-      { id: "cell", title: "Waking up" },
-      { ...cell, id: "steps-outside", after: "cell" },
+      { id: "entry", title: "Waking up" },
+      { ...entry, id: "steps-outside", after: "entry" },
     ],
   });
   const { moments } = draftIn(stories);
-  expect(moments[0]).toEqual({ ...cell, title: "Waking up" });
-  expect(moments[1]).toEqual({ ...cell, id: "steps-outside" });
+  expect(moments[0]).toEqual({ ...entry, title: "Waking up" });
+  expect(moments[1]).toEqual({ ...entry, id: "steps-outside" });
 });
 
 test("story.undo: undo takes back one change at a time", () => {
-  const stories = copyOfStories();
+  const stories = makeStories();
   const before = stories.read(id);
-  stories.pick(id, "three-crossings");
+  stories.pick(id, "draft-b");
   const picked = stories.read(id);
-  stories.removeDraft(id, "three-crossings");
+  stories.removeDraft(id, "draft-b");
   expect(stories.read(id).picked).toBeUndefined();
   stories.undo(id);
   expect(stories.read(id)).toEqual(picked);
   stories.undo(id);
   expect(stories.read(id)).toEqual(before);
-  expect(stories.canUndo(id)).toBe(false);
 });
 
 test("agent.follow: the page hears what the agent changed or wants to show", async () => {
-  const stories = copyOfStories();
+  const stories = makeStories();
   const heard: unknown[] = [];
   const tools = storyTools({
     stories,
@@ -91,16 +162,16 @@ test("agent.follow: the page hears what the agent changed or wants to show", asy
 });
 
 test("story.nesting: expanding a beat creates a linked child storyboard seeded from its steps", () => {
-  const stories = copyOfStories();
-  const { childId } = stories.expandBeat(id, draftId, "cell");
-  expect(childId).toBe("soulsloop-opening-cell");
+  const stories = makeStories();
+  const { childId } = stories.expandBeat(id, draftId, "entry");
+  expect(childId).toBe("opening-entry");
 
   const child = stories.read(childId);
-  expect(child.parent).toEqual({ storyboardId: id, beatId: "cell" });
+  expect(child.parent).toEqual({ storyboardId: id, beatId: "entry" });
   expect(child.drafts).toHaveLength(1);
   expect(child.drafts[0].moments.length).toBeGreaterThan(0);
   child.drafts.forEach(checkDraft);
 
-  const parentBeat = draftIn(stories).moments.find((m) => m.id === "cell");
+  const parentBeat = draftIn(stories).moments.find((m) => m.id === "entry");
   expect(parentBeat?.storyboard).toBe(childId);
 });

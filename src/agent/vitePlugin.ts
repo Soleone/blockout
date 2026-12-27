@@ -48,7 +48,7 @@ export function agentPlugin(): Plugin {
     apply: "serve",
     configureServer(server) {
       const paths = resolveAppPaths();
-      ensureWorkspace(paths, root);
+      if (!process.env.VITEST) ensureWorkspace(paths, root);
       const stories = storyStore(paths.storiesDir);
       const workspace = workspaceStore(paths.dataDir);
       let view: View = { page: "story" };

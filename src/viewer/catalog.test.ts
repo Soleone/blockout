@@ -7,24 +7,24 @@ describe("area catalog and comparison", () => {
     const ids = catalog.map((a) => a.id);
 
     expect(ids).toContain("sunken-bell");
-    expect(ids).toContain("prison-v1");
-    expect(ids).toContain("prison-v2");
-    expect(ids).toContain("prison-v3");
     expect(ids.every((id) => !id.endsWith(".notes"))).toBe(true);
-    expect(getBundledArea("prison-v2")?.title).toBeTruthy();
+    expect(getBundledArea("sunken-bell")?.title).toBeTruthy();
+
+    const withVersions = [
+      { id: "hall-v1", title: "Hall V1", brief: "" },
+      { id: "hall-v2", title: "Hall V2", brief: "" },
+      { id: "hall-v3", title: "Hall V3", brief: "" },
+      { id: "sunken-bell", title: "The Sunken Bell", brief: "" },
+    ];
 
     // Selecting any version sibling defaults Compare to all siblings in that group.
-    expect(defaultCompareIds("prison-v2", catalog)).toEqual([
-      "prison-v1",
-      "prison-v2",
-      "prison-v3",
-    ]);
+    expect(defaultCompareIds("hall-v2", withVersions)).toEqual(["hall-v1", "hall-v2", "hall-v3"]);
 
     // From a standalone area, Compare prefers an existing version group if present.
-    expect(defaultCompareIds("sunken-bell", catalog)).toEqual([
-      "prison-v1",
-      "prison-v2",
-      "prison-v3",
+    expect(defaultCompareIds("sunken-bell", withVersions)).toEqual([
+      "hall-v1",
+      "hall-v2",
+      "hall-v3",
     ]);
 
     // Without version groups, falls back to current area + next areas up to limit.

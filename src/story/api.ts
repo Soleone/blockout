@@ -1,3 +1,4 @@
+import type { Game } from "@/workspace/types.ts";
 import type { Storyboard, StorySummary, View } from "./types.ts";
 
 export interface OpenStory {
@@ -26,8 +27,8 @@ const at = (action: string, id: string) => `/api/story${action}?id=${encodeURICo
 
 export const listStories = () => call<StorySummary[]>("/api/stories");
 export const loadStory = (id: string) => call<OpenStory>(at("", id));
-export const createStory = (gameId: string, title: string, brief: string) =>
-  call<{ storyId: string }>("/api/story/create", { gameId, title, brief });
+export const createStory = (gameId: string, title: string, brief: string, levelId?: string) =>
+  call<{ storyId: string; games?: Game[] }>("/api/story/create", { gameId, title, brief, levelId });
 export const undoStory = (id: string) => call<OpenStory>(at("/undo", id), {});
 export const pickDraft = (id: string, draft: string) => call<OpenStory>(at("/pick", id), { draft });
 export const unpickDraft = (id: string) => call<OpenStory>(at("/unpick", id), {});

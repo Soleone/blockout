@@ -257,6 +257,22 @@ describe("workspace", () => {
     expect(level?.variants).toEqual([{ id: "the-cistern-v1", label: "Draft 1" }]);
   });
 
+  test("workspace.links: connects, switches, and disconnects levels and storyboards", () => {
+    const dir = makeWorkspace();
+    const store = workspaceStore(dir);
+
+    const linked = store.setLevelStory("alpha", "prison", "opening");
+    expect(linked[0].levels.find((l) => l.id === "prison")?.storyId).toBe("opening");
+
+    const created = store.createLevel("alpha", "The Courtyard", "Outer yard", "opening");
+    const linkedToOpening = created.games[0].levels.filter((l) => l.storyId === "opening");
+    expect(linkedToOpening.map((l) => l.id)).toEqual(["prison", "the-courtyard"]);
+
+    const disconnected = store.setLevelStory("alpha", "prison", undefined);
+    expect(disconnected[0].levels.find((l) => l.id === "prison")?.storyId).toBeUndefined();
+    expect(disconnected[0].levels.find((l) => l.id === "the-courtyard")?.storyId).toBe("opening");
+  });
+
   test("workspace.paths: uses XDG defaults, config.json dataDir, env overrides, and seeds Sandbox", () => {
     const home = mkdtempSync(join(tmpdir(), "level-design-home-"));
     tempDirs.push(home);

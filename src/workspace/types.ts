@@ -19,6 +19,8 @@ export interface LevelGroup {
   id: string;
   title: string;
   brief?: string;
+  /** Optional storyboard id this level is connected to. */
+  storyId?: string;
   variants: LevelVariant[];
   /** The variant id chosen by the director, if any. */
   picked?: string;

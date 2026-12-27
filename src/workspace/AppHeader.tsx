@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import type { StorySummary } from "@/story/types.ts";
+import { BoardLevelLink } from "./BoardLevelLink.tsx";
 import type { AppRoute, Game } from "./types.ts";
 
 interface BreadcrumbItem {
@@ -57,6 +58,8 @@ export function AppHeader({
   onSelectTab,
   onSelectGame,
   onOpenGames,
+  onGamesChange,
+  onStoriesChange,
 }: {
   games: Game[];
   activeGame: Game;
@@ -66,6 +69,8 @@ export function AppHeader({
   onSelectTab: (section: AppRoute["section"]) => void;
   onSelectGame: (gameId: string) => void;
   onOpenGames: () => void;
+  onGamesChange: (games: Game[]) => void;
+  onStoriesChange: () => void;
 }) {
   const breadcrumbs: BreadcrumbItem[] = [];
 
@@ -190,6 +195,14 @@ export function AppHeader({
       ) : null}
 
       <div className="ml-auto flex items-center gap-1.5">
+        <BoardLevelLink
+          game={activeGame}
+          stories={stories}
+          route={route}
+          onNavigate={onNavigate}
+          onGamesChange={onGamesChange}
+          onStoriesChange={onStoriesChange}
+        />
         <ThemePicker />
       </div>
     </header>

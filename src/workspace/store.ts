@@ -176,6 +176,18 @@ export function workspaceStore(root: string) {
     return listGames();
   }
 
+  function setLevelStory(gameId: string, levelId: string, storyId?: string): Game[] {
+    checkSlug(gameId, "A game");
+    checkSlug(levelId, "A level");
+    const cleanStory = storyId?.trim() || undefined;
+    if (cleanStory) checkSlug(cleanStory, "A storyboard");
+    const file = readRaw();
+    const level = findLevel(file, gameId, levelId);
+    level.storyId = cleanStory;
+    writeJson(gamesPath, file);
+    return listGames();
+  }
+
   function addStoryToGame(gameId: string, storyId: string): Game[] {
     checkSlug(gameId, "A game");
     checkSlug(storyId, "A storyboard");
@@ -193,9 +205,12 @@ export function workspaceStore(root: string) {
     gameId: string,
     title: string,
     brief = "",
+    storyId?: string,
     sketch?: Area,
   ): { games: Game[]; levelId: string; variantId: string } {
     checkSlug(gameId, "A game");
+    const cleanStory = storyId?.trim() || undefined;
+    if (cleanStory) checkSlug(cleanStory, "A storyboard");
     const cleanTitle = title.trim();
     if (!cleanTitle) throw new Error("Level title is required");
     const baseId = slugify(cleanTitle);
@@ -282,6 +297,7 @@ export function workspaceStore(root: string) {
       id: levelId,
       title: cleanTitle,
       brief: cleanBrief,
+      ...(cleanStory ? { storyId: cleanStory } : {}),
       variants: [{ id: variantId, label: sketch?.title ?? "Draft 1" }],
     });
     writeJson(gamesPath, file);
@@ -310,7 +326,7 @@ export function workspaceStore(root: string) {
   }
 
   function keepSketch(gameId: string, levelId: string | undefined, area: Area) {
-    if (!levelId) return createLevel(gameId, area.title, area.brief, area);
+    if (!levelId) return createLevel(gameId, area.title, area.brief, undefined, area);
     checkSlug(levelId, "A level");
     const file = { games: listGames() };
     const level = findLevel(file, gameId, levelId);
@@ -344,6 +360,7 @@ export function workspaceStore(root: string) {
     saveGame,
     deleteGame,
     addStoryToGame,
+    setLevelStory,
     createLevel,
     pickLevelVariant,
     unpickLevelVariant,

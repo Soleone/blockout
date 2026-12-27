@@ -92,12 +92,21 @@ export function agentPlugin(): Plugin {
           return workspace.keepSketch(gameId, levelId, reviewSketch(sketch).area);
         },
         "POST /api/level/create": (_id, body) => {
-          const { gameId, title, brief } = body as {
+          const { gameId, title, brief, storyId } = body as {
             gameId: string;
             title: string;
             brief?: string;
+            storyId?: string;
           };
-          return workspace.createLevel(gameId, title, brief);
+          return workspace.createLevel(gameId, title, brief, storyId);
+        },
+        "POST /api/level/story": (_id, body) => {
+          const { gameId, levelId, storyId } = body as {
+            gameId: string;
+            levelId: string;
+            storyId?: string;
+          };
+          return workspace.setLevelStory(gameId, levelId, storyId);
         },
         "POST /api/level/pick": (_id, body) => {
           const { gameId, levelId, variantId } = body as {
@@ -132,10 +141,11 @@ export function agentPlugin(): Plugin {
           })),
         "GET /api/story": (id) => full(id),
         "POST /api/story/create": (_id, body) => {
-          const { gameId, title, brief } = body as {
+          const { gameId, title, brief, levelId } = body as {
             gameId: string;
             title: string;
             brief?: string;
+            levelId?: string;
           };
           const cleanTitle = title.trim();
           if (!cleanTitle) throw new Error("Storyboard title is required");
@@ -152,6 +162,10 @@ export function agentPlugin(): Plugin {
           }
           stories.create(storyId, cleanTitle, brief?.trim() || `Storyboard for ${cleanTitle}.`);
           workspace.addStoryToGame(gameId, storyId);
+          if (levelId) {
+            const games = workspace.setLevelStory(gameId, levelId, storyId);
+            return { storyId, games };
+          }
           return { storyId };
         },
         "POST /api/story/link-level": (id, body) => {

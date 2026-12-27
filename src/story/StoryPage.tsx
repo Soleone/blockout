@@ -1,4 +1,4 @@
-import { BookOpen, GitFork, Lock, Plus, Undo2 } from "lucide-react";
+import { BookOpen, Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -142,6 +142,7 @@ function StoryOverview({
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
           {topLevel.map((story) => {
             const subCount = childCounts.get(story.id) ?? 0;
+            const linkedLevels = game.levels.filter((l) => l.storyId === story.id);
             return (
               <li key={story.id}>
                 <button
@@ -183,6 +184,14 @@ function StoryOverview({
                     {subCount > 0 ? (
                       <Badge variant="outline">
                         {subCount} {subCount === 1 ? "sub-storyboard" : "sub-storyboards"}
+                      </Badge>
+                    ) : null}
+                    {linkedLevels.length > 0 ? (
+                      <Badge variant="outline">
+                        <Box data-icon="inline-start" />
+                        {linkedLevels.length === 1
+                          ? linkedLevels[0].title
+                          : `${linkedLevels.length} levels`}
                       </Badge>
                     ) : null}
                   </div>

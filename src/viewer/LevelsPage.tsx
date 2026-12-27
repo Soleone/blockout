@@ -1,4 +1,15 @@
-import { Box, Download, FolderOpen, GitFork, Lock, Pause, Play, Plus, X } from "lucide-react";
+import {
+  BookOpen,
+  Box,
+  Download,
+  FolderOpen,
+  GitFork,
+  Lock,
+  Pause,
+  Play,
+  Plus,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
@@ -16,6 +27,7 @@ import type { Area } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
@@ -47,10 +59,12 @@ function nextNoteId(notes: AreaNote[]): string {
 
 function LevelOverview({
   game,
+  stories,
   onOpenLevel,
   onCreated,
 }: {
   game: Game;
+  stories: StorySummary[];
   onOpenLevel: (level: LevelGroup) => void;
   onCreated: (games: Game[], levelId: string, variantId: string) => void;
 }) {
@@ -60,6 +74,7 @@ function LevelOverview({
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const storiesById = new Map(stories.map((s) => [s.id, s]));
 
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
@@ -205,6 +220,12 @@ function LevelOverview({
                     ) : (
                       <Badge variant="outline">Draft · 1 variant</Badge>
                     )}
+                    {level.storyId ? (
+                      <Badge variant="outline">
+                        <BookOpen data-icon="inline-start" />
+                        {storiesById.get(level.storyId)?.title ?? level.storyId}
+                      </Badge>
+                    ) : null}
                   </div>
                 </button>
               </li>
@@ -219,11 +240,13 @@ function LevelOverview({
 /** The 3D sketches of levels, grouped by level and variant inside the active game. */
 export function LevelsPage({
   game,
+  stories,
   route,
   onNavigate,
   onGamesChange,
 }: {
   game: Game;
+  stories: StorySummary[];
   route: LevelRoute;
   onNavigate: (route: AppRoute) => void;
   onGamesChange: (games: Game[]) => void;
@@ -361,6 +384,7 @@ export function LevelsPage({
     return (
       <LevelOverview
         game={game}
+        stories={stories}
         onOpenLevel={(target) =>
           onNavigate({
             game: game.id,

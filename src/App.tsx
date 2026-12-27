@@ -142,22 +142,33 @@ export function App() {
   );
 
   const openLevelByAreaId = useCallback(
-    (areaId: string) => {
-      const hit = findLevelByVariant(games, areaId);
+    (levelOrAreaId: string) => {
+      for (const game of games) {
+        const direct = game.levels.find((l) => l.id === levelOrAreaId);
+        if (direct) {
+          navigate({
+            game: game.id,
+            section: "levels",
+            levelId: direct.id,
+          });
+          return;
+        }
+      }
+      const hit = findLevelByVariant(games, levelOrAreaId);
       if (hit) {
         navigate({
           game: hit.game.id,
           section: "levels",
           levelId: hit.level.id,
-          variantId: areaId,
+          variantId: levelOrAreaId,
         });
         return;
       }
       navigate({
         game: activeGame.id,
         section: "levels",
-        levelId: areaId,
-        variantId: areaId,
+        levelId: levelOrAreaId,
+        variantId: levelOrAreaId,
       });
     },
     [activeGame.id, games, navigate],
@@ -202,6 +213,8 @@ export function App() {
             onSelectTab={selectTab}
             onSelectGame={selectGame}
             onOpenGames={() => setGamesOpen(true)}
+            onGamesChange={setGames}
+            onStoriesChange={bumpChanges}
           />
 
           <div className="min-w-0 flex-1 overflow-y-auto">
@@ -241,6 +254,7 @@ export function App() {
                   <LevelsPage
                     key={formatRoute(route)}
                     game={activeGame}
+                    stories={stories}
                     route={route}
                     onNavigate={navigate}
                     onGamesChange={setGames}

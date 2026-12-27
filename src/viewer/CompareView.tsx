@@ -20,18 +20,18 @@ interface SharedViewControls {
 
 interface CompareCardProps {
   preview?: Area;
-  saving?: boolean;
+  actions?: React.ReactNode;
   variant: LevelVariant;
   picked: boolean;
   shared: SharedViewControls;
   onStop: (stop: { id: string; name: string }) => void;
   onFocusVariant: (variantId: string) => void;
-  onPickVariant: (variantId: string) => void;
+  onPickVariant?: (variantId: string) => void;
 }
 
 function CompareCard({
   preview,
-  saving,
+  actions,
   variant,
   picked,
   shared,
@@ -140,21 +140,9 @@ function CompareCard({
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{area.brief}</p>
         </button>
         <div className="flex shrink-0 items-center gap-1.5">
-          {!picked ? (
-            <Button
-              disabled={saving}
-              variant="outline"
-              size="sm"
-              onClick={() => onPickVariant(variant.id)}
-            >
-              {preview ? (
-                "Keep sketch"
-              ) : (
-                <>
-                  <Lock data-icon="inline-start" />
-                  Lock in
-                </>
-              )}
+          {!picked && onPickVariant ? (
+            <Button variant="outline" size="sm" onClick={() => onPickVariant(variant.id)}>
+              <Lock data-icon="inline-start" /> Lock in
             </Button>
           ) : null}
           <Button
@@ -168,6 +156,7 @@ function CompareCard({
         </div>
       </div>
 
+      {actions}
       {missing && (
         <p role="status" className="text-sm text-muted-foreground">
           No matching stop for “{shared.stop?.name}”. Showing the previous position.
@@ -235,20 +224,20 @@ function CompareCard({
 
 interface CompareViewProps {
   previews?: Area[];
-  saving?: boolean;
+  actions?: (id: string) => React.ReactNode;
   variants: LevelVariant[];
   pickedId?: string;
   selectedIds: string[];
   onToggleId: (id: string) => void;
   onFocusVariant: (variantId: string) => void;
-  onPickVariant: (variantId: string) => void;
+  onPickVariant?: (variantId: string) => void;
 }
 
 const MAX_COMPARE = 3;
 
 export function CompareView({
   previews,
-  saving,
+  actions,
   variants,
   pickedId,
   selectedIds,
@@ -367,7 +356,7 @@ export function CompareView({
           {selectedVariants.map((variant) => (
             <CompareCard
               preview={previews?.find((p) => p.id === variant.id)}
-              saving={saving}
+              actions={actions?.(variant.id)}
               key={variant.id}
               variant={variant}
               picked={variant.id === pickedId}

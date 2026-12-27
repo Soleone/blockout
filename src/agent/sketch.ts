@@ -212,3 +212,37 @@ export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
   const report = checkArea(area, player);
   return { area, issues: report.checks.filter((c) => !c.ok) };
 }
+
+// Keep the model's output proportional to the change. Validate the assembled result below.
+export function reviseSketch(source: Area, input: unknown) {
+  const { id: _id, ...base } = source;
+  const {
+    edit = {},
+    remove = {},
+    ...fields
+  } = z
+    .object({
+      edit: z.record(z.string(), z.array(z.looseObject({ id }))).optional(),
+      remove: z.record(z.string(), z.array(id)).optional(),
+    })
+    .passthrough()
+    .parse(input);
+  const next: Record<string, unknown> = { ...base, ...fields };
+  for (const key of new Set([...Object.keys(edit), ...Object.keys(remove)])) {
+    if (
+      !["pieces", "interactives", "stops", "routes", "lights", "views"].includes(key) ||
+      key in fields
+    )
+      throw new Error("Use one edit method per collection: " + key);
+    const items = (next[key] ?? []) as { id: string }[];
+    const byId = new Map(items.map((item) => [item.id, item]));
+    for (const itemId of remove[key] ?? []) {
+      if (!byId.delete(itemId)) throw new Error("No " + itemId + " in " + key);
+    }
+    for (const item of edit[key] ?? []) {
+      byId.set(item.id, { ...byId.get(item.id), ...item });
+    }
+    next[key] = [...byId.values()];
+  }
+  return next;
+}

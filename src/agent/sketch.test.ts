@@ -5,7 +5,7 @@ import { expect, test } from "vite-plus/test";
 import { storyStore } from "../story/store.ts";
 import type { StoryEvent } from "../story/types.ts";
 import { workspaceStore } from "../workspace/store.ts";
-import { reviewSketch } from "./sketch.ts";
+import { reviewSketch, reviseSketch } from "./sketch.ts";
 import { storyTools } from "./tools.ts";
 
 const { id, ...sample } = JSON.parse(readFileSync("areas/sunken-bell.json", "utf8"));
@@ -76,4 +76,19 @@ test("agent.preview: invalid shapes fail early, unreachable views remain reviewa
     ],
   });
   expect(issues.some((i) => i.detail.includes("missing"))).toBe(true);
+});
+
+test("agent.preview: small edits keep unrelated pieces and never mutate the source", () => {
+  const { area } = reviewSketch(sample);
+  const first = area.pieces[0];
+  const revision = reviseSketch(area, {
+    edit: { pieces: [{ id: first.id, material: "wood" }] },
+    remove: { lights: [area.lights[0].id] },
+  });
+  const after = reviewSketch(revision).area;
+  expect(after.pieces[0]).toEqual({ ...first, material: "wood" });
+  expect(after.pieces.slice(1)).toEqual(area.pieces.slice(1));
+  expect(after.lights).toEqual(area.lights.slice(1));
+  expect(area.pieces).toEqual(sample.pieces);
+  expect(() => reviseSketch(area, { remove: { pieces: ["absent"] } })).toThrow("absent");
 });

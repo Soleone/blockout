@@ -1,5 +1,5 @@
 import type { AppTool } from "@soleone/agent-host";
-import { reviewSketch } from "./sketch.ts";
+import { reviewSketch, reviseSketch } from "./sketch.ts";
 import type { Area } from "../area/types.ts";
 import type { DraftChange, StoryStore } from "../story/store.ts";
 import {
@@ -184,7 +184,7 @@ export function storyTools({ stories, levels, view }: Sources): AppTool[] {
     {
       name: "preview_level",
       description:
-        "Show an unsaved interactive 3D proposal. Returns geometry issues. For revisions, supply source variant and only changed collections (each replaces the whole collection).",
+        "Show an unsaved interactive 3D proposal. Returns geometry issues. With source, omit unchanged data. Use edit to merge fields by id or add items, e.g. {title:'Lower arch',edit:{pieces:[{id:'arch',bounds:[0,1,3,4,0,5]}]},remove:{lights:['lamp']}}. Top-level arrays replace whole collections.",
       inputSchema: object(
         {
           game: text("Active game id from get_view."),
@@ -207,10 +207,9 @@ export function storyTools({ stories, levels, view }: Sources): AppTool[] {
       ) => {
         if (!game || view().game !== game) throw new Error("Check the active game with get_view");
         const changes = JSON.parse(sketch);
-        const input = source ? { ...levels.read(source), ...changes } : changes;
-        if (source) delete input.id;
+        const input = source ? reviseSketch(levels.read(source), changes) : changes;
         const { area, issues } = reviewSketch(input);
-        notify({ type: "sketch", game, levelId: level, area } satisfies StoryEvent);
+        notify({ type: "sketch", game, levelId: level, source, area } satisfies StoryEvent);
         return { preview: area.title, issues };
       },
     },

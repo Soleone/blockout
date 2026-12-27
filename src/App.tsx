@@ -156,11 +156,13 @@ export function App() {
     [activeGame.id, games, navigate],
   );
 
+  const [batch, setBatch] = useState(0);
   const [previews, setPreviews] = useState<Extract<StoryEvent, { type: "sketch" }>[]>([]);
   function follow(event: StoryEvent) {
     if (event.type === "sketch") {
       const proposal = { ...event, area: { ...event.area, id: crypto.randomUUID() } };
       setPreviews((old) => [proposal, ...old]);
+      setBatch((b) => b + 1);
       return;
     }
     setChanges((count) => count + 1);
@@ -198,6 +200,7 @@ export function App() {
           <div className="min-w-0 flex-1 overflow-y-auto">
             <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
               <SketchReview
+                key={batch}
                 game={activeGame}
                 previews={previews.filter((p) => p.game === activeGame.id)}
                 onDiscard={(id) => setPreviews((old) => old.filter((p) => p.area.id !== id))}

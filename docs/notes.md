@@ -22,8 +22,10 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - Storyboards come before levels, in the same app: what the player does, from where to where, where the way splits, and the pacing. An agent quickly makes a few different drafts, Soleone picks one and goes into detail.
 - An agent chat inside the app, as in Supplydrop, so these talks happen beside the storyboard and not in a coding session.
 - For the SoulsLoop opening: "The same night twice", which also introduces the time loop. Open: how the cell's tutorial (journal, hammer, crate, key) changes. The questions are kept in the storyboard itself.
-- Domain hierarchy: Game -> Storyboards and Levels -> Variants. One active game per session, managed in a collapsible left sidebar with a compact game switcher (similar to Supplydrop). Path-based routes reflect this hierarchy.
-- Variants vs iteration: competing drafts during exploration are variants (for both storyboards and levels), visually distinct from a picked variant. Once picked, iteration uses lightweight undo, per-note revert, and "duplicate as variant" rather than a full version history UI.
+- Domain hierarchy: Game -> Storyboards and Levels -> Variants. One active game per session, navigated from an always-visible top header (game dropdown, Storyboards/Levels tabs, breadcrumbs) instead of a left sidebar, leaving full width for the 3D viewport and side-by-side comparisons. Path-based routes reflect this hierarchy.
+- Index pages and creation: both Storyboards and Levels land on a consistent index showing each item's state (Draft, Exploring with variant count, or Locked) and a `+ New` button to create one.
+- Variants and lock-in: competing drafts during exploration are variants (for both storyboards and levels) and open in Compare view. Once a variant is locked in, opening the storyboard or level always goes straight to that locked variant in full screen; other variants stay tucked away in a compact Variants menu (peek, compare, switch lock, unlock, or duplicate as a new variant).
+- Storyboard nesting and colors: beats in a storyboard can stay lightweight (summary + optional steps) or expand into a linkable child storyboard with its own variants, lock-in, and breadcrumb trail. Beat nodes are neutral by default, with optional game- or storyboard-defined tags and palette colors rather than hardcoded moods.
 - 3D viewer camera: OrbitControls-style mouse controls (left-drag orbit, right-drag pan, scroll zoom down to close inspection) plus WASD movement.
 
 ## Proposed, not decided

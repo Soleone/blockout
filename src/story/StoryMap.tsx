@@ -1,15 +1,58 @@
-import type { Draft, Moment, Mood, Way } from "./types.ts";
+import type { BeatTag, Draft, Moment, TagColor, Way } from "./types.ts";
 import { MAP } from "./types.ts";
 
 /** Drawn at 7 units a step, so text and circles have whole sizes. */
 const SCALE = 7;
 
-export const moodFill: Record<Mood, string> = {
-  quiet: "fill-muted-foreground",
+const colorFill: Record<TagColor, string> = {
+  neutral: "fill-foreground",
+  accent: "fill-primary",
   look: "fill-look",
-  fight: "fill-destructive",
   wonder: "fill-wonder",
+  danger: "fill-destructive",
+  success: "fill-success",
 };
+
+const legacyMoodColor: Record<string, TagColor> = {
+  quiet: "neutral",
+  look: "look",
+  fight: "danger",
+  wonder: "wonder",
+};
+
+const legacyMoodLabel: Record<string, string> = {
+  quiet: "Quiet",
+  look: "Look and figure out",
+  fight: "Fight",
+  wonder: "Wow",
+};
+
+export function resolveBeatFill(mood?: string, tags?: BeatTag[]): string {
+  if (!mood) return colorFill.neutral;
+  const custom = tags?.find((t) => t.id === mood);
+  if (custom?.color) return colorFill[custom.color];
+  const fallback = legacyMoodColor[mood];
+  return fallback ? colorFill[fallback] : colorFill.neutral;
+}
+
+export function collectUsedTags(
+  draft: Draft,
+  tags?: BeatTag[],
+): { id: string; label: string; fill: string }[] {
+  const seen = new Set<string>();
+  const result: { id: string; label: string; fill: string }[] = [];
+  for (const moment of draft.moments) {
+    if (!moment.mood || seen.has(moment.mood)) continue;
+    seen.add(moment.mood);
+    const custom = tags?.find((t) => t.id === moment.mood);
+    result.push({
+      id: moment.mood,
+      label: custom?.label ?? legacyMoodLabel[moment.mood] ?? moment.mood,
+      fill: resolveBeatFill(moment.mood, tags),
+    });
+  }
+  return result;
+}
 
 const wayStroke: Record<Way["kind"], string> = {
   secret: "stroke-foreground [stroke-dasharray:3_7] [stroke-width:2.5]",
@@ -32,11 +75,13 @@ function middle(points: number[][]): [number, number] {
 /** A draft as a side view: rock, the spaces in it, the way through and the ways off it. */
 export function StoryMap({
   draft,
+  tags,
   selected,
   labels = false,
   onSelect,
 }: {
   draft: Draft;
+  tags?: BeatTag[];
   selected?: string;
   labels?: boolean;
   onSelect?: (moment: string) => void;
@@ -114,7 +159,7 @@ export function StoryMap({
             cx={x * SCALE}
             cy={y * SCALE}
             r={selected === id ? 20 : 15}
-            className={`${moodFill[mood]} [stroke-width:3] ${selected === id ? "stroke-foreground" : "stroke-background"}`}
+            className={`${resolveBeatFill(mood, tags)} [stroke-width:3] ${selected === id ? "stroke-foreground" : "stroke-background"}`}
           />
           <text
             x={x * SCALE}
@@ -130,8 +175,8 @@ export function StoryMap({
   );
 }
 
-/** How long each moment takes, colored by how it feels. */
-export function Pacing({ draft }: { draft: Draft }) {
+/** How long each beat takes, optionally colored by tag. */
+export function Pacing({ draft, tags }: { draft: Draft; tags?: BeatTag[] }) {
   const sum = (moments: Moment[]) => moments.reduce((all, { minutes }) => all + minutes, 0);
   const total = sum(draft.moments);
   return (
@@ -143,7 +188,9 @@ export function Pacing({ draft }: { draft: Draft }) {
         viewBox="0 0 700 16"
         preserveAspectRatio="none"
         role="img"
-        aria-label={draft.moments.map(({ title, mood }) => `${title}: ${mood}`).join(", ")}
+        aria-label={draft.moments
+          .map(({ title, mood }) => (mood ? `${title}: ${mood}` : title))
+          .join(", ")}
         className="block h-4 w-full"
       >
         {draft.moments.map(({ id, title, mood, minutes }, index) => {
@@ -154,7 +201,7 @@ export function Pacing({ draft }: { draft: Draft }) {
               x={x}
               width={Math.max((minutes / total) * 700 - 2, 1)}
               height={16}
-              className={moodFill[mood]}
+              className={resolveBeatFill(mood, tags)}
             >
               <title>{title}</title>
             </rect>

@@ -158,6 +158,124 @@ export function workspaceStore(root: string) {
     return listGames();
   }
 
+  function unpickLevelVariant(gameId: string, levelId: string): Game[] {
+    checkSlug(gameId, "A game");
+    checkSlug(levelId, "A level");
+    const file = readRaw();
+    const level = findLevel(file, gameId, levelId);
+    level.picked = undefined;
+    writeJson(gamesPath, file);
+    return listGames();
+  }
+
+  function addStoryToGame(gameId: string, storyId: string): Game[] {
+    checkSlug(gameId, "A game");
+    checkSlug(storyId, "A storyboard");
+    const file = readRaw();
+    const game = file.games.find((g) => g.id === gameId);
+    if (!game) throw new Error(`No game ${gameId}`);
+    if (!game.stories.includes(storyId)) {
+      game.stories.push(storyId);
+      writeJson(gamesPath, file);
+    }
+    return listGames();
+  }
+
+  function createLevel(
+    gameId: string,
+    title: string,
+    brief = "",
+  ): { games: Game[]; levelId: string; variantId: string } {
+    checkSlug(gameId, "A game");
+    const cleanTitle = title.trim();
+    if (!cleanTitle) throw new Error("Level title is required");
+    const baseId = slugify(cleanTitle);
+    checkSlug(baseId, "A level");
+
+    const file = readRaw();
+    const game = file.games.find((g) => g.id === gameId);
+    if (!game) throw new Error(`No game ${gameId}`);
+
+    let levelId = baseId;
+    let suffix = 2;
+    while (game.levels.some((l) => l.id === levelId)) {
+      levelId = `${baseId}-${suffix}`;
+      suffix++;
+    }
+
+    let variantId = `${levelId}-v1`;
+    let vSuffix = 2;
+    while (existsSync(join(areasDir, `${variantId}.json`))) {
+      variantId = `${levelId}-v${vSuffix}`;
+      vSuffix++;
+    }
+
+    const cleanBrief = brief.trim() || `3D sketch for ${cleanTitle}.`;
+    const starterArea: Area = {
+      id: variantId,
+      title: `${cleanTitle}: Draft 1`,
+      brief: cleanBrief,
+      overview: { target: [0, 1, 0], dist: 18, yaw: 0.7, pitch: 0.55 },
+      pieces: [
+        {
+          id: "floor",
+          type: "box",
+          bounds: [-6, 6, -0.5, 0, -6, 6],
+          material: "floor",
+        },
+        {
+          id: "landmark",
+          type: "box",
+          bounds: [-1, 1, 0, 4, -5, -3],
+          material: "stone",
+        },
+      ],
+      interactives: [],
+      routes: [
+        {
+          id: "main",
+          kind: "main",
+          points: [
+            [0, 0, 4],
+            [0, 0, -1],
+          ],
+        },
+      ],
+      stops: [
+        {
+          id: "entry",
+          name: "Entry",
+          text: "Starting vantage point looking toward the landmark.",
+          at: [0, 0, 4],
+          look: [0, 2, -4],
+          route: "main",
+          kind: "main",
+          sees: [{ target: "landmark", label: "Landmark" }],
+        },
+        {
+          id: "center",
+          name: "Landmark",
+          text: "Closer view of the central space.",
+          at: [0, 0, -1],
+          look: [0, 2, -4],
+          route: "main",
+          kind: "main",
+        },
+      ],
+      lights: [{ id: "key", at: [0, 5, 0], color: "#ffd8a8", range: 16 }],
+    };
+
+    writeJson(join(areasDir, `${variantId}.json`), starterArea);
+    game.levels.push({
+      id: levelId,
+      title: cleanTitle,
+      brief: cleanBrief,
+      variants: [{ id: variantId, label: "Draft 1" }],
+    });
+    writeJson(gamesPath, file);
+    return { games: listGames(), levelId, variantId };
+  }
+
   function duplicateLevelVariant(
     gameId: string,
     levelId: string,
@@ -201,7 +319,10 @@ export function workspaceStore(root: string) {
     listGames,
     saveGame,
     deleteGame,
+    addStoryToGame,
+    createLevel,
     pickLevelVariant,
+    unpickLevelVariant,
     duplicateLevelVariant,
   };
 }

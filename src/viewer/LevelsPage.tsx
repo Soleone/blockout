@@ -1,15 +1,4 @@
-import {
-  ArrowLeft,
-  Box,
-  Check,
-  CheckCircle2,
-  Columns3,
-  CopyPlus,
-  Download,
-  FolderOpen,
-  GitFork,
-  X,
-} from "lucide-react";
+import { Box, Download, FolderOpen, GitFork, Lock, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
@@ -26,6 +15,7 @@ import { exportAreaHtml } from "@/area/exportHtml.ts";
 import type { Area } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import {
@@ -34,8 +24,14 @@ import {
   type SpotPick,
   type ViewerState,
 } from "@/viewer/scene.ts";
-import { duplicateLevelVariant, pickLevelVariant } from "@/workspace/api.ts";
+import {
+  createLevel,
+  duplicateLevelVariant,
+  pickLevelVariant,
+  unpickLevelVariant,
+} from "@/workspace/api.ts";
 import type { AppRoute, Game, LevelGroup } from "@/workspace/types.ts";
+import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 
 type LevelRoute = Extract<AppRoute, { section: "levels" }>;
 
@@ -49,24 +45,96 @@ function nextNoteId(notes: AreaNote[]): string {
 function LevelOverview({
   game,
   onOpenLevel,
+  onCreated,
 }: {
   game: Game;
   onOpenLevel: (level: LevelGroup) => void;
+  onCreated: (games: Game[], levelId: string, variantId: string) => void;
 }) {
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState("");
+  const [brief, setBrief] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const result = await createLevel(game.id, title.trim(), brief.trim());
+      setTitle("");
+      setBrief("");
+      setCreating(false);
+      onCreated(result.games, result.levelId, result.variantId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create level");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <main className="flex flex-col gap-6 pb-20">
-      <header className="space-y-1">
-        <h1 className="font-heading text-3xl font-bold tracking-tight">Levels</h1>
-        <p className="text-muted-foreground">
-          3D area sketches for {game.name}. Compare competing variants, pick one, and iterate with
-          spot notes.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="font-heading text-3xl font-bold tracking-tight">Levels</h1>
+          <p className="text-muted-foreground">
+            3D area sketches for {game.name}. Compare competing variants side by side, then lock one
+            in to iterate in full screen with spot notes.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setCreating((v) => !v)}>
+          <Plus data-icon="inline-start" />
+          New level
+        </Button>
       </header>
 
+      {creating ? (
+        <form
+          onSubmit={(e) => void handleCreate(e)}
+          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Level title (e.g. The Flooded Cistern)"
+              autoFocus
+            />
+            <Input
+              value={brief}
+              onChange={(e) => setBrief(e.target.value)}
+              placeholder="Short brief (optional)"
+            />
+          </div>
+          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={!title.trim() || busy}>
+              Create level
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setCreating(false);
+                setError(undefined);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
       {game.levels.length === 0 ? (
-        <p className="text-muted-foreground">No levels in {game.name} yet.</p>
+        <p className="text-muted-foreground">
+          No levels in {game.name} yet. Click New level to start a 3D blockout.
+        </p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,18rem),1fr))] gap-4">
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
           {game.levels.map((level) => {
             const pickedVariant = level.variants.find((v) => v.id === level.picked);
             return (
@@ -78,7 +146,7 @@ function LevelOverview({
                 >
                   <div className="flex items-center gap-2">
                     {pickedVariant ? (
-                      <CheckCircle2 className="size-4 shrink-0 text-primary" />
+                      <Lock className="size-4 shrink-0 text-primary" />
                     ) : level.variants.length > 1 ? (
                       <GitFork className="size-4 shrink-0 text-muted-foreground" />
                     ) : (
@@ -93,13 +161,17 @@ function LevelOverview({
                   ) : null}
                   <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
                     {pickedVariant ? (
-                      <Badge>Picked: {pickedVariant.label}</Badge>
-                    ) : (
+                      <Badge variant="secondary">
+                        <Lock data-icon="inline-start" />
+                        Locked: {pickedVariant.label}
+                      </Badge>
+                    ) : level.variants.length > 1 ? (
                       <Badge variant="outline">
                         <GitFork data-icon="inline-start" />
-                        {level.variants.length}{" "}
-                        {level.variants.length === 1 ? "variant" : "variants"}
+                        Exploring · {level.variants.length} variants
                       </Badge>
+                    ) : (
+                      <Badge variant="outline">Draft · 1 variant</Badge>
                     )}
                   </div>
                 </button>
@@ -258,10 +330,17 @@ export function LevelsPage({
             game: game.id,
             section: "levels",
             levelId: target.id,
-            variantId: target.picked,
-            compare: !target.picked && target.variants.length > 1,
           })
         }
+        onCreated={(nextGames, levelId, variantId) => {
+          onGamesChange(nextGames);
+          onNavigate({
+            game: game.id,
+            section: "levels",
+            levelId,
+            variantId,
+          });
+        }}
       />
     );
   }
@@ -398,18 +477,45 @@ export function LevelsPage({
       const nextGames = await pickLevelVariant(game.id, level.id, variantId);
       onGamesChange(nextGames);
       setLoadError(null);
+      onNavigate({
+        game: game.id,
+        section: "levels",
+        levelId: level.id,
+        variantId,
+      });
     } catch (err) {
-      setLoadError(err instanceof Error ? err.message : "Could not pick variant");
+      setLoadError(err instanceof Error ? err.message : "Could not lock in variant");
     } finally {
       setBusyAction(false);
     }
   };
 
-  const handleDuplicateVariant = async () => {
-    if (!level || !activeVariantId || busyAction) return;
+  const handleUnpickVariant = async () => {
+    if (!level || busyAction) return;
     setBusyAction(true);
     try {
-      const result = await duplicateLevelVariant(game.id, level.id, activeVariantId);
+      const nextGames = await unpickLevelVariant(game.id, level.id);
+      onGamesChange(nextGames);
+      setLoadError(null);
+      onNavigate({
+        game: game.id,
+        section: "levels",
+        levelId: level.id,
+        compare: level.variants.length > 1 ? true : undefined,
+      });
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not unlock variant");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
+  const handleDuplicateVariant = async (sourceId?: string) => {
+    const targetId = sourceId ?? activeVariantId;
+    if (!level || !targetId || busyAction) return;
+    setBusyAction(true);
+    try {
+      const result = await duplicateLevelVariant(game.id, level.id, targetId);
       onGamesChange(result.games);
       setLoadError(null);
       onNavigate({
@@ -436,94 +542,21 @@ export function LevelsPage({
   };
 
   const openNoteCount = notes.filter((n) => n.status !== "done").length;
-  const isPicked = Boolean(level && activeVariantId && level.picked === activeVariantId);
 
   return (
     <div className="flex flex-col">
-      {level ? (
-        <nav
-          aria-label="Level variants"
-          className="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3"
-        >
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => onNavigate({ game: game.id, section: "levels" })}
-            >
-              <ArrowLeft data-icon="inline-start" />
-              Levels
-            </Button>
-            {level.variants.map((variant) => {
-              const active = !compareMode && variant.id === activeVariantId;
-              const picked = level.picked === variant.id;
-              return (
-                <Button
-                  key={variant.id}
-                  variant={active ? "default" : "outline"}
-                  size="sm"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() =>
-                    onNavigate({
-                      game: game.id,
-                      section: "levels",
-                      levelId: level.id,
-                      variantId: variant.id,
-                    })
-                  }
-                >
-                  {picked ? (
-                    <CheckCircle2 data-icon="inline-start" />
-                  ) : (
-                    <GitFork data-icon="inline-start" />
-                  )}
-                  {variant.label}
-                </Button>
-              );
-            })}
-          </div>
-          {level.variants.length > 1 ? (
-            <Button
-              variant={compareMode ? "default" : "outline"}
-              size="sm"
-              aria-pressed={compareMode}
-              onClick={() =>
-                onNavigate(
-                  compareMode
-                    ? {
-                        game: game.id,
-                        section: "levels",
-                        levelId: level.id,
-                        variantId: activeVariantId,
-                      }
-                    : {
-                        game: game.id,
-                        section: "levels",
-                        levelId: level.id,
-                        compare: true,
-                      },
-                )
-              }
-            >
-              <Columns3 data-icon="inline-start" />
-              Compare variants
-            </Button>
-          ) : null}
-        </nav>
-      ) : null}
-
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="space-y-1">
           <h1 className="font-heading text-3xl font-bold tracking-tight sm:text-4xl">
             {compareMode
               ? `${level?.title ?? "Level"} · Compare variants`
               : activeVariant
-                ? `${level?.title}: ${activeVariant.label}`
+                ? activeVariant.label
                 : (area?.title ?? "Level")}
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground sm:text-base">
             {compareMode
-              ? "Orbit, pan, walk, and check competing variants side by side. Pick one or open any variant to leave spot notes."
+              ? "Orbit, pan, walk, and check competing variants side by side. Click any variant to inspect in full screen, or lock one in."
               : (area?.brief ?? level?.brief ?? "")}
           </p>
           {loadError ? <p className="text-sm text-destructive">{loadError}</p> : null}
@@ -538,33 +571,33 @@ export function LevelsPage({
               void handleOpenFile(e);
             }}
           />
-          {!compareMode && level && activeVariantId ? (
-            <>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busyAction}
-                onClick={() => void handleDuplicateVariant()}
-              >
-                <CopyPlus data-icon="inline-start" />
-                Duplicate as variant
-              </Button>
-              {isPicked ? (
-                <Badge>
-                  <CheckCircle2 data-icon="inline-start" />
-                  Picked
-                </Badge>
-              ) : (
-                <Button
-                  size="sm"
-                  disabled={busyAction}
-                  onClick={() => void handlePickVariant(activeVariantId)}
-                >
-                  <Check data-icon="inline-start" />
-                  Pick this variant
-                </Button>
-              )}
-            </>
+          {level ? (
+            <VariantMenu
+              variants={level.variants}
+              activeId={activeVariantId}
+              pickedId={level.picked}
+              compareMode={compareMode}
+              busy={busyAction}
+              onSelect={(variantId) =>
+                onNavigate({
+                  game: game.id,
+                  section: "levels",
+                  levelId: level.id,
+                  variantId,
+                })
+              }
+              onCompare={() =>
+                onNavigate({
+                  game: game.id,
+                  section: "levels",
+                  levelId: level.id,
+                  compare: true,
+                })
+              }
+              onPick={(variantId) => void handlePickVariant(variantId)}
+              onUnpick={() => void handleUnpickVariant()}
+              onDuplicate={(variantId) => void handleDuplicateVariant(variantId)}
+            />
           ) : null}
           <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
             <FolderOpen data-icon="inline-start" />

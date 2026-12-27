@@ -37,11 +37,16 @@ export function parseRoute(pathname: string, search: string, games: Game[]): App
   if (segments.length >= 2 && (segments[1] === "stories" || segments[1] === "levels")) {
     const game = games.some((g) => g.id === segments[0]) ? segments[0] : fallbackGame;
     if (segments[1] === "stories") {
+      const storyId = segments[2] || undefined;
+      const third = segments[3] || undefined;
+      if (third === "compare") {
+        return { game, section: "stories", storyId, compare: true };
+      }
       return {
         game,
         section: "stories",
-        storyId: segments[2] || undefined,
-        variantId: segments[3] || undefined,
+        storyId,
+        variantId: third,
         momentId: params.get("moment") || undefined,
       };
     }
@@ -87,7 +92,7 @@ export function parseRoute(pathname: string, search: string, games: Game[]): App
     };
   }
 
-  // Default landing: active game's stories (or levels if it has no stories).
+  // Default landing: active game's stories index (or levels if it has no stories).
   const first = games.find((g) => g.id === fallbackGame);
   if (first && first.stories.length === 0 && first.levels.length > 0) {
     return { game: fallbackGame, section: "levels" };
@@ -95,7 +100,6 @@ export function parseRoute(pathname: string, search: string, games: Game[]): App
   return {
     game: fallbackGame,
     section: "stories",
-    storyId: first?.stories[0],
   };
 }
 
@@ -104,9 +108,15 @@ export function formatRoute(route: AppRoute): string {
   const enc = encodeURIComponent;
   if (route.section === "stories") {
     const parts = [enc(route.game), "stories"];
-    if (route.storyId) parts.push(enc(route.storyId));
-    if (route.storyId && route.variantId) parts.push(enc(route.variantId));
-    const query = route.momentId ? `?moment=${enc(route.momentId)}` : "";
+    if (route.storyId) {
+      parts.push(enc(route.storyId));
+      if (route.compare) {
+        parts.push("compare");
+      } else if (route.variantId) {
+        parts.push(enc(route.variantId));
+      }
+    }
+    const query = !route.compare && route.momentId ? `?moment=${enc(route.momentId)}` : "";
     return `/${parts.join("/")}${query}`;
   }
   const parts = [enc(route.game), "levels"];

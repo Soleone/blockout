@@ -47,8 +47,18 @@ export const saveGame = (game: {
 
 export const deleteGame = (id: string) => call<Game[]>("/api/games/delete", { id });
 
+export const createLevel = (gameId: string, title: string, brief?: string) =>
+  call<{ games: Game[]; levelId: string; variantId: string }>("/api/level/create", {
+    gameId,
+    title,
+    brief,
+  });
+
 export const pickLevelVariant = (gameId: string, levelId: string, variantId: string) =>
   call<Game[]>("/api/level/pick", { gameId, levelId, variantId });
+
+export const unpickLevelVariant = (gameId: string, levelId: string) =>
+  call<Game[]>("/api/level/unpick", { gameId, levelId });
 
 export const duplicateLevelVariant = (
   gameId: string,

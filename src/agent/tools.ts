@@ -4,7 +4,6 @@ import type { DraftChange, StoryStore } from "../story/store.ts";
 import {
   type Draft,
   MAP,
-  MOODS,
   type StoryEvent,
   type Storyboard,
   type View,
@@ -50,16 +49,17 @@ const momentFields = {
   id: text("Lowercase words with dashes. Keep it when changing a moment."),
   title: text("A few words."),
   text: text("One to three short sentences: what happens and why it is exciting."),
-  mood: { type: "string", enum: MOODS, description: "look: search or figure out. wonder: a wow." },
+  mood: text("Optional pacing/beat tag id. Leave out for a neutral beat."),
   minutes: { type: "number", description: "A guess for a first visit." },
   ...point,
   steps: list(
     object({ text: text("What the player sees or does."), teaches: text("If it teaches.") }, [
       "text",
     ]),
-    "The moment in detail. Leave out in a first draft.",
+    "The beat in detail. Leave out in a first draft.",
   ),
-  level: text("The id of the 3D level that builds this moment, from list_storyboards."),
+  storyboard: text("The id of a child storyboard that explores this beat in detail."),
+  level: text("The id of the 3D level that builds this beat, from list_storyboards."),
 };
 
 const draftFields = {
@@ -221,7 +221,7 @@ export function storyTools({ stories, levels, view }: Sources): AppTool[] {
               id: text("Lowercase words with dashes."),
               ...draftFields,
               moments: list(
-                object(momentFields, ["id", "title", "text", "mood", "minutes", "x", "y"]),
+                object(momentFields, ["id", "title", "text", "minutes", "x", "y"]),
                 "In the order the player meets them, usually 6 to 9.",
               ),
             },

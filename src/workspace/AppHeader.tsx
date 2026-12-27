@@ -1,0 +1,191 @@
+import { BookOpen, Box, ChevronRight, Gamepad2, Settings2 } from "lucide-react";
+import { Fragment } from "react";
+import { ThemePicker } from "@/components/soleone/theme-picker";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/soleone/tooltip/tooltip";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import type { StorySummary } from "@/story/types.ts";
+import type { AppRoute, Game } from "./types.ts";
+
+interface BreadcrumbItem {
+  label: string;
+  onClick?: () => void;
+}
+
+function buildStoryChain(
+  storyId: string,
+  stories: StorySummary[],
+  gameId: string,
+  onNavigate: (route: AppRoute) => void,
+): BreadcrumbItem[] {
+  const byId = new Map(stories.map((s) => [s.id, s]));
+  const chain: StorySummary[] = [];
+  const seen = new Set<string>();
+  let current = byId.get(storyId);
+  while (current && !seen.has(current.id)) {
+    chain.unshift(current);
+    seen.add(current.id);
+    current = current.parent ? byId.get(current.parent.storyboardId) : undefined;
+  }
+  if (chain.length === 0) {
+    return [{ label: storyId }];
+  }
+  return chain.map((item, idx) => {
+    const isLast = idx === chain.length - 1;
+    return {
+      label: item.title,
+      onClick: isLast
+        ? undefined
+        : () => onNavigate({ game: gameId, section: "stories", storyId: item.id }),
+    };
+  });
+}
+
+export function AppHeader({
+  games,
+  activeGame,
+  stories,
+  route,
+  onNavigate,
+  onSelectGame,
+  onOpenGames,
+}: {
+  games: Game[];
+  activeGame: Game;
+  stories: StorySummary[];
+  route: AppRoute;
+  onNavigate: (route: AppRoute) => void;
+  onSelectGame: (gameId: string) => void;
+  onOpenGames: () => void;
+}) {
+  const breadcrumbs: BreadcrumbItem[] = [];
+
+  if (route.section === "stories" && route.storyId) {
+    breadcrumbs.push(...buildStoryChain(route.storyId, stories, activeGame.id, onNavigate));
+    if (route.compare) {
+      const last = breadcrumbs[breadcrumbs.length - 1];
+      if (last) {
+        const sid = route.storyId;
+        last.onClick = () => onNavigate({ game: activeGame.id, section: "stories", storyId: sid });
+      }
+      breadcrumbs.push({ label: "Compare" });
+    }
+  } else if (route.section === "levels" && route.levelId) {
+    const level = activeGame.levels.find((l) => l.id === route.levelId);
+    const label = level?.title ?? route.levelId;
+    if (route.compare) {
+      const lid = route.levelId;
+      breadcrumbs.push({
+        label,
+        onClick: () => onNavigate({ game: activeGame.id, section: "levels", levelId: lid }),
+      });
+      breadcrumbs.push({ label: "Compare" });
+    } else {
+      breadcrumbs.push({ label });
+    }
+  }
+
+  return (
+    <header className="sticky top-0 z-30 flex h-13 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-4 backdrop-blur sm:px-6">
+      <div className="flex items-center gap-1.5">
+        <Select
+          value={activeGame.id}
+          onValueChange={(value) => {
+            if (value) onSelectGame(value);
+          }}
+        >
+          <SelectTrigger aria-label="Active game" size="sm" className="max-w-44">
+            <Gamepad2 className="size-3.5 shrink-0 text-muted-foreground" />
+            <SelectValue>{activeGame.name}</SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start">
+            {games.map((game) => (
+              <SelectItem key={game.id} value={game.id}>
+                {game.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Manage games"
+                onClick={onOpenGames}
+              >
+                <Settings2 className="size-4" />
+              </Button>
+            }
+          />
+          <TooltipContent side="bottom">Manage games</TooltipContent>
+        </Tooltip>
+      </div>
+
+      <Separator orientation="vertical" className="mx-1 h-5" />
+
+      <nav aria-label="Sections" className="flex items-center gap-1">
+        <Button
+          variant={route.section === "stories" ? "secondary" : "ghost"}
+          size="sm"
+          aria-current={route.section === "stories" ? "page" : undefined}
+          onClick={() => onNavigate({ game: activeGame.id, section: "stories" })}
+        >
+          <BookOpen data-icon="inline-start" />
+          Storyboards
+        </Button>
+        <Button
+          variant={route.section === "levels" ? "secondary" : "ghost"}
+          size="sm"
+          aria-current={route.section === "levels" ? "page" : undefined}
+          onClick={() => onNavigate({ game: activeGame.id, section: "levels" })}
+        >
+          <Box data-icon="inline-start" />
+          Levels
+        </Button>
+      </nav>
+
+      {breadcrumbs.length > 0 ? (
+        <nav
+          aria-label="Breadcrumb"
+          className="hidden min-w-0 items-center gap-1 text-sm text-muted-foreground md:flex"
+        >
+          {breadcrumbs.map((crumb, idx) => {
+            const isLast = idx === breadcrumbs.length - 1;
+            return (
+              <Fragment key={`${crumb.label}-${idx}`}>
+                <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
+                {crumb.onClick ? (
+                  <button
+                    type="button"
+                    className="truncate rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
+                    onClick={crumb.onClick}
+                  >
+                    {crumb.label}
+                  </button>
+                ) : (
+                  <span className={isLast ? "truncate font-medium text-foreground" : "truncate"}>
+                    {crumb.label}
+                  </span>
+                )}
+              </Fragment>
+            );
+          })}
+        </nav>
+      ) : null}
+
+      <div className="ml-auto flex items-center gap-1.5">
+        <ThemePicker />
+      </div>
+    </header>
+  );
+}

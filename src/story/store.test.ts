@@ -89,3 +89,18 @@ test("agent.follow: the page hears what the agent changed or wants to show", asy
     "No moment nowhere",
   );
 });
+
+test("story.nesting: expanding a beat creates a linked child storyboard seeded from its steps", () => {
+  const stories = copyOfStories();
+  const { childId } = stories.expandBeat(id, draftId, "cell");
+  expect(childId).toBe("soulsloop-opening-cell");
+
+  const child = stories.read(childId);
+  expect(child.parent).toEqual({ storyboardId: id, beatId: "cell" });
+  expect(child.drafts).toHaveLength(1);
+  expect(child.drafts[0].moments.length).toBeGreaterThan(0);
+  child.drafts.forEach(checkDraft);
+
+  const parentBeat = draftIn(stories).moments.find((m) => m.id === "cell");
+  expect(parentBeat?.storyboard).toBe(childId);
+});

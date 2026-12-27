@@ -86,6 +86,15 @@ describe("workspace", () => {
           game: "alpha",
           section: "stories" as const,
           storyId: "opening",
+          compare: true,
+        },
+        url: "/alpha/stories/opening/compare",
+      },
+      {
+        route: {
+          game: "alpha",
+          section: "stories" as const,
+          storyId: "opening",
           variantId: "loop",
           momentId: "cell",
         },
@@ -157,7 +166,10 @@ describe("workspace", () => {
     const picked = store.pickLevelVariant("alpha", "prison", "prison-v2");
     expect(picked[0].levels[0].picked).toBe("prison-v2");
 
-    // Storyboard variant duplication
+    const unpicked = store.unpickLevelVariant("alpha", "prison");
+    expect(unpicked[0].levels[0].picked).toBeUndefined();
+
+    // Storyboard variant duplication & unpick
     const stories = storyStore(join(dir, "storyboards"));
     stories.create("opening", "Opening", "Escape the cell");
     stories.saveDraft("opening", {
@@ -165,14 +177,26 @@ describe("workspace", () => {
       title: "Same night twice",
       idea: "Loop back after failing at the gate",
       spaces: [{ name: "Cell", x: 10, y: 10, w: 30, h: 20 }],
-      moments: [
-        { id: "wake", title: "Wake", text: "In the dark", mood: "quiet", minutes: 1, x: 20, y: 20 },
-      ],
+      moments: [{ id: "wake", title: "Wake", text: "In the dark", minutes: 1, x: 20, y: 20 }],
       ways: [],
     });
     const clonedId = stories.duplicateDraft("opening", "loop", "Same night twice (alt)");
+    stories.pick("opening", "loop");
+    expect(stories.read("opening").picked).toBe("loop");
+    stories.unpick("opening");
+    expect(stories.read("opening").picked).toBeUndefined();
     const story = stories.read("opening");
     expect(story.drafts.map((d) => d.id)).toEqual(["loop", clonedId]);
     expect(story.drafts[1].title).toBe("Same night twice (alt)");
+  });
+
+  test("workspace.create: creates a new level with starter area JSON", () => {
+    const dir = makeWorkspace();
+    const store = workspaceStore(dir);
+    const created = store.createLevel("alpha", "The Cistern", "Flooded vault");
+    expect(created.levelId).toBe("the-cistern");
+    expect(created.variantId).toBe("the-cistern-v1");
+    const level = created.games[0].levels.find((l) => l.id === "the-cistern");
+    expect(level?.variants).toEqual([{ id: "the-cistern-v1", label: "Draft 1" }]);
   });
 });

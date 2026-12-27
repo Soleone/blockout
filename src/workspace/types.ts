@@ -41,6 +41,7 @@ export type AppRoute =
       section: "stories";
       storyId?: string;
       variantId?: string;
+      compare?: boolean;
       momentId?: string;
     }
   | {

@@ -1,4 +1,4 @@
-import type { Storyboard, View } from "./types.ts";
+import type { Storyboard, StorySummary, View } from "./types.ts";
 
 export interface OpenStory {
   story: Storyboard;
@@ -24,10 +24,15 @@ async function call<T>(path: string, body?: object): Promise<T> {
 
 const at = (action: string, id: string) => `/api/story${action}?id=${encodeURIComponent(id)}`;
 
-export const listStories = () => call<Pick<Storyboard, "id" | "title">[]>("/api/stories");
+export const listStories = () => call<StorySummary[]>("/api/stories");
 export const loadStory = (id: string) => call<OpenStory>(at("", id));
+export const createStory = (gameId: string, title: string, brief: string) =>
+  call<{ storyId: string }>("/api/story/create", { gameId, title, brief });
 export const undoStory = (id: string) => call<OpenStory>(at("/undo", id), {});
 export const pickDraft = (id: string, draft: string) => call<OpenStory>(at("/pick", id), { draft });
+export const unpickDraft = (id: string) => call<OpenStory>(at("/unpick", id), {});
 export const duplicateDraft = (id: string, draft: string, title?: string) =>
   call<OpenStory & { variantId: string }>(at("/duplicate", id), { draft, title });
+export const expandBeat = (id: string, draft: string, beatId: string, gameId?: string) =>
+  call<{ childId: string }>(at("/expand-beat", id), { draft, beatId, gameId });
 export const reportView = (view: View) => call("/api/view", view);

@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowUpRight, Check, CheckCircle2, GitFork } from "lucide-react";
+import { AlertTriangle, CheckCircle2, GitFork, Lock, Maximize2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { loadNotes } from "@/annotations/api.ts";
 import { checkArea } from "@/area/checks.ts";
@@ -106,28 +106,38 @@ function CompareCard({ variant, picked, shared, onFocusVariant, onPickVariant }:
   return (
     <article className="flex flex-col gap-3 rounded-md border border-border bg-card p-3">
       <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
+        <button
+          type="button"
+          className="min-w-0 flex-1 text-left group outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+          onClick={() => onFocusVariant(variant.id)}
+        >
           <div className="flex items-center gap-2">
             {picked ? (
-              <CheckCircle2 className="size-4 shrink-0 text-primary" />
+              <Lock className="size-4 shrink-0 text-primary" />
             ) : (
               <GitFork className="size-4 shrink-0 text-muted-foreground" />
             )}
-            <h2 className="truncate font-heading text-lg font-semibold">{variant.label}</h2>
-            {picked ? <Badge>Picked</Badge> : null}
+            <h2 className="truncate font-heading text-lg font-semibold group-hover:text-primary">
+              {variant.label}
+            </h2>
+            {picked ? <Badge variant="secondary">Locked</Badge> : null}
           </div>
           <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{area.brief}</p>
-        </div>
+        </button>
         <div className="flex shrink-0 items-center gap-1.5">
           {!picked ? (
             <Button variant="outline" size="sm" onClick={() => onPickVariant(variant.id)}>
-              <Check data-icon="inline-start" />
-              Pick
+              <Lock data-icon="inline-start" />
+              Lock in
             </Button>
           ) : null}
-          <Button variant="outline" size="sm" onClick={() => onFocusVariant(variant.id)}>
-            Open
-            <ArrowUpRight className="size-3.5" />
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Inspect ${variant.label} full screen`}
+            onClick={() => onFocusVariant(variant.id)}
+          >
+            <Maximize2 className="size-4" />
           </Button>
         </div>
       </div>

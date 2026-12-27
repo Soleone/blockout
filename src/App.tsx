@@ -3,9 +3,10 @@ import { AgentDock } from "@/agent/AgentDock.tsx";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
 import { listStories, reportView } from "@/story/api.ts";
 import { StoryPage } from "@/story/StoryPage.tsx";
-import type { StoryEvent, View } from "@/story/types.ts";
+import type { StoryEvent, StorySummary, View } from "@/story/types.ts";
 import { LevelsPage } from "@/viewer/LevelsPage.tsx";
 import { listBundledGames, loadGames } from "@/workspace/api.ts";
+import { AppHeader } from "@/workspace/AppHeader.tsx";
 import { GamesSheet } from "@/workspace/GamesSheet.tsx";
 import {
   findGameByStory,
@@ -14,17 +15,6 @@ import {
   parseRoute,
 } from "@/workspace/routes.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
-import { type StorySummary, WorkspaceSidebar } from "@/workspace/WorkspaceSidebar.tsx";
-
-const SIDEBAR_STORAGE_KEY = "level-design:sidebar-open";
-
-function readSidebarOpen(): boolean {
-  try {
-    return localStorage.getItem(SIDEBAR_STORAGE_KEY) !== "false";
-  } catch {
-    return true;
-  }
-}
 
 function toAgentView(route: AppRoute): View {
   if (route.section === "stories") {
@@ -50,7 +40,6 @@ export function App() {
   const [route, setRoute] = useState<AppRoute>(() =>
     parseRoute(window.location.pathname, window.location.search, listBundledGames()),
   );
-  const [sidebarOpen, setSidebarOpen] = useState<boolean>(readSidebarOpen);
   const [gamesOpen, setGamesOpen] = useState(false);
   /** Counts agent edits so open pages refresh. */
   const [changes, setChanges] = useState(0);
@@ -117,24 +106,12 @@ export function App() {
     [games, route.game],
   );
 
-  const toggleSidebar = useCallback(() => {
-    setSidebarOpen((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
-      } catch {
-        // Ignore storage errors.
-      }
-      return next;
-    });
-  }, []);
-
   const selectGame = useCallback(
     (gameId: string) => {
       const target = games.find((g) => g.id === gameId);
       if (!target) return;
-      if (target.stories.length > 0) {
-        navigate({ game: target.id, section: "stories", storyId: target.stories[0] });
+      if (target.stories.length > 0 || target.levels.length === 0) {
+        navigate({ game: target.id, section: "stories" });
       } else {
         navigate({ game: target.id, section: "levels" });
       }
@@ -180,13 +157,13 @@ export function App() {
 
   const page: View["page"] = route.section === "stories" ? "story" : "levels";
 
+  const bumpChanges = useCallback(() => setChanges((count) => count + 1), []);
+
   return (
     <TooltipProvider>
       <AgentDock page={page} onEvent={follow}>
-        <div className="flex min-h-svh w-full">
-          <WorkspaceSidebar
-            open={sidebarOpen}
-            onToggle={toggleSidebar}
+        <div className="flex min-h-svh w-full flex-col">
+          <AppHeader
             games={games}
             activeGame={activeGame}
             stories={stories}
@@ -201,10 +178,12 @@ export function App() {
               {route.section === "stories" ? (
                 <StoryPage
                   game={activeGame}
+                  stories={stories}
                   route={route}
                   changes={changes}
                   onNavigate={navigate}
                   onOpenLevel={openLevelByAreaId}
+                  onStoriesChange={bumpChanges}
                 />
               ) : (
                 <LevelsPage

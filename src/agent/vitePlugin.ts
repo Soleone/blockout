@@ -62,6 +62,14 @@ export function agentPlugin(): Plugin {
         "POST /api/games/save": (_id, body) =>
           workspace.saveGame(body as Parameters<typeof workspace.saveGame>[0]),
         "POST /api/games/delete": (_id, body) => workspace.deleteGame((body as { id: string }).id),
+        "POST /api/level/create": (_id, body) => {
+          const { gameId, title, brief } = body as {
+            gameId: string;
+            title: string;
+            brief?: string;
+          };
+          return workspace.createLevel(gameId, title, brief);
+        },
         "POST /api/level/pick": (_id, body) => {
           const { gameId, levelId, variantId } = body as {
             gameId: string;
@@ -69,6 +77,10 @@ export function agentPlugin(): Plugin {
             variantId: string;
           };
           return workspace.pickLevelVariant(gameId, levelId, variantId);
+        },
+        "POST /api/level/unpick": (_id, body) => {
+          const { gameId, levelId } = body as { gameId: string; levelId: string };
+          return workspace.unpickLevelVariant(gameId, levelId);
         },
         "POST /api/level/duplicate": (_id, body) => {
           const { gameId, levelId, sourceVariantId, label } = body as {
@@ -79,8 +91,40 @@ export function agentPlugin(): Plugin {
           };
           return workspace.duplicateLevelVariant(gameId, levelId, sourceVariantId, label);
         },
-        "GET /api/stories": () => stories.list().map(({ id, title }) => ({ id, title })),
+        "GET /api/stories": () =>
+          stories.list().map((s) => ({
+            id: s.id,
+            title: s.title,
+            brief: s.brief,
+            picked: s.picked,
+            pickedTitle: s.drafts.find((d) => d.id === s.picked)?.title,
+            draftCount: s.drafts.length,
+            parent: s.parent,
+          })),
         "GET /api/story": (id) => full(id),
+        "POST /api/story/create": (_id, body) => {
+          const { gameId, title, brief } = body as {
+            gameId: string;
+            title: string;
+            brief?: string;
+          };
+          const cleanTitle = title.trim();
+          if (!cleanTitle) throw new Error("Storyboard title is required");
+          const base = cleanTitle
+            .toLowerCase()
+            .replace(/[^a-z0-9]+/g, "-")
+            .replace(/^-+|-+$/g, "");
+          let storyId = base || "storyboard";
+          let n = 2;
+          const existingIds = new Set(stories.list().map((s) => s.id));
+          while (existingIds.has(storyId)) {
+            storyId = `${base || "storyboard"}-${n}`;
+            n++;
+          }
+          stories.create(storyId, cleanTitle, brief?.trim() || `Storyboard for ${cleanTitle}.`);
+          workspace.addStoryToGame(gameId, storyId);
+          return { storyId };
+        },
         "POST /api/story/undo": (id) => {
           stories.undo(id);
           return full(id);
@@ -89,10 +133,26 @@ export function agentPlugin(): Plugin {
           stories.pick(id, (body as { draft: string }).draft);
           return full(id);
         },
+        "POST /api/story/unpick": (id) => {
+          stories.unpick(id);
+          return full(id);
+        },
         "POST /api/story/duplicate": (id, body) => {
           const { draft, title } = body as { draft: string; title?: string };
           const variantId = stories.duplicateDraft(id, draft, title);
           return { ...full(id), variantId };
+        },
+        "POST /api/story/expand-beat": (id, body) => {
+          const { draft, beatId, gameId } = body as {
+            draft: string;
+            beatId: string;
+            gameId?: string;
+          };
+          const { childId } = stories.expandBeat(id, draft, beatId);
+          if (gameId) {
+            workspace.addStoryToGame(gameId, childId);
+          }
+          return { childId };
         },
         "POST /api/view": (_id, body) => {
           view = body as View;

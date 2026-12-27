@@ -1,19 +1,13 @@
-import { Box } from "lucide-react";
+import { Box, GitFork, Layers } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { moodFill, Pacing, StoryMap } from "./StoryMap.tsx";
-import type { Draft, Moment, Mood } from "./types.ts";
+import { collectUsedTags, Pacing, resolveBeatFill, StoryMap } from "./StoryMap.tsx";
+import type { BeatTag, Draft, Moment } from "./types.ts";
 
-const moodNames: Record<Mood, string> = {
-  quiet: "Quiet",
-  look: "Look and figure out",
-  fight: "Fight",
-  wonder: "Wow",
-};
-
-function MoodDot({ mood, label }: { mood: Mood; label?: number }) {
+function BeatDot({ fill, label }: { fill: string; label?: number }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className={label ? "size-6 shrink-0" : "size-3 shrink-0"}>
-      <circle cx="12" cy="12" r="12" className={moodFill[mood]} />
+      <circle cx="12" cy="12" r="12" className={fill} />
       {label ? (
         <text x="12" y="17" textAnchor="middle" className="fill-background text-sm font-semibold">
           {label}
@@ -23,34 +17,48 @@ function MoodDot({ mood, label }: { mood: Mood; label?: number }) {
   );
 }
 
-/** One draft: its map, its pacing and every moment, with the selected one opened up. */
+/** One variant: its map, its pacing and every beat, with the selected one opened up. */
 export function DraftView({
   draft,
+  tags,
   selected,
+  busy = false,
   onSelect,
   onOpenLevel,
+  onOpenSubStory,
+  onExpandBeat,
 }: {
   draft: Draft;
+  tags?: BeatTag[];
   selected?: string;
+  busy?: boolean;
   onSelect: (moment?: string) => void;
   onOpenLevel: (level: string) => void;
+  onOpenSubStory?: (storyId: string) => void;
+  onExpandBeat?: (beatId: string) => void;
 }) {
   const toggle = (id: string) => onSelect(id === selected ? undefined : id);
+  const usedTags = collectUsedTags(draft, tags);
+  const hasSecret = draft.ways.some((w) => w.kind === "secret");
+  const hasShortcut = draft.ways.some((w) => w.kind === "shortcut");
+
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <div className="space-y-4 self-start xl:sticky xl:top-5">
-        <StoryMap draft={draft} selected={selected} labels onSelect={toggle} />
-        <Pacing draft={draft} />
-        <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          {(Object.keys(moodNames) as Mood[]).map((mood) => (
-            <li key={mood} className="flex items-center gap-1.5">
-              <MoodDot mood={mood} />
-              {moodNames[mood]}
-            </li>
-          ))}
-          <li>Dotted: secret way</li>
-          <li>Green: shortcut</li>
-        </ul>
+      <div className="space-y-4 self-start xl:sticky xl:top-18">
+        <StoryMap draft={draft} tags={tags} selected={selected} labels onSelect={toggle} />
+        <Pacing draft={draft} tags={tags} />
+        {usedTags.length > 0 || hasSecret || hasShortcut ? (
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {usedTags.map((tag) => (
+              <li key={tag.id} className="flex items-center gap-1.5">
+                <BeatDot fill={tag.fill} />
+                {tag.label}
+              </li>
+            ))}
+            {hasSecret ? <li>Dotted: secret way</li> : null}
+            {hasShortcut ? <li>Green: shortcut</li> : null}
+          </ul>
+        ) : null}
         <dl className="space-y-2 text-sm">
           {draft.strength ? <Point name="Why it could be great" text={draft.strength} /> : null}
           {draft.risk ? <Point name="Watch out" text={draft.risk} /> : null}
@@ -58,13 +66,17 @@ export function DraftView({
       </div>
       <ol className="divide-y divide-border self-start border-y border-border">
         {draft.moments.map((moment, index) => (
-          <MomentItem
+          <BeatItem
             key={moment.id}
             moment={moment}
+            fill={resolveBeatFill(moment.mood, tags)}
             number={index + 1}
             open={moment.id === selected}
+            busy={busy}
             onToggle={() => toggle(moment.id)}
             onOpenLevel={onOpenLevel}
+            onOpenSubStory={onOpenSubStory}
+            onExpandBeat={onExpandBeat}
           />
         ))}
       </ol>
@@ -81,20 +93,28 @@ function Point({ name, text }: { name: string; text: string }) {
   );
 }
 
-function MomentItem({
+function BeatItem({
   moment,
+  fill,
   number,
   open,
+  busy,
   onToggle,
   onOpenLevel,
+  onOpenSubStory,
+  onExpandBeat,
 }: {
   moment: Moment;
+  fill: string;
   number: number;
   open: boolean;
+  busy: boolean;
   onToggle: () => void;
   onOpenLevel: (level: string) => void;
+  onOpenSubStory?: (storyId: string) => void;
+  onExpandBeat?: (beatId: string) => void;
 }) {
-  const { title, text, mood, minutes, steps = [], level } = moment;
+  const { title, text, minutes, steps = [], level, storyboard } = moment;
   return (
     <li className={open ? "bg-muted/50" : undefined}>
       <button
@@ -103,10 +123,18 @@ function MomentItem({
         className="flex w-full gap-3 px-2 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onToggle}
       >
-        <MoodDot mood={mood} label={number} />
+        <BeatDot fill={fill} label={number} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3">
-            <span className="font-medium">{title}</span>
+            <span className="flex items-center gap-2 font-medium">
+              <span>{title}</span>
+              {storyboard ? (
+                <Badge variant="outline">
+                  <Layers data-icon="inline-start" />
+                  Sub-storyboard
+                </Badge>
+              ) : null}
+            </span>
             <span className="shrink-0 text-xs text-muted-foreground">
               {steps.length ? `${steps.length} steps, ` : ""}
               {minutes} min
@@ -130,15 +158,33 @@ function MomentItem({
             </ol>
           ) : (
             <p className="text-muted-foreground">
-              No details yet. Ask the agent to work this moment out.
+              No steps yet. Ask the agent to work this beat out, or expand it into a sub-storyboard.
             </p>
           )}
-          {level ? (
-            <Button variant="outline" size="sm" onClick={() => onOpenLevel(level)}>
-              <Box data-icon="inline-start" />
-              Open the level
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {storyboard && onOpenSubStory ? (
+              <Button variant="outline" size="sm" onClick={() => onOpenSubStory(storyboard)}>
+                <GitFork data-icon="inline-start" />
+                Open sub-storyboard
+              </Button>
+            ) : onExpandBeat ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => onExpandBeat(moment.id)}
+              >
+                <Layers data-icon="inline-start" />
+                Explore as sub-storyboard
+              </Button>
+            ) : null}
+            {level ? (
+              <Button variant="outline" size="sm" onClick={() => onOpenLevel(level)}>
+                <Box data-icon="inline-start" />
+                Open 3D level
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </li>

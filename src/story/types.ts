@@ -1,12 +1,17 @@
-export const MOODS = ["quiet", "look", "fight", "wonder"] as const;
-export type Mood = (typeof MOODS)[number];
+export type TagColor = "neutral" | "accent" | "look" | "wonder" | "danger" | "success";
+
+export interface BeatTag {
+  id: string;
+  label: string;
+  color?: TagColor;
+}
 
 export const WAY_KINDS = ["branch", "secret", "shortcut"] as const;
 
 /** The side view all drafts are drawn in: x to the right, y down. */
 export const MAP = { width: 100, height: 50 };
 
-/** One thing the player does inside a moment, and what it teaches them. */
+/** One thing the player does inside a beat, and what it teaches them. */
 interface Step {
   text: string;
   teaches?: string;
@@ -16,13 +21,16 @@ export interface Moment {
   id: string;
   title: string;
   text: string;
-  mood: Mood;
+  /** Optional pacing/beat tag id; unstyled beats render neutral. */
+  mood?: string;
   /** A guess, for the pacing. */
   minutes: number;
   x: number;
   y: number;
   steps?: Step[];
-  /** The id of the 3D level that builds this moment. */
+  /** The id of a child storyboard exploring this beat in detail or across variants. */
+  storyboard?: string;
+  /** The id of the 3D level that builds this beat. */
   level?: string;
 }
 
@@ -35,7 +43,7 @@ interface Space {
   h: number;
 }
 
-/** A way off the main path, between two moments. */
+/** A way off the main path, between two beats. */
 export interface Way {
   kind: (typeof WAY_KINDS)[number];
   label: string;
@@ -56,17 +64,36 @@ export interface Draft {
   ways: Way[];
 }
 
+export interface StoryParent {
+  storyboardId: string;
+  beatId: string;
+}
+
 export interface Storyboard {
   id: string;
   title: string;
   brief: string;
+  /** Optional parent link when this storyboard zooms into a beat of another storyboard. */
+  parent?: StoryParent;
+  /** Optional custom beat tags and colors for this storyboard. */
+  tags?: BeatTag[];
   /** What every draft has to respect. */
   fixed: string[];
   ideas: string[];
   questions: string[];
-  /** The draft the person chose. */
+  /** The draft the person locked in. */
   picked?: string;
   drafts: Draft[];
+}
+
+export interface StorySummary {
+  id: string;
+  title: string;
+  brief: string;
+  picked?: string;
+  pickedTitle?: string;
+  draftCount: number;
+  parent?: StoryParent;
 }
 
 /** What the person has open, so the agent knows what "this" is. */

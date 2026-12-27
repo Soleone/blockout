@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { checkDraft, checkSlug } from "./checkDraft.ts";
-import type { Draft, Moment, Storyboard } from "./types.ts";
+import type { Draft, Moment, Storyboard, StoryParent } from "./types.ts";
 
 const UNDO_STEPS = 30;
 
@@ -88,12 +88,13 @@ export function storyStore(folder: string) {
         .sort()
         .map((file) => read(file.slice(0, -".json".length))),
     canUndo: (id: string) => history(id).length > 0,
-    create(id: string, title: string, brief: string): void {
+    create(id: string, title: string, brief: string, parent?: StoryParent): void {
       if (existsSync(fileOf(id))) throw new Error(`There already is a storyboard ${id}`);
       const story: Storyboard = {
         id,
         title,
         brief,
+        ...(parent ? { parent } : {}),
         fixed: [],
         ideas: [],
         questions: [],
@@ -135,6 +136,75 @@ export function storyStore(folder: string) {
     },
     pick(id: string, draftId: string): void {
       change(id, (story) => ({ picked: draftOf(story, draftId).id }));
+    },
+    unpick(id: string): void {
+      change(id, () => ({ picked: undefined }));
+    },
+    /** Creates a child storyboard for a beat and links it from that beat. */
+    expandBeat(parentId: string, draftId: string, beatId: string): { childId: string } {
+      const parent = read(parentId);
+      const draft = draftOf(parent, draftId);
+      const beat = draft.moments.find((m) => m.id === beatId);
+      if (!beat) throw new Error(`No beat ${beatId} in ${draftId}`);
+      if (beat.storyboard && existsSync(fileOf(beat.storyboard))) {
+        return { childId: beat.storyboard };
+      }
+
+      let childId = `${parentId}-${beatId}`;
+      let n = 2;
+      while (existsSync(fileOf(childId))) {
+        childId = `${parentId}-${beatId}-${n}`;
+        n++;
+      }
+
+      const childDrafts: Draft[] = [];
+      if (beat.steps && beat.steps.length > 0) {
+        const count = beat.steps.length;
+        const stepMinutes = Math.max(0.5, Math.round((beat.minutes / count) * 10) / 10);
+        const childMoments: Moment[] = beat.steps.map((step, i) => ({
+          id: `step-${i + 1}`,
+          title: step.teaches ?? `Step ${i + 1}`,
+          text: step.text,
+          minutes: stepMinutes,
+          x: Math.round(12 + (count === 1 ? 38 : (i / (count - 1)) * 76)),
+          y: 25,
+        }));
+        childDrafts.push({
+          id: "initial",
+          title: `${beat.title} (current)`,
+          idea: beat.text,
+          spaces: [{ name: beat.title, x: 5, y: 10, w: 90, h: 30 }],
+          moments: childMoments,
+          ways: [],
+        });
+      }
+
+      const childStory: Storyboard = {
+        id: childId,
+        title: beat.title,
+        brief: beat.text,
+        parent: { storyboardId: parentId, beatId },
+        fixed: [],
+        ideas: [],
+        questions: [],
+        drafts: childDrafts,
+      };
+      writeJson(fileOf(childId), childStory);
+
+      change(parentId, (story) => ({
+        drafts: story.drafts.map((d) =>
+          d.id === draftId
+            ? {
+                ...d,
+                moments: d.moments.map((m) =>
+                  m.id === beatId ? { ...m, storyboard: childId } : m,
+                ),
+              }
+            : d,
+        ),
+      }));
+
+      return { childId };
     },
     duplicateDraft(id: string, draftId: string, title?: string): string {
       let nextId = "";

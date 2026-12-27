@@ -1,14 +1,15 @@
 # Story
 
-A storyboard is the journey before the levels. It holds a few drafts, each a list of moments on a side view of the place.
+A storyboard is the journey before the levels. It holds competing variants (drafts), each a list of beats on a side view of the place. Any beat can expand into a child storyboard with its own variants.
 
-| Rule            | When                                                          | Then                                                                                                                                  |
-| --------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `story.compare` | The Story page opens without a draft chosen                   | All drafts show side by side with their map, pacing and idea; opening one shows its moments, and "Pick this one" marks it as the pick |
-| `story.detail`  | The user selects a moment on the map or in the list           | It opens up with its steps and what each teaches, and a link to its 3D level if it has one                                            |
-| `story.change`  | Some fields of a moment are changed, or a new moment is given | Everything else stays as it was, and the new moment comes after the one named                                                         |
-| `story.check`   | A change would leave a draft the page can't draw              | It is refused with what to fix, and nothing is saved                                                                                  |
-| `story.undo`    | The user clicks Undo                                          | The storyboard's last change is taken back, whoever made it, up to 30 in a row                                                        |
+| Rule            | When                                                      | Then                                                                                                                                               |
+| --------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `story.compare` | A storyboard opens while exploring (no variant locked in) | All variants show side by side with their map, pacing and idea; once one is locked in, opening the storyboard goes straight to it in full screen   |
+| `story.detail`  | The user selects a beat on the map or in the list         | It opens up with its steps and what each teaches, a link to its 3D level if it has one, and an option to open or expand it into a child storyboard |
+| `story.nesting` | A beat is expanded into a child storyboard                | A child storyboard is created and linked from that beat, with its own variants, lock-in, and parent breadcrumb                                     |
+| `story.change`  | Some fields of a beat are changed, or a new beat is given | Everything else stays as it was, and the new beat comes after the one named                                                                        |
+| `story.check`   | A change would leave a draft the page can't draw          | It is refused with what to fix, and nothing is saved                                                                                               |
+| `story.undo`    | The user clicks Undo                                      | The storyboard's last change is taken back, whoever made it, up to 30 in a row                                                                     |
 
 # Agent
 

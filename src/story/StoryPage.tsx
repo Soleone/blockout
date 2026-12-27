@@ -1,33 +1,222 @@
-import { ArrowLeft, Check, CheckCircle2, CopyPlus, GitFork, Undo2 } from "lucide-react";
+import { BookOpen, GitFork, Lock, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import type { AppRoute, Game } from "@/workspace/types.ts";
-import { duplicateDraft, loadStory, type OpenStory, pickDraft, undoStory } from "./api.ts";
+import { VariantMenu } from "@/workspace/VariantMenu.tsx";
+import {
+  createStory,
+  duplicateDraft,
+  expandBeat,
+  loadStory,
+  type OpenStory,
+  pickDraft,
+  undoStory,
+  unpickDraft,
+} from "./api.ts";
 import { DraftView } from "./DraftView.tsx";
 import { Pacing, StoryMap } from "./StoryMap.tsx";
-import type { Draft, Storyboard } from "./types.ts";
+import type { Draft, Storyboard, StorySummary } from "./types.ts";
 
 type StoryRoute = Extract<AppRoute, { section: "stories" }>;
 
-/** The journey before the levels: its variants side by side, then one of them in detail. */
+function StoryOverview({
+  game,
+  stories,
+  onOpenStory,
+  onCreated,
+}: {
+  game: Game;
+  stories: StorySummary[];
+  onOpenStory: (storyId: string) => void;
+  onCreated: (storyId: string) => void;
+}) {
+  const [creating, setCreating] = useState(false);
+  const [title, setTitle] = useState("");
+  const [brief, setBrief] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const gameStoryIds = new Set(game.stories);
+  const byId = new Map(stories.map((s) => [s.id, s]));
+  // Show top-level storyboards belonging to this game (child sub-storyboards live under their parent beat).
+  const topLevel = game.stories
+    .map(
+      (id) =>
+        byId.get(id) ?? {
+          id,
+          title: id,
+          brief: "",
+          draftCount: 0,
+        },
+    )
+    .filter((s) => !s.parent);
+
+  // Also count how many child storyboards belong to each parent.
+  const childCounts = new Map<string, number>();
+  for (const s of stories) {
+    if (s.parent && (gameStoryIds.has(s.id) || gameStoryIds.has(s.parent.storyboardId))) {
+      childCounts.set(s.parent.storyboardId, (childCounts.get(s.parent.storyboardId) ?? 0) + 1);
+    }
+  }
+
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim() || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      const { storyId } = await createStory(game.id, title.trim(), brief.trim());
+      setTitle("");
+      setBrief("");
+      setCreating(false);
+      onCreated(storyId);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create storyboard");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="flex flex-col gap-6 pb-20">
+      <header className="flex flex-wrap items-start justify-between gap-3">
+        <div className="space-y-1">
+          <h1 className="font-heading text-3xl font-bold tracking-tight">Storyboards</h1>
+          <p className="text-muted-foreground">
+            Player journeys for {game.name}. Explore competing variants side by side, then lock one
+            in to work on in full screen.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setCreating((v) => !v)}>
+          <Plus data-icon="inline-start" />
+          New storyboard
+        </Button>
+      </header>
+
+      {creating ? (
+        <form
+          onSubmit={(e) => void handleCreate(e)}
+          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+        >
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Storyboard title (e.g. The Ravine Descent)"
+              autoFocus
+            />
+            <Input
+              value={brief}
+              onChange={(e) => setBrief(e.target.value)}
+              placeholder="Short brief (optional)"
+            />
+          </div>
+          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          <div className="flex items-center gap-2">
+            <Button type="submit" size="sm" disabled={!title.trim() || busy}>
+              Create storyboard
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setCreating(false);
+                setError(undefined);
+              }}
+            >
+              Cancel
+            </Button>
+          </div>
+        </form>
+      ) : null}
+
+      {topLevel.length === 0 ? (
+        <p className="text-muted-foreground">
+          No storyboards in {game.name} yet. Click New storyboard or ask the agent to draft one.
+        </p>
+      ) : (
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
+          {topLevel.map((story) => {
+            const subCount = childCounts.get(story.id) ?? 0;
+            return (
+              <li key={story.id}>
+                <button
+                  type="button"
+                  className="flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-4 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => onOpenStory(story.id)}
+                >
+                  <div className="flex items-center gap-2">
+                    {story.picked ? (
+                      <Lock className="size-4 shrink-0 text-primary" />
+                    ) : story.draftCount > 1 ? (
+                      <GitFork className="size-4 shrink-0 text-muted-foreground" />
+                    ) : (
+                      <BookOpen className="size-4 shrink-0 text-muted-foreground" />
+                    )}
+                    <span className="truncate font-heading text-lg font-semibold">
+                      {story.title}
+                    </span>
+                  </div>
+                  {story.brief ? (
+                    <p className="line-clamp-2 text-sm text-muted-foreground">{story.brief}</p>
+                  ) : null}
+                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
+                    {story.picked ? (
+                      <Badge variant="secondary">
+                        <Lock data-icon="inline-start" />
+                        Locked: {story.pickedTitle ?? story.picked}
+                      </Badge>
+                    ) : story.draftCount > 1 ? (
+                      <Badge variant="outline">
+                        <GitFork data-icon="inline-start" />
+                        Exploring · {story.draftCount} variants
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">
+                        {story.draftCount === 1 ? "Draft · 1 variant" : "Empty draft"}
+                      </Badge>
+                    )}
+                    {subCount > 0 ? (
+                      <Badge variant="outline">
+                        {subCount} {subCount === 1 ? "sub-storyboard" : "sub-storyboards"}
+                      </Badge>
+                    ) : null}
+                  </div>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </main>
+  );
+}
+
+/** The journey before the levels: index, side-by-side compare while exploring, or full-screen locked variant. */
 export function StoryPage({
   game,
+  stories,
   route,
   changes,
   onNavigate,
   onOpenLevel,
+  onStoriesChange,
 }: {
   game: Game;
+  stories: StorySummary[];
   route: StoryRoute;
   changes: number;
   onNavigate: (route: AppRoute) => void;
   onOpenLevel: (level: string) => void;
+  onStoriesChange: () => void;
 }) {
   const [open, setOpen] = useState<OpenStory>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const id = route.storyId ?? game.stories[0];
+  const id = route.storyId;
 
   useEffect(() => {
     if (!id) return;
@@ -45,11 +234,28 @@ export function StoryPage({
     };
   }, [id, changes]);
 
-  async function run(change: Promise<OpenStory>) {
+  if (!id) {
+    return (
+      <StoryOverview
+        game={game}
+        stories={stories}
+        onOpenStory={(storyId) => onNavigate({ game: game.id, section: "stories", storyId })}
+        onCreated={(storyId) => {
+          onStoriesChange();
+          onNavigate({ game: game.id, section: "stories", storyId });
+        }}
+      />
+    );
+  }
+
+  async function run(change: Promise<OpenStory>, onDone?: (next: OpenStory) => void) {
     setBusy(true);
     try {
-      setOpen(await change);
+      const next = await change;
+      setOpen(next);
       setFailure(undefined);
+      onStoriesChange();
+      onDone?.(next);
     } catch (error) {
       setFailure((error as Error).message);
     } finally {
@@ -63,6 +269,7 @@ export function StoryPage({
       const result = await duplicateDraft(storyId, variantId);
       setOpen({ story: result.story, canUndo: result.canUndo });
       setFailure(undefined);
+      onStoriesChange();
       onNavigate({
         game: game.id,
         section: "stories",
@@ -76,42 +283,59 @@ export function StoryPage({
     }
   }
 
-  const show = (variantId?: string, momentId?: string) =>
-    onNavigate({ game: game.id, section: "stories", storyId: id, variantId, momentId });
-
-  if (!id) {
-    return (
-      <main className="flex flex-col gap-4 py-8">
-        <h1 className="font-heading text-3xl font-bold tracking-tight">Storyboards</h1>
-        <p className="text-muted-foreground">
-          No storyboards in {game.name} yet. Ask the agent to draft three variants of an opening or
-          area.
-        </p>
-      </main>
-    );
+  async function handleExpandBeat(storyId: string, draftId: string, beatId: string) {
+    setBusy(true);
+    try {
+      const { childId } = await expandBeat(storyId, draftId, beatId, game.id);
+      setFailure(undefined);
+      onStoriesChange();
+      onNavigate({
+        game: game.id,
+        section: "stories",
+        storyId: childId,
+      });
+    } catch (error) {
+      setFailure((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
 
+  const show = (variantId?: string, momentId?: string, compare = false) =>
+    onNavigate({
+      game: game.id,
+      section: "stories",
+      storyId: id,
+      variantId: compare ? undefined : variantId,
+      compare: compare || undefined,
+      momentId: compare ? undefined : momentId,
+    });
+
   if (failure) return <p className="text-sm text-destructive">{failure}</p>;
-  if (!open) return null;
+  if (!open || open.story.id !== id) return null;
   const { story, canUndo } = open;
-  const draft = story.drafts.find((each) => each.id === route.variantId);
-  const isPicked = draft !== undefined && draft.id === story.picked;
+
+  // Unified default: locked-in storyboards open straight to the locked variant; exploring ones open Compare.
+  const compareMode = Boolean(
+    route.compare || (!route.variantId && !story.picked && story.drafts.length > 1),
+  );
+  const activeVariantId = route.variantId ?? story.picked ?? story.drafts[0]?.id;
+  const draft = compareMode ? undefined : story.drafts.find((each) => each.id === activeVariantId);
+
+  const variantOptions = story.drafts.map((d) => ({ id: d.id, label: d.title }));
 
   return (
     <main className="flex flex-col gap-6 pb-20">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-2xl space-y-1">
-          {draft ? (
-            <Button variant="ghost" size="sm" onClick={() => show()}>
-              <ArrowLeft data-icon="inline-start" />
-              All variants ({story.drafts.length})
-            </Button>
-          ) : null}
           <h1 className="font-heading text-3xl font-bold tracking-tight">
-            {draft ? draft.title : story.title}
+            {compareMode ? `${story.title} · Compare variants` : draft ? draft.title : story.title}
           </h1>
-          <p className="text-muted-foreground">{draft ? draft.idea : story.brief}</p>
+          <p className="text-muted-foreground">
+            {compareMode ? story.brief : draft ? draft.idea : story.brief}
+          </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           <Button
             variant="outline"
@@ -122,77 +346,113 @@ export function StoryPage({
             <Undo2 data-icon="inline-start" />
             Undo
           </Button>
-          {draft ? (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => void handleDuplicate(story.id, draft.id)}
-            >
-              <CopyPlus data-icon="inline-start" />
-              Duplicate as variant
-            </Button>
-          ) : null}
-          {draft && !isPicked ? (
-            <Button
-              size="sm"
-              disabled={busy}
-              onClick={() => void run(pickDraft(story.id, draft.id))}
-            >
-              <Check data-icon="inline-start" />
-              Pick this variant
-            </Button>
-          ) : null}
-          {isPicked ? (
-            <Badge>
-              <CheckCircle2 data-icon="inline-start" />
-              Picked
-            </Badge>
-          ) : null}
+          <VariantMenu
+            variants={variantOptions}
+            activeId={draft?.id}
+            pickedId={story.picked}
+            compareMode={compareMode}
+            busy={busy}
+            onSelect={(variantId) => show(variantId)}
+            onCompare={() => show(undefined, undefined, true)}
+            onPick={(variantId) => void run(pickDraft(story.id, variantId), () => show(variantId))}
+            onUnpick={() =>
+              void run(unpickDraft(story.id), (next) =>
+                show(undefined, undefined, next.story.drafts.length > 1),
+              )
+            }
+            onDuplicate={(variantId) => void handleDuplicate(story.id, variantId)}
+          />
         </div>
       </header>
 
       {draft ? (
         <DraftView
           draft={draft}
+          tags={story.tags}
           selected={route.momentId}
+          busy={busy}
           onSelect={(momentId) => show(draft.id, momentId)}
           onOpenLevel={onOpenLevel}
+          onOpenSubStory={(childId) =>
+            onNavigate({ game: game.id, section: "stories", storyId: childId })
+          }
+          onExpandBeat={(beatId) => void handleExpandBeat(story.id, draft.id, beatId)}
         />
       ) : (
-        <Variants story={story} onOpen={(each) => show(each)} />
+        <Variants
+          story={story}
+          busy={busy}
+          onOpen={(each) => show(each)}
+          onPick={(each) => void run(pickDraft(story.id, each), () => show(each))}
+        />
       )}
       <Notes story={story} />
     </main>
   );
 }
 
-function Variants({ story, onOpen }: { story: Storyboard; onOpen: (draft: string) => void }) {
+function Variants({
+  story,
+  busy,
+  onOpen,
+  onPick,
+}: {
+  story: Storyboard;
+  busy: boolean;
+  onOpen: (draft: string) => void;
+  onPick: (draft: string) => void;
+}) {
   if (!story.drafts.length) {
-    return <p className="text-muted-foreground">No variants yet. Ask the agent for three.</p>;
+    return (
+      <p className="rounded-md border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+        No variants yet. Ask the agent to draft two or three competing versions of this storyboard.
+      </p>
+    );
   }
   const card = (draft: Draft) => {
     const picked = draft.id === story.picked;
     return (
       <li key={draft.id}>
-        <button
-          type="button"
-          className="flex h-full w-full flex-col gap-3 rounded-lg border border-border p-3 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-          onClick={() => onOpen(draft.id)}
-        >
-          <StoryMap draft={draft} />
-          <Pacing draft={draft} />
-          <span className="flex items-center gap-2 font-medium">
-            {picked ? (
-              <CheckCircle2 className="size-4 shrink-0 text-primary" />
-            ) : (
-              <GitFork className="size-4 shrink-0 text-muted-foreground" />
-            )}
-            <span className="truncate">{draft.title}</span>
-            {picked ? <Badge>Picked</Badge> : null}
-          </span>
-          <span className="text-sm text-muted-foreground">{draft.idea}</span>
-        </button>
+        <article className="flex h-full flex-col gap-3 rounded-lg border border-border bg-card p-3">
+          <div className="flex items-start justify-between gap-2">
+            <button
+              type="button"
+              className="flex min-w-0 items-center gap-2 text-left font-medium hover:text-primary"
+              onClick={() => onOpen(draft.id)}
+            >
+              {picked ? (
+                <Lock className="size-4 shrink-0 text-primary" />
+              ) : (
+                <GitFork className="size-4 shrink-0 text-muted-foreground" />
+              )}
+              <span className="truncate">{draft.title}</span>
+            </button>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {picked ? (
+                <Badge variant="secondary">Locked</Badge>
+              ) : (
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => onPick(draft.id)}
+                >
+                  <Lock data-icon="inline-start" />
+                  Lock in
+                </Button>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            className="flex flex-1 flex-col gap-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => onOpen(draft.id)}
+          >
+            <StoryMap draft={draft} tags={story.tags} />
+            <Pacing draft={draft} tags={story.tags} />
+            <span className="text-sm text-muted-foreground">{draft.idea}</span>
+          </button>
+        </article>
       </li>
     );
   };

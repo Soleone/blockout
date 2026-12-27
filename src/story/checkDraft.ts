@@ -1,4 +1,4 @@
-import { type Draft, MAP, MOODS, WAY_KINDS } from "./types.ts";
+import { type Draft, MAP, WAY_KINDS } from "./types.ts";
 
 const SLUG = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
@@ -41,8 +41,11 @@ export function checkDraft(draft: Draft): void {
     checkText(moment.title, `${moment.id}'s title`);
     checkText(moment.text, `${moment.id}'s text`);
     checkPoint(moment.x, moment.y, moment.id);
-    if (!MOODS.includes(moment.mood)) {
-      throw new Error(`${moment.id}'s mood must be one of ${MOODS.join(", ")}`);
+    if (moment.mood !== undefined) {
+      checkText(moment.mood, `${moment.id}'s tag`);
+    }
+    if (moment.storyboard !== undefined) {
+      checkSlug(moment.storyboard, `${moment.id}'s child storyboard`);
     }
     if (typeof moment.minutes !== "number" || !(moment.minutes > 0)) {
       throw new Error(`${moment.id} needs minutes above 0`);

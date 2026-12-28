@@ -27,6 +27,8 @@ import type { Area } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
+import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
@@ -76,6 +78,14 @@ function LevelOverview({
   const [error, setError] = useState<string>();
   const storiesById = new Map(stories.map((s) => [s.id, s]));
 
+  useHotkey({
+    id: "level.new",
+    shortcut: "n",
+    label: "New level",
+    group: "3D Viewer",
+    handler: () => setCreating((v) => !v),
+  });
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!title.trim() || busy) return;
@@ -112,15 +122,23 @@ function LevelOverview({
             in to iterate in full screen with spot notes.
           </p>
         </div>
-        <Button size="sm" onClick={() => setCreating((v) => !v)}>
-          <Plus data-icon="inline-start" />
-          New level
-        </Button>
+        <HotkeyTooltip label="New level" shortcut="n">
+          <Button size="sm" onClick={() => setCreating((v) => !v)}>
+            <Plus data-icon="inline-start" />
+            New level
+          </Button>
+        </HotkeyTooltip>
       </header>
 
       {creating ? (
         <form
           onSubmit={(e) => void handleCreate(e)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setCreating(false);
+              setError(undefined);
+            }
+          }}
           className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
         >
           <label className="flex items-center gap-2 text-sm">
@@ -380,6 +398,129 @@ export function LevelsPage({
     viewerRef.current?.setDraftPoint(draftPick?.point ?? null);
   }, [editing, area, notes, selectedNoteId, draftPick]);
 
+  const singleViewerActive = Boolean(route.levelId && !compareMode && area);
+
+  const handleReload = useCallback(async () => {
+    if (!area) return;
+    const [diskArea, loaded] = await Promise.all([loadAreaFromDisk(area.id), loadNotes(area.id)]);
+    if (diskArea) setArea(diskArea);
+    setNotes(loaded.notesFile.notes);
+    setStorageMode(loaded.mode);
+  }, [area]);
+
+  const handleExportHtml = useCallback(() => {
+    if (!area) return;
+    const html = exportAreaHtml(area, { player: gamePlayer(game.player) });
+    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${area.id}.html`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [area, game.player]);
+
+  useHotkey({
+    id: "viewer.mode",
+    shortcut: "v",
+    label: "Toggle From above / Walk it",
+    group: "3D Viewer",
+    enabled: singleViewerActive,
+    handler: () => {
+      viewerRef.current?.setMode(viewerState.mode === "above" ? "walk" : "above");
+    },
+  });
+
+  useHotkey({
+    id: "viewer.light",
+    shortcut: "l",
+    label: "Toggle light",
+    group: "3D Viewer",
+    enabled: singleViewerActive,
+    handler: () => {
+      viewerRef.current?.setLit(!viewerState.lit);
+    },
+  });
+
+  useHotkey({
+    id: "viewer.secrets",
+    shortcut: "h",
+    label: "Toggle secrets",
+    group: "3D Viewer",
+    enabled: singleViewerActive,
+    handler: () => {
+      viewerRef.current?.setSecrets(!viewerState.secrets);
+    },
+  });
+
+  useHotkey({
+    id: "viewer.sidebar",
+    shortcut: "n",
+    label: "Toggle Stops / Notes panel",
+    group: "3D Viewer",
+    enabled: singleViewerActive,
+    handler: () => {
+      setSidebarTab((tab) => (tab === "stops" ? "notes" : "stops"));
+    },
+  });
+
+  useHotkey({
+    id: "viewer.stop.next",
+    shortcut: "j",
+    label: "Next stop",
+    group: "3D Viewer",
+    enabled: singleViewerActive && (area?.stops.length ?? 0) > 1,
+    handler: () => {
+      if (!area || area.stops.length === 0) return;
+      const next = (viewerState.selectedStop + 1) % area.stops.length;
+      viewerRef.current?.selectStop(next);
+    },
+  });
+
+  useHotkey({
+    id: "viewer.stop.prev",
+    shortcut: "k",
+    label: "Previous stop",
+    group: "3D Viewer",
+    enabled: singleViewerActive && (area?.stops.length ?? 0) > 1,
+    handler: () => {
+      if (!area || area.stops.length === 0) return;
+      const prev = (viewerState.selectedStop - 1 + area.stops.length) % area.stops.length;
+      viewerRef.current?.selectStop(prev);
+    },
+  });
+
+  useNumberHotkeys({
+    idPrefix: "viewer.stop.jump",
+    label: "Jump to stop",
+    group: "3D Viewer",
+    count: area?.stops.length ?? 0,
+    enabled: singleViewerActive,
+    onSelect: (index) => {
+      viewerRef.current?.selectStop(index);
+    },
+  });
+
+  useHotkey({
+    id: "viewer.reload",
+    shortcut: "r",
+    label: "Reload area and notes",
+    group: "3D Viewer",
+    enabled: singleViewerActive && storageMode === "local",
+    handler: () => {
+      void handleReload();
+    },
+  });
+
+  useHotkey({
+    id: "viewer.export",
+    shortcut: "shift+e",
+    label: "Export standalone HTML",
+    group: "3D Viewer",
+    enabled: singleViewerActive,
+    handler: handleExportHtml,
+  });
+
   if (!route.levelId) {
     return (
       <LevelOverview
@@ -493,14 +634,6 @@ export function LevelsPage({
     void persistNotes(nextNotes);
   };
 
-  const handleReload = async () => {
-    if (!area) return;
-    const [diskArea, loaded] = await Promise.all([loadAreaFromDisk(area.id), loadNotes(area.id)]);
-    if (diskArea) setArea(diskArea);
-    setNotes(loaded.notesFile.notes);
-    setStorageMode(loaded.mode);
-  };
-
   const handleOpenFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -513,18 +646,6 @@ export function LevelsPage({
       setLoadError(err instanceof Error ? err.message : "Could not read area JSON");
     }
     e.target.value = "";
-  };
-
-  const handleExportHtml = () => {
-    if (!area) return;
-    const html = exportAreaHtml(area, { player: gamePlayer(game.player) });
-    const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${area.id}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   const handlePickVariant = async (variantId: string) => {
@@ -676,15 +797,19 @@ export function LevelsPage({
               onDuplicate={(variantId) => void handleDuplicateVariant(variantId)}
             />
           ) : null}
-          <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
-            <FolderOpen data-icon="inline-start" />
-            Open JSON
-          </Button>
-          {!compareMode && area ? (
-            <Button variant="outline" size="sm" onClick={handleExportHtml}>
-              <Download data-icon="inline-start" />
-              Export HTML
+          <HotkeyTooltip label="Load an area JSON file">
+            <Button variant="outline" size="sm" onClick={() => fileInputRef.current?.click()}>
+              <FolderOpen data-icon="inline-start" />
+              Open JSON
             </Button>
+          </HotkeyTooltip>
+          {!compareMode && area ? (
+            <HotkeyTooltip label="Export standalone HTML" shortcut="shift+e">
+              <Button variant="outline" size="sm" onClick={handleExportHtml}>
+                <Download data-icon="inline-start" />
+                Export HTML
+              </Button>
+            </HotkeyTooltip>
           ) : null}
         </div>
       </header>
@@ -716,34 +841,42 @@ export function LevelsPage({
                 aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
               />
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  variant={viewerState.mode === "above" ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={viewerState.mode === "above"}
-                  onClick={() => viewerRef.current?.setMode("above")}
-                >
-                  From above
-                </Button>
-                <Button
-                  variant={viewerState.mode === "walk" ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={viewerState.mode === "walk"}
-                  onClick={() => viewerRef.current?.setMode("walk")}
-                >
-                  Walk it
-                </Button>
-                <Button
-                  size="icon-sm"
-                  variant={viewerState.playing ? "default" : "outline"}
-                  disabled={!!draftPick}
-                  title={
+                <HotkeyTooltip label="Overview camera" shortcut="v" side="top">
+                  <Button
+                    variant={viewerState.mode === "above" ? "default" : "outline"}
+                    size="sm"
+                    aria-pressed={viewerState.mode === "above"}
+                    onClick={() => viewerRef.current?.setMode("above")}
+                  >
+                    From above
+                  </Button>
+                </HotkeyTooltip>
+                <HotkeyTooltip label="Walk through route" shortcut="v" side="top">
+                  <Button
+                    variant={viewerState.mode === "walk" ? "default" : "outline"}
+                    size="sm"
+                    aria-pressed={viewerState.mode === "walk"}
+                    onClick={() => viewerRef.current?.setMode("walk")}
+                  >
+                    Walk it
+                  </Button>
+                </HotkeyTooltip>
+                <HotkeyTooltip
+                  label={
                     viewerState.playing ? "Pause tour" : "Play main route with a pause at each stop"
                   }
-                  aria-label={viewerState.playing ? "Pause tour" : "Play tour"}
-                  onClick={() => viewerRef.current?.toggleTour(report.player.walkSpeed)}
+                  side="top"
                 >
-                  {viewerState.playing ? <Pause /> : <Play />}
-                </Button>
+                  <Button
+                    size="icon-sm"
+                    variant={viewerState.playing ? "default" : "outline"}
+                    disabled={!!draftPick}
+                    aria-label={viewerState.playing ? "Pause tour" : "Play tour"}
+                    onClick={() => viewerRef.current?.toggleTour(report.player.walkSpeed)}
+                  >
+                    {viewerState.playing ? <Pause /> : <Play />}
+                  </Button>
+                </HotkeyTooltip>
                 {report.profile && (
                   <RouteProfile
                     profile={report.profile}
@@ -752,22 +885,26 @@ export function LevelsPage({
                     onChange={(t) => viewerRef.current?.setProgress(t)}
                   />
                 )}
-                <Button
-                  variant={viewerState.lit ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={viewerState.lit}
-                  onClick={() => viewerRef.current?.setLit(!viewerState.lit)}
-                >
-                  Light
-                </Button>
-                <Button
-                  variant={viewerState.secrets ? "default" : "outline"}
-                  size="sm"
-                  aria-pressed={viewerState.secrets}
-                  onClick={() => viewerRef.current?.setSecrets(!viewerState.secrets)}
-                >
-                  Secrets
-                </Button>
+                <HotkeyTooltip label="Toggle lighting" shortcut="l" side="top">
+                  <Button
+                    variant={viewerState.lit ? "default" : "outline"}
+                    size="sm"
+                    aria-pressed={viewerState.lit}
+                    onClick={() => viewerRef.current?.setLit(!viewerState.lit)}
+                  >
+                    Light
+                  </Button>
+                </HotkeyTooltip>
+                <HotkeyTooltip label="Show or hide secrets" shortcut="h" side="top">
+                  <Button
+                    variant={viewerState.secrets ? "default" : "outline"}
+                    size="sm"
+                    aria-pressed={viewerState.secrets}
+                    onClick={() => viewerRef.current?.setSecrets(!viewerState.secrets)}
+                  >
+                    Secrets
+                  </Button>
+                </HotkeyTooltip>
               </div>
               <p className="text-xs text-muted-foreground">
                 {viewerState.mode === "walk"
@@ -822,20 +959,24 @@ export function LevelsPage({
 
             <aside className="flex flex-col gap-3">
               <div className="flex items-center gap-2">
-                <Button
-                  variant={sidebarTab === "stops" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setSidebarTab("stops")}
-                >
-                  Stops ({area.stops.length})
-                </Button>
-                <Button
-                  variant={sidebarTab === "notes" ? "default" : "outline"}
-                  size="sm"
-                  onClick={() => setSidebarTab("notes")}
-                >
-                  Notes ({openNoteCount > 0 ? `${openNoteCount} open` : notes.length})
-                </Button>
+                <HotkeyTooltip label="Stops list (J/K or 1-9)" shortcut="n">
+                  <Button
+                    variant={sidebarTab === "stops" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setSidebarTab("stops")}
+                  >
+                    Stops ({area.stops.length})
+                  </Button>
+                </HotkeyTooltip>
+                <HotkeyTooltip label="Spot notes" shortcut="n">
+                  <Button
+                    variant={sidebarTab === "notes" ? "default" : "outline"}
+                    size="sm"
+                    onClick={() => setSidebarTab("notes")}
+                  >
+                    Notes ({openNoteCount > 0 ? `${openNoteCount} open` : notes.length})
+                  </Button>
+                </HotkeyTooltip>
               </div>
 
               {sidebarTab === "notes" ? (

@@ -2,6 +2,8 @@ import { Box, GitFork, Layers } from "lucide-react";
 import type { LevelGroup } from "@/workspace/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
+import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { type PaletteSlot, slotFill, slotInk } from "./palette.ts";
 import { collectUsedTags, Pacing, resolveBeatSlot, StoryMap } from "./StoryMap.tsx";
 import type { BeatTag, Draft, Moment } from "./types.ts";
@@ -53,6 +55,69 @@ export function DraftView({
   const usedTags = collectUsedTags(draft, tags);
   const hasSecret = draft.ways.some((w) => w.kind === "secret");
   const hasShortcut = draft.ways.some((w) => w.kind === "shortcut");
+
+  const selectedIndex = selected ? draft.moments.findIndex((m) => m.id === selected) : -1;
+  const selectedMoment = selectedIndex >= 0 ? draft.moments[selectedIndex] : undefined;
+
+  useHotkey({
+    id: "story.beat.next",
+    shortcut: "j",
+    label: "Next beat",
+    group: "Storyboard",
+    enabled: draft.moments.length > 0,
+    handler: () => {
+      const next = selectedIndex < 0 ? 0 : (selectedIndex + 1) % draft.moments.length;
+      onSelect(draft.moments[next]?.id);
+    },
+  });
+
+  useHotkey({
+    id: "story.beat.prev",
+    shortcut: "k",
+    label: "Previous beat",
+    group: "Storyboard",
+    enabled: draft.moments.length > 0,
+    handler: () => {
+      const prev = selectedIndex <= 0 ? draft.moments.length - 1 : selectedIndex - 1;
+      onSelect(draft.moments[prev]?.id);
+    },
+  });
+
+  useHotkey({
+    id: "story.beat.clear",
+    shortcut: "escape",
+    label: "Close open beat",
+    group: "Storyboard",
+    enabled: Boolean(selected),
+    handler: () => onSelect(undefined),
+  });
+
+  useHotkey({
+    id: "story.beat.open",
+    shortcut: "o",
+    label: "Open linked level or sub-storyboard",
+    group: "Storyboard",
+    enabled: Boolean(selectedMoment && (selectedMoment.storyboard || selectedMoment.level)),
+    handler: () => {
+      if (!selectedMoment) return;
+      if (selectedMoment.storyboard && onOpenSubStory) {
+        onOpenSubStory(selectedMoment.storyboard);
+      } else if (selectedMoment.level) {
+        onOpenLevel(selectedMoment.level);
+      }
+    },
+  });
+
+  useNumberHotkeys({
+    idPrefix: "story.beat.jump",
+    label: "Jump to beat",
+    group: "Storyboard",
+    count: draft.moments.length,
+    onSelect: (index) => {
+      const target = draft.moments[index];
+      if (target) onSelect(target.id);
+    },
+  });
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
@@ -182,20 +247,24 @@ function BeatItem({
           )}
           <div className="flex flex-wrap items-center gap-2">
             {storyboard && onOpenSubStory ? (
-              <Button variant="outline" size="sm" onClick={() => onOpenSubStory(storyboard)}>
-                <GitFork data-icon="inline-start" />
-                Open sub-storyboard
-              </Button>
+              <HotkeyTooltip label="Open sub-storyboard" shortcut="o">
+                <Button variant="outline" size="sm" onClick={() => onOpenSubStory(storyboard)}>
+                  <GitFork data-icon="inline-start" />
+                  Open sub-storyboard
+                </Button>
+              </HotkeyTooltip>
             ) : onExpandBeat ? (
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => onExpandBeat(moment.id)}
-              >
-                <Layers data-icon="inline-start" />
-                Explore as sub-storyboard
-              </Button>
+              <HotkeyTooltip label="Create a nested storyboard for this beat">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => onExpandBeat(moment.id)}
+                >
+                  <Layers data-icon="inline-start" />
+                  Explore as sub-storyboard
+                </Button>
+              </HotkeyTooltip>
             ) : null}
             {levels.length || level ? (
               <select
@@ -225,10 +294,12 @@ function BeatItem({
               </select>
             ) : null}
             {linked && level ? (
-              <Button variant="outline" size="sm" onClick={() => onOpenLevel(level)}>
-                <Box data-icon="inline-start" />
-                Open 3D level
-              </Button>
+              <HotkeyTooltip label="Open 3D level" shortcut={storyboard ? undefined : "o"}>
+                <Button variant="outline" size="sm" onClick={() => onOpenLevel(level)}>
+                  <Box data-icon="inline-start" />
+                  Open 3D level
+                </Button>
+              </HotkeyTooltip>
             ) : null}
           </div>
         </div>

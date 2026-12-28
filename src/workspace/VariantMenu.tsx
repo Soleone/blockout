@@ -10,6 +10,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
+import { HotkeyTooltip, ShortcutKeys } from "@/hotkeys/HotkeyTooltip.tsx";
 
 export interface VariantOption {
   id: string;
@@ -40,19 +42,87 @@ export function VariantMenu({
   onUnpick: () => void;
   onDuplicate: (id: string) => void;
 }) {
-  if (variants.length === 0) return null;
-
   const isLockedHere = !compareMode && Boolean(activeId && pickedId === activeId);
   const viewingAlternate = !compareMode && Boolean(pickedId && activeId && pickedId !== activeId);
+  const canCompareToggle = compareMode ? Boolean(pickedId || variants[0]) : variants.length > 1;
+  const canStepVariant = !compareMode && variants.length > 1 && Boolean(activeId);
+
+  const stepVariant = (delta: number) => {
+    if (!activeId || variants.length < 2) return;
+    const idx = variants.findIndex((v) => v.id === activeId);
+    if (idx === -1) return;
+    const next = variants[(idx + delta + variants.length) % variants.length];
+    if (next) onSelect(next.id);
+  };
+
+  useHotkey({
+    id: "variant.compare",
+    shortcut: "c",
+    label: compareMode ? "Exit compare" : "Compare variants",
+    group: "Variants",
+    enabled: variants.length > 0 && canCompareToggle,
+    handler: () => {
+      if (compareMode) {
+        const target = pickedId ?? variants[0]?.id;
+        if (target) onSelect(target);
+      } else {
+        onCompare();
+      }
+    },
+  });
+
+  useHotkey({
+    id: "variant.prev",
+    shortcut: "[",
+    label: "Previous variant",
+    group: "Variants",
+    enabled: canStepVariant,
+    handler: () => stepVariant(-1),
+  });
+
+  useHotkey({
+    id: "variant.next",
+    shortcut: "]",
+    label: "Next variant",
+    group: "Variants",
+    enabled: canStepVariant,
+    handler: () => stepVariant(1),
+  });
+
+  useHotkey({
+    id: "variant.lock",
+    shortcut: "shift+l",
+    label: "Lock in variant",
+    group: "Variants",
+    enabled: !compareMode && Boolean(activeId) && !isLockedHere && !busy,
+    handler: () => {
+      if (activeId) onPick(activeId);
+    },
+  });
+
+  useHotkey({
+    id: "variant.duplicate",
+    shortcut: "shift+d",
+    label: "Duplicate variant",
+    group: "Variants",
+    enabled: !compareMode && Boolean(activeId) && !busy,
+    handler: () => {
+      if (activeId) onDuplicate(activeId);
+    },
+  });
+
+  if (variants.length === 0) return null;
 
   if (compareMode) {
     return (
       <div className="flex flex-wrap items-center gap-2">
         {pickedId ? (
-          <Button variant="outline" size="sm" onClick={() => onSelect(pickedId)}>
-            <Lock data-icon="inline-start" />
-            Back to locked
-          </Button>
+          <HotkeyTooltip label="Return to locked variant" shortcut="c">
+            <Button variant="outline" size="sm" onClick={() => onSelect(pickedId)}>
+              <Lock data-icon="inline-start" />
+              Back to locked
+            </Button>
+          </HotkeyTooltip>
         ) : null}
       </div>
     );
@@ -68,39 +138,52 @@ export function VariantMenu({
       ) : viewingAlternate && activeId && pickedId ? (
         <>
           <Badge variant="outline">Alternate</Badge>
-          <Button variant="outline" size="sm" onClick={() => onSelect(pickedId)}>
-            Back to locked
-          </Button>
-          <Button size="sm" disabled={busy} onClick={() => onPick(activeId)}>
-            <Lock data-icon="inline-start" />
-            Lock this instead
-          </Button>
+          <HotkeyTooltip label="Jump back to locked variant">
+            <Button variant="outline" size="sm" onClick={() => onSelect(pickedId)}>
+              Back to locked
+            </Button>
+          </HotkeyTooltip>
+          <HotkeyTooltip label="Lock this variant instead" shortcut="shift+l">
+            <Button size="sm" disabled={busy} onClick={() => onPick(activeId)}>
+              <Lock data-icon="inline-start" />
+              Lock this instead
+            </Button>
+          </HotkeyTooltip>
         </>
       ) : activeId ? (
         <>
           {variants.length > 1 ? (
-            <Button variant="outline" size="sm" onClick={onCompare}>
-              <Columns3 data-icon="inline-start" />
-              Compare ({variants.length})
-            </Button>
+            <HotkeyTooltip label="Compare all variants" shortcut="c">
+              <Button variant="outline" size="sm" onClick={onCompare}>
+                <Columns3 data-icon="inline-start" />
+                Compare ({variants.length})
+              </Button>
+            </HotkeyTooltip>
           ) : null}
-          <Button size="sm" disabled={busy} onClick={() => onPick(activeId)}>
-            <Lock data-icon="inline-start" />
-            Lock in
-          </Button>
+          <HotkeyTooltip label="Lock in this variant" shortcut="shift+l">
+            <Button size="sm" disabled={busy} onClick={() => onPick(activeId)}>
+              <Lock data-icon="inline-start" />
+              Lock in
+            </Button>
+          </HotkeyTooltip>
         </>
       ) : null}
 
       <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button variant="outline" size="sm" disabled={busy}>
-              <GitFork data-icon="inline-start" />
-              Variants ({variants.length})
-              <ChevronDown data-icon="inline-end" />
-            </Button>
-          }
-        />
+        <HotkeyTooltip
+          label="Switch or manage variants"
+          keys={variants.length > 1 ? ["[", "]"] : undefined}
+        >
+          <DropdownMenuTrigger
+            render={
+              <Button variant="outline" size="sm" disabled={busy}>
+                <GitFork data-icon="inline-start" />
+                Variants ({variants.length})
+                <ChevronDown data-icon="inline-end" />
+              </Button>
+            }
+          />
+        </HotkeyTooltip>
         <DropdownMenuContent align="end" className="min-w-56">
           <DropdownMenuGroup>
             <DropdownMenuLabel>Variants</DropdownMenuLabel>
@@ -126,13 +209,15 @@ export function VariantMenu({
           {variants.length > 1 ? (
             <DropdownMenuItem onClick={onCompare}>
               <Columns3 className="size-3.5" />
-              Compare all variants
+              <span className="flex-1">Compare all variants</span>
+              <ShortcutKeys shortcut="c" />
             </DropdownMenuItem>
           ) : null}
           {activeId ? (
             <DropdownMenuItem onClick={() => onDuplicate(activeId)}>
               <CopyPlus className="size-3.5" />
-              Duplicate as new variant
+              <span className="flex-1">Duplicate as new variant</span>
+              <ShortcutKeys shortcut="shift+d" />
             </DropdownMenuItem>
           ) : null}
           {pickedId ? (

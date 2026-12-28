@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
+import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 import {
@@ -38,6 +40,14 @@ function StoryOverview({
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+
+  useHotkey({
+    id: "story.new",
+    shortcut: "n",
+    label: "New storyboard",
+    group: "Storyboard",
+    handler: () => setCreating((v) => !v),
+  });
 
   const gameStoryIds = new Set(game.stories);
   const byId = new Map(stories.map((s) => [s.id, s]));
@@ -90,15 +100,23 @@ function StoryOverview({
             in to work on in full screen.
           </p>
         </div>
-        <Button size="sm" onClick={() => setCreating((v) => !v)}>
-          <Plus data-icon="inline-start" />
-          New storyboard
-        </Button>
+        <HotkeyTooltip label="New storyboard" shortcut="n">
+          <Button size="sm" onClick={() => setCreating((v) => !v)}>
+            <Plus data-icon="inline-start" />
+            New storyboard
+          </Button>
+        </HotkeyTooltip>
       </header>
 
       {creating ? (
         <form
           onSubmit={(e) => void handleCreate(e)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              setCreating(false);
+              setError(undefined);
+            }
+          }}
           className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
         >
           <div className="grid gap-3 sm:grid-cols-2">
@@ -244,6 +262,19 @@ export function StoryPage({
     };
   }, [id, changes]);
 
+  const loadedStory = open && open.story.id === id ? open : undefined;
+
+  useHotkey({
+    id: "story.undo",
+    shortcut: "mod+z",
+    label: "Undo storyboard change",
+    group: "Storyboard",
+    enabled: Boolean(loadedStory?.canUndo && !busy),
+    handler: () => {
+      if (loadedStory) void run(undoStory(loadedStory.story.id));
+    },
+  });
+
   if (!id) {
     return (
       <StoryOverview
@@ -347,15 +378,17 @@ export function StoryPage({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!canUndo || busy}
-            onClick={() => void run(undoStory(story.id))}
-          >
-            <Undo2 data-icon="inline-start" />
-            Undo
-          </Button>
+          <HotkeyTooltip label="Undo last change" shortcut="mod+z">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!canUndo || busy}
+              onClick={() => void run(undoStory(story.id))}
+            >
+              <Undo2 data-icon="inline-start" />
+              Undo
+            </Button>
+          </HotkeyTooltip>
           <VariantMenu
             variants={variantOptions}
             activeId={draft?.id}

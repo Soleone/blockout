@@ -1139,7 +1139,13 @@ export function createAreaViewer(
   const isTyping = (target: EventTarget | null) => {
     if (!(target instanceof HTMLElement)) return false;
     const tag = target.tagName;
-    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || target.isContentEditable;
+    return (
+      tag === "INPUT" ||
+      tag === "TEXTAREA" ||
+      tag === "SELECT" ||
+      target.isContentEditable ||
+      target.closest('[role="dialog"], [role="listbox"], [role="combobox"], [role="menu"]') !== null
+    );
   };
 
   const stepMove = (now: number) => {
@@ -1187,7 +1193,7 @@ export function createAreaViewer(
 
   const onKeyDown = (e: KeyboardEvent) => {
     shiftHeld = e.shiftKey;
-    if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
     if (!MOVE_KEYS.has(e.code)) return;
     if (mode === "walk") pauseTour();
     if (!heldKeys.has(e.code)) {

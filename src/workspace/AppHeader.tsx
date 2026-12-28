@@ -1,7 +1,14 @@
-import { ArrowDownToLine, BookOpen, Box, ChevronRight, Gamepad2, Settings2 } from "lucide-react";
+import {
+  ArrowDownToLine,
+  BookOpen,
+  Box,
+  ChevronRight,
+  Gamepad2,
+  Keyboard,
+  Settings2,
+} from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
 import { ThemePicker } from "@/components/soleone/theme-picker";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/soleone/tooltip/tooltip";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -11,6 +18,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
+import { useHotkeysDialog } from "@/hotkeys/HotkeysProvider.tsx";
+import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import type { StorySummary } from "@/story/types.ts";
 import { BoardLevelLink } from "./BoardLevelLink.tsx";
 import type { AppRoute, Game } from "./types.ts";
@@ -95,6 +104,7 @@ export function AppHeader({
     }).catch(() => {});
   };
 
+  const { setOpen: setHelpOpen } = useHotkeysDialog();
   const breadcrumbs: BreadcrumbItem[] = [];
 
   if (route.section === "stories" && route.storyId) {
@@ -152,44 +162,38 @@ export function AppHeader({
           </SelectContent>
         </Select>
 
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Manage games"
-                onClick={onOpenGames}
-              >
-                <Settings2 className="size-4" />
-              </Button>
-            }
-          />
-          <TooltipContent side="bottom">Manage games</TooltipContent>
-        </Tooltip>
+        <HotkeyTooltip label="Manage games" shortcut="g g" side="bottom">
+          <Button variant="ghost" size="icon-sm" aria-label="Manage games" onClick={onOpenGames}>
+            <Settings2 className="size-4" />
+          </Button>
+        </HotkeyTooltip>
       </div>
 
       <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
 
       <nav aria-label="Sections" className="flex items-center gap-1">
-        <Button
-          variant={route.section === "stories" ? "secondary" : "ghost"}
-          size="sm"
-          aria-current={route.section === "stories" ? "page" : undefined}
-          onClick={() => onSelectTab("stories")}
-        >
-          <BookOpen className="hidden sm:block" data-icon="inline-start" />
-          Storyboards
-        </Button>
-        <Button
-          variant={route.section === "levels" ? "secondary" : "ghost"}
-          size="sm"
-          aria-current={route.section === "levels" ? "page" : undefined}
-          onClick={() => onSelectTab("levels")}
-        >
-          <Box className="hidden sm:block" data-icon="inline-start" />
-          Levels
-        </Button>
+        <HotkeyTooltip label="Storyboards" shortcut="g s" side="bottom">
+          <Button
+            variant={route.section === "stories" ? "secondary" : "ghost"}
+            size="sm"
+            aria-current={route.section === "stories" ? "page" : undefined}
+            onClick={() => onSelectTab("stories")}
+          >
+            <BookOpen className="hidden sm:block" data-icon="inline-start" />
+            Storyboards
+          </Button>
+        </HotkeyTooltip>
+        <HotkeyTooltip label="Levels" shortcut="g l" side="bottom">
+          <Button
+            variant={route.section === "levels" ? "secondary" : "ghost"}
+            size="sm"
+            aria-current={route.section === "levels" ? "page" : undefined}
+            onClick={() => onSelectTab("levels")}
+          >
+            <Box className="hidden sm:block" data-icon="inline-start" />
+            Levels
+          </Button>
+        </HotkeyTooltip>
       </nav>
 
       {breadcrumbs.length > 0 ? (
@@ -199,17 +203,30 @@ export function AppHeader({
         >
           {breadcrumbs.map((crumb, idx) => {
             const isLast = idx === breadcrumbs.length - 1;
+            const isDirectParent = idx === breadcrumbs.length - 2;
             return (
               <Fragment key={`${crumb.label}-${idx}`}>
                 <ChevronRight className="size-3.5 shrink-0 text-muted-foreground/60" />
                 {crumb.onClick ? (
-                  <button
-                    type="button"
-                    className="truncate rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
-                    onClick={crumb.onClick}
-                  >
-                    {crumb.label}
-                  </button>
+                  isDirectParent ? (
+                    <HotkeyTooltip label={`Back to ${crumb.label}`} shortcut="g u" side="bottom">
+                      <button
+                        type="button"
+                        className="truncate rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
+                        onClick={crumb.onClick}
+                      >
+                        {crumb.label}
+                      </button>
+                    </HotkeyTooltip>
+                  ) : (
+                    <button
+                      type="button"
+                      className="truncate rounded px-1 py-0.5 hover:bg-muted hover:text-foreground"
+                      onClick={crumb.onClick}
+                    >
+                      {crumb.label}
+                    </button>
+                  )
                 ) : (
                   <span className={isLast ? "truncate font-medium text-foreground" : "truncate"}>
                     {crumb.label}
@@ -231,22 +248,27 @@ export function AppHeader({
           onStoriesChange={onStoriesChange}
         />
         {desktop ? (
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Check for updates"
-                  onClick={checkForUpdates}
-                >
-                  <ArrowDownToLine className="size-4" />
-                </Button>
-              }
-            />
-            <TooltipContent side="bottom">Check for updates</TooltipContent>
-          </Tooltip>
+          <HotkeyTooltip label="Check for updates" side="bottom">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Check for updates"
+              onClick={checkForUpdates}
+            >
+              <ArrowDownToLine className="size-4" />
+            </Button>
+          </HotkeyTooltip>
         ) : null}
+        <HotkeyTooltip label="Keyboard shortcuts" shortcut="?" side="bottom">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Keyboard shortcuts"
+            onClick={() => setHelpOpen(true)}
+          >
+            <Keyboard className="size-4" />
+          </Button>
+        </HotkeyTooltip>
         <ThemePicker />
       </div>
     </header>

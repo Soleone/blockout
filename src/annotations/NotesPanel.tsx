@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, Copy, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import type { Area } from "@/area/types.ts";
 import { Button } from "@/components/ui/button";
+import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { resolveNoteAssetUrl, type StorageMode } from "./api.ts";
 import { formatNotesAsText } from "./patch.ts";
 import type { AreaNote } from "./types.ts";
@@ -65,22 +66,26 @@ export function NotesPanel({
         </p>
         <div className="flex items-center gap-1.5">
           {storageMode === "local" ? (
-            <Button variant="outline" size="xs" onClick={onReload} title="Reload area and notes">
-              <RefreshCw className="size-3.5" />
-              Reload
-            </Button>
+            <HotkeyTooltip label="Reload area and notes from disk" shortcut="r">
+              <Button variant="outline" size="xs" onClick={onReload}>
+                <RefreshCw className="size-3.5" />
+                Reload
+              </Button>
+            </HotkeyTooltip>
           ) : null}
-          <Button
-            variant="outline"
-            size="xs"
-            disabled={notes.length === 0}
-            onClick={() => {
-              void handleCopy();
-            }}
-          >
-            {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-            {copied ? "Copied" : "Copy notes"}
-          </Button>
+          <HotkeyTooltip label="Copy notes as plain text">
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={notes.length === 0}
+              onClick={() => {
+                void handleCopy();
+              }}
+            >
+              {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+              {copied ? "Copied" : "Copy notes"}
+            </Button>
+          </HotkeyTooltip>
         </div>
       </div>
 

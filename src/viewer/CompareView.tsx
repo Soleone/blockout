@@ -6,6 +6,8 @@ import { checkArea } from "@/area/checks.ts";
 import type { Area } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
+import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
 import { gamePlayer, type Game, type LevelVariant } from "@/workspace/types.ts";
@@ -157,14 +159,16 @@ function CompareCard({
               <Lock data-icon="inline-start" /> Lock in
             </Button>
           ) : null}
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Inspect ${variant.label} full screen`}
-            onClick={() => onFocusVariant(variant.id)}
-          >
-            <Maximize2 className="size-4" />
-          </Button>
+          <HotkeyTooltip label={`Inspect ${variant.label} full screen`}>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              aria-label={`Inspect ${variant.label} full screen`}
+              onClick={() => onFocusVariant(variant.id)}
+            >
+              <Maximize2 className="size-4" />
+            </Button>
+          </HotkeyTooltip>
         </div>
       </div>
 
@@ -289,6 +293,40 @@ export function CompareView({
     progressRev: 0,
   });
 
+  useHotkey({
+    id: "compare.mode",
+    shortcut: "v",
+    label: "Toggle From above / Walk it",
+    group: "3D Viewer",
+    handler: () =>
+      setShared((s) =>
+        s.mode === "above"
+          ? {
+              ...s,
+              note: undefined,
+              progressRev: s.note ? s.progressRev + 1 : s.progressRev,
+              mode: "walk",
+            }
+          : { ...s, note: undefined, mode: "above" },
+      ),
+  });
+
+  useHotkey({
+    id: "compare.light",
+    shortcut: "l",
+    label: "Toggle light",
+    group: "3D Viewer",
+    handler: () => setShared((s) => ({ ...s, lit: !s.lit })),
+  });
+
+  useHotkey({
+    id: "compare.secrets",
+    shortcut: "h",
+    label: "Toggle secrets",
+    group: "3D Viewer",
+    handler: () => setShared((s) => ({ ...s, secrets: !s.secrets })),
+  });
+
   const selectedVariants = selectedIds
     .map((id) => variants.find((v) => v.id === id))
     .filter((v): v is LevelVariant => v !== undefined);
@@ -331,29 +369,33 @@ export function CompareView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant={shared.mode === "above" ? "default" : "outline"}
-            size="sm"
-            aria-pressed={shared.mode === "above"}
-            onClick={() => setShared((s) => ({ ...s, note: undefined, mode: "above" }))}
-          >
-            From above
-          </Button>
-          <Button
-            variant={shared.mode === "walk" ? "default" : "outline"}
-            size="sm"
-            aria-pressed={shared.mode === "walk"}
-            onClick={() =>
-              setShared((s) => ({
-                ...s,
-                note: undefined,
-                progressRev: s.note ? s.progressRev + 1 : s.progressRev,
-                mode: "walk",
-              }))
-            }
-          >
-            Walk it
-          </Button>
+          <HotkeyTooltip label="Overview camera (all variants)" shortcut="v">
+            <Button
+              variant={shared.mode === "above" ? "default" : "outline"}
+              size="sm"
+              aria-pressed={shared.mode === "above"}
+              onClick={() => setShared((s) => ({ ...s, note: undefined, mode: "above" }))}
+            >
+              From above
+            </Button>
+          </HotkeyTooltip>
+          <HotkeyTooltip label="Walk through route (all variants)" shortcut="v">
+            <Button
+              variant={shared.mode === "walk" ? "default" : "outline"}
+              size="sm"
+              aria-pressed={shared.mode === "walk"}
+              onClick={() =>
+                setShared((s) => ({
+                  ...s,
+                  note: undefined,
+                  progressRev: s.note ? s.progressRev + 1 : s.progressRev,
+                  mode: "walk",
+                }))
+              }
+            >
+              Walk it
+            </Button>
+          </HotkeyTooltip>
           <input
             type="range"
             min={0}
@@ -372,22 +414,26 @@ export function CompareView({
               }))
             }
           />
-          <Button
-            variant={shared.lit ? "default" : "outline"}
-            size="sm"
-            aria-pressed={shared.lit}
-            onClick={() => setShared((s) => ({ ...s, lit: !s.lit }))}
-          >
-            Light
-          </Button>
-          <Button
-            variant={shared.secrets ? "default" : "outline"}
-            size="sm"
-            aria-pressed={shared.secrets}
-            onClick={() => setShared((s) => ({ ...s, secrets: !s.secrets }))}
-          >
-            Secrets
-          </Button>
+          <HotkeyTooltip label="Toggle lighting (all variants)" shortcut="l">
+            <Button
+              variant={shared.lit ? "default" : "outline"}
+              size="sm"
+              aria-pressed={shared.lit}
+              onClick={() => setShared((s) => ({ ...s, lit: !s.lit }))}
+            >
+              Light
+            </Button>
+          </HotkeyTooltip>
+          <HotkeyTooltip label="Show or hide secrets (all variants)" shortcut="h">
+            <Button
+              variant={shared.secrets ? "default" : "outline"}
+              size="sm"
+              aria-pressed={shared.secrets}
+              onClick={() => setShared((s) => ({ ...s, secrets: !s.secrets }))}
+            >
+              Secrets
+            </Button>
+          </HotkeyTooltip>
         </div>
       </div>
 

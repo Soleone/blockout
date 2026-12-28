@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { AgentDock } from "@/agent/AgentDock.tsx";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
+import { HotkeysProvider, useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { listStories, reportView } from "@/story/api.ts";
 import { type Palette, paletteStyle } from "@/story/palette.ts";
 import { StoryPage } from "@/story/StoryPage.tsx";
@@ -44,6 +45,83 @@ function toAgentView(route: AppRoute, games: Game[]): View {
     level: route.levelId,
     variant: route.variantId ?? group?.picked ?? group?.variants[0]?.id,
   };
+}
+
+function GlobalNavHotkeys({
+  activeGame,
+  stories,
+  route,
+  onNavigate,
+  onSelectTab,
+  onOpenGames,
+}: {
+  activeGame: Game;
+  stories: StorySummary[];
+  route: AppRoute;
+  onNavigate: (route: AppRoute) => void;
+  onSelectTab: (section: AppRoute["section"]) => void;
+  onOpenGames: () => void;
+}) {
+  const parentRoute = useMemo<AppRoute | null>(() => {
+    if (route.section === "stories") {
+      if (!route.storyId) return null;
+      const current = stories.find((s) => s.id === route.storyId);
+      if (route.compare && current?.picked) {
+        return { game: activeGame.id, section: "stories", storyId: route.storyId };
+      }
+      if (current?.parent) {
+        return {
+          game: activeGame.id,
+          section: "stories",
+          storyId: current.parent.storyboardId,
+        };
+      }
+      return { game: activeGame.id, section: "stories" };
+    }
+    if (!route.levelId) return null;
+    const level = activeGame.levels.find((l) => l.id === route.levelId);
+    if (route.compare && level?.picked) {
+      return { game: activeGame.id, section: "levels", levelId: route.levelId };
+    }
+    return { game: activeGame.id, section: "levels" };
+  }, [activeGame, route, stories]);
+
+  useHotkey({
+    id: "nav.stories",
+    shortcut: "g s",
+    label: "Storyboards",
+    group: "Navigation",
+    handler: () => onSelectTab("stories"),
+  });
+
+  useHotkey({
+    id: "nav.levels",
+    shortcut: "g l",
+    label: "Levels",
+    group: "Navigation",
+    handler: () => onSelectTab("levels"),
+  });
+
+  useHotkey({
+    id: "nav.games",
+    shortcut: "g g",
+    label: "Manage games",
+    group: "Navigation",
+    handler: onOpenGames,
+  });
+
+  useHotkey({
+    id: "nav.up",
+    shortcut: "g u",
+    label: "Go up one level",
+    group: "Navigation",
+    enabled: parentRoute !== null,
+    handler: () => {
+      if (parentRoute) onNavigate(parentRoute);
+    },
+  });
+
+  return null;
 }
 
 export function App() {
@@ -206,91 +284,101 @@ export function App() {
   const bumpChanges = useCallback(() => setChanges((count) => count + 1), []);
 
   return (
-    <TooltipProvider>
-      <AgentDock page={page} onEvent={follow}>
-        <div
-          className="flex min-h-svh w-full flex-col"
-          // oxlint-disable-next-line shadcn/no-inline-styles -- paletteStyle emits only CSS custom properties.
-          style={paletteStyle(globalPalette, activeGame.palette)}
-        >
-          <AppHeader
-            games={games}
-            activeGame={activeGame}
-            stories={stories}
-            route={route}
-            onNavigate={navigate}
-            onSelectTab={selectTab}
-            onSelectGame={selectGame}
-            onOpenGames={() => setGamesOpen(true)}
-            onGamesChange={setGames}
-            onStoriesChange={bumpChanges}
-          />
+    <TooltipProvider delay={250}>
+      <HotkeysProvider>
+        <GlobalNavHotkeys
+          activeGame={activeGame}
+          stories={stories}
+          route={route}
+          onNavigate={navigate}
+          onSelectTab={selectTab}
+          onOpenGames={() => setGamesOpen(true)}
+        />
+        <AgentDock page={page} onEvent={follow}>
+          <div
+            className="flex min-h-svh w-full flex-col"
+            // oxlint-disable-next-line shadcn/no-inline-styles -- paletteStyle emits only CSS custom properties.
+            style={paletteStyle(globalPalette, activeGame.palette)}
+          >
+            <AppHeader
+              games={games}
+              activeGame={activeGame}
+              stories={stories}
+              route={route}
+              onNavigate={navigate}
+              onSelectTab={selectTab}
+              onSelectGame={selectGame}
+              onOpenGames={() => setGamesOpen(true)}
+              onGamesChange={setGames}
+              onStoriesChange={bumpChanges}
+            />
 
-          <div className="min-w-0 flex-1 overflow-y-auto">
-            <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
-              {previews.length > 0 && (
-                <Suspense fallback={<p>Loading sketches…</p>}>
-                  <SketchReview
-                    key={batch}
-                    game={activeGame}
-                    previews={previews.filter((p) => p.game === activeGame.id)}
-                    onDiscard={(id) => setPreviews((old) => old.filter((p) => p.area.id !== id))}
-                    onKeep={(id, result) => {
-                      setGames(result.games);
-                      setPreviews((old) => old.filter((p) => p.area.id !== id));
-                      navigate({
-                        game: activeGame.id,
-                        section: "levels",
-                        levelId: result.levelId,
-                        variantId: result.variantId,
-                      });
-                    }}
-                  />
-                </Suspense>
-              )}
-              {route.section === "stories" ? (
-                <StoryPage
-                  game={activeGame}
-                  stories={stories}
-                  route={route}
-                  changes={changes}
-                  onNavigate={navigate}
-                  onOpenLevel={openLevelByAreaId}
-                  onStoriesChange={bumpChanges}
-                />
-              ) : (
-                <Suspense fallback={<p>Loading levels…</p>}>
-                  <LevelsPage
-                    key={formatRoute(route)}
+            <div className="min-w-0 flex-1 overflow-y-auto">
+              <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
+                {previews.length > 0 && (
+                  <Suspense fallback={<p>Loading sketches…</p>}>
+                    <SketchReview
+                      key={batch}
+                      game={activeGame}
+                      previews={previews.filter((p) => p.game === activeGame.id)}
+                      onDiscard={(id) => setPreviews((old) => old.filter((p) => p.area.id !== id))}
+                      onKeep={(id, result) => {
+                        setGames(result.games);
+                        setPreviews((old) => old.filter((p) => p.area.id !== id));
+                        navigate({
+                          game: activeGame.id,
+                          section: "levels",
+                          levelId: result.levelId,
+                          variantId: result.variantId,
+                        });
+                      }}
+                    />
+                  </Suspense>
+                )}
+                {route.section === "stories" ? (
+                  <StoryPage
                     game={activeGame}
                     stories={stories}
                     route={route}
+                    changes={changes}
                     onNavigate={navigate}
-                    onGamesChange={setGames}
+                    onOpenLevel={openLevelByAreaId}
+                    onStoriesChange={bumpChanges}
                   />
-                </Suspense>
-              )}
+                ) : (
+                  <Suspense fallback={<p>Loading levels…</p>}>
+                    <LevelsPage
+                      key={formatRoute(route)}
+                      game={activeGame}
+                      stories={stories}
+                      route={route}
+                      onNavigate={navigate}
+                      onGamesChange={setGames}
+                    />
+                  </Suspense>
+                )}
+              </div>
             </div>
           </div>
-        </div>
 
-        <GamesSheet
-          open={gamesOpen}
-          onOpenChange={setGamesOpen}
-          games={games}
-          activeGameId={activeGame.id}
-          onSelectGame={selectGame}
-          onGamesChange={setGames}
-          globalPalette={globalPalette}
-          onPaletteSave={(gameId, palette) => {
-            if (gameId === null) setGlobalPalette(palette);
-            else
-              setGames((previous) =>
-                previous.map((game) => (game.id === gameId ? { ...game, palette } : game)),
-              );
-          }}
-        />
-      </AgentDock>
+          <GamesSheet
+            open={gamesOpen}
+            onOpenChange={setGamesOpen}
+            games={games}
+            activeGameId={activeGame.id}
+            onSelectGame={selectGame}
+            onGamesChange={setGames}
+            globalPalette={globalPalette}
+            onPaletteSave={(gameId, palette) => {
+              if (gameId === null) setGlobalPalette(palette);
+              else
+                setGames((previous) =>
+                  previous.map((game) => (game.id === gameId ? { ...game, palette } : game)),
+                );
+            }}
+          />
+        </AgentDock>
+      </HotkeysProvider>
     </TooltipProvider>
   );
 }

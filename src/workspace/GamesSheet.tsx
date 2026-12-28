@@ -1,4 +1,4 @@
-import { Plus, Trash2 } from "lucide-react";
+import { ArrowLeft, Palette as PaletteIcon, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import type { Palette } from "../story/palette.ts";
 import { deleteGame, saveGame } from "./api.ts";
+import { PaletteEditor } from "./PaletteEditor.tsx";
 import type { Game } from "./types.ts";
 
 export function GamesSheet({
@@ -22,6 +24,8 @@ export function GamesSheet({
   activeGameId,
   onSelectGame,
   onGamesChange,
+  globalPalette,
+  onPaletteSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -29,12 +33,21 @@ export function GamesSheet({
   activeGameId: string;
   onSelectGame: (gameId: string) => void;
   onGamesChange: (games: Game[]) => void;
+  globalPalette: Palette;
+  onPaletteSave: (gameId: string | null, palette: Palette) => void;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [unrealProject, setUnrealProject] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [paletteScope, setPaletteScope] = useState<string | null>();
+  const paletteGame = games.find((game) => game.id === paletteScope);
+
+  function setOpen(next: boolean) {
+    if (!next) setPaletteScope(undefined);
+    onOpenChange(next);
+  }
 
   async function handleAdd(event: React.FormEvent) {
     event.preventDefault();
@@ -75,8 +88,47 @@ export function GamesSheet({
     }
   }
 
+  if (paletteScope === null || paletteGame) {
+    const gameId = paletteGame?.id ?? null;
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetContent side="left">
+          <SheetHeader>
+            <SheetTitle>
+              {paletteGame ? `${paletteGame.name} beat palette` : "Global beat palette"}
+            </SheetTitle>
+            <SheetDescription>
+              {paletteGame
+                ? "Blank slots inherit the global palette."
+                : "All games use these colors unless they override a slot."}{" "}
+              Enter a hex color or clear a slot to reset it.
+            </SheetDescription>
+          </SheetHeader>
+          <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              onClick={() => setPaletteScope(undefined)}
+            >
+              <ArrowLeft data-icon="inline-start" />
+              Back to games
+            </Button>
+            <PaletteEditor
+              key={gameId ?? ""}
+              gameId={gameId}
+              palette={paletteGame ? (paletteGame.palette ?? {}) : globalPalette}
+              inherited={paletteGame ? globalPalette : undefined}
+              onSave={(palette) => onPaletteSave(gameId, palette)}
+            />
+          </div>
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={setOpen}>
       <SheetContent side="left">
         <SheetHeader>
           <SheetTitle>Games</SheetTitle>
@@ -87,6 +139,11 @@ export function GamesSheet({
 
         <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">
           {error ? <p className="text-sm text-destructive">{error}</p> : null}
+
+          <Button variant="outline" className="self-start" onClick={() => setPaletteScope(null)}>
+            <PaletteIcon data-icon="inline-start" />
+            Global beat palette
+          </Button>
 
           <ul className="flex flex-col gap-2">
             {games.map((game) => {
@@ -101,7 +158,7 @@ export function GamesSheet({
                     className="flex min-w-0 flex-1 flex-col gap-1 text-left"
                     onClick={() => {
                       onSelectGame(game.id);
-                      onOpenChange(false);
+                      setOpen(false);
                     }}
                   >
                     <span className="flex items-center gap-2 font-medium">
@@ -121,6 +178,15 @@ export function GamesSheet({
                       {game.levels.length} {game.levels.length === 1 ? "level" : "levels"}
                     </span>
                   </button>
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Edit ${game.name} beat palette`}
+                    title={`Edit ${game.name} beat palette`}
+                    onClick={() => setPaletteScope(game.id)}
+                  >
+                    <PaletteIcon />
+                  </Button>
                   {games.length > 1 ? (
                     <Button
                       variant="ghost"

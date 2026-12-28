@@ -1,4 +1,5 @@
 import type { PlayerSpec } from "../area/types.ts";
+import type { Palette } from "../story/palette.ts";
 
 type PlayerMetrics = Partial<PlayerSpec> & { maxJump?: number };
 
@@ -32,12 +33,14 @@ export interface Game {
   description?: string;
   unrealProject?: string;
   player?: PlayerMetrics;
+  palette?: Palette;
   /** Storyboard ids in storyboards/<id>.json belonging to this game. */
   stories: string[];
   levels: LevelGroup[];
 }
 
 export interface GamesFile {
+  palette?: Palette;
   games: Game[];
 }
 

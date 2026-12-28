@@ -2,15 +2,22 @@ import { Box, GitFork, Layers } from "lucide-react";
 import type { LevelGroup } from "@/workspace/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { collectUsedTags, Pacing, resolveBeatFill, StoryMap } from "./StoryMap.tsx";
+import { type PaletteSlot, slotFill, slotInk } from "./palette.ts";
+import { collectUsedTags, Pacing, resolveBeatSlot, StoryMap } from "./StoryMap.tsx";
 import type { BeatTag, Draft, Moment } from "./types.ts";
 
-function BeatDot({ fill, label }: { fill: string; label?: number }) {
+function BeatDot({ slot, label }: { slot: PaletteSlot; label?: number }) {
   return (
     <svg viewBox="0 0 24 24" aria-hidden className={label ? "size-6 shrink-0" : "size-3 shrink-0"}>
-      <circle cx="12" cy="12" r="12" className={fill} />
+      <circle cx="12" cy="12" r="12" fill={slotFill(slot)} />
       {label ? (
-        <text x="12" y="17" textAnchor="middle" className="fill-background text-sm font-semibold">
+        <text
+          x="12"
+          y="17"
+          textAnchor="middle"
+          fill={slotInk(slot)}
+          className="text-sm font-semibold"
+        >
           {label}
         </text>
       ) : null}
@@ -56,7 +63,7 @@ export function DraftView({
           <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
             {usedTags.map((tag) => (
               <li key={tag.id} className="flex items-center gap-1.5">
-                <BeatDot fill={tag.fill} />
+                <BeatDot slot={tag.slot} />
                 {tag.label}
               </li>
             ))}
@@ -74,7 +81,7 @@ export function DraftView({
           <BeatItem
             key={moment.id}
             moment={moment}
-            fill={resolveBeatFill(moment.mood, tags)}
+            slot={resolveBeatSlot(moment.mood, tags)}
             number={index + 1}
             open={moment.id === selected}
             busy={busy}
@@ -102,7 +109,7 @@ function Point({ name, text }: { name: string; text: string }) {
 
 function BeatItem({
   moment,
-  fill,
+  slot,
   number,
   open,
   busy,
@@ -114,7 +121,7 @@ function BeatItem({
   onExpandBeat,
 }: {
   moment: Moment;
-  fill: string;
+  slot: PaletteSlot;
   number: number;
   open: boolean;
   busy: boolean;
@@ -135,7 +142,7 @@ function BeatItem({
         className="flex w-full gap-3 px-2 py-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={onToggle}
       >
-        <BeatDot fill={fill} label={number} />
+        <BeatDot slot={slot} label={number} />
         <span className="min-w-0 flex-1">
           <span className="flex items-baseline justify-between gap-3">
             <span className="flex items-center gap-2 font-medium">

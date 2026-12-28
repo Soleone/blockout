@@ -1,54 +1,39 @@
-import type { BeatTag, Draft, Moment, TagColor, Way } from "./types.ts";
+import { isPaletteSlot, type PaletteSlot, slotFill, slotInk } from "./palette.ts";
+import type { BeatTag, Draft, Moment, Way } from "./types.ts";
 import { MAP } from "./types.ts";
 
 /** Drawn at 7 units a step, so text and circles have whole sizes. */
 const SCALE = 7;
 
-const colorFill: Record<TagColor, string> = {
-  neutral: "fill-foreground",
-  accent: "fill-primary",
-  look: "fill-look",
-  wonder: "fill-wonder",
-  danger: "fill-destructive",
-  success: "fill-success",
-};
+const legacyMoodLabel = new Map([
+  ["quiet", "Quiet"],
+  ["look", "Look and figure out"],
+  ["fight", "Fight"],
+  ["wonder", "Wow"],
+]);
 
-const legacyMoodColor: Record<string, TagColor> = {
-  quiet: "neutral",
-  look: "look",
-  fight: "danger",
-  wonder: "wonder",
-};
-
-const legacyMoodLabel: Record<string, string> = {
-  quiet: "Quiet",
-  look: "Look and figure out",
-  fight: "Fight",
-  wonder: "Wow",
-};
-
-export function resolveBeatFill(mood?: string, tags?: BeatTag[]): string {
-  if (!mood) return colorFill.neutral;
-  const custom = tags?.find((t) => t.id === mood);
-  if (custom?.color) return colorFill[custom.color];
-  const fallback = legacyMoodColor[mood];
-  return fallback ? colorFill[fallback] : colorFill.neutral;
+export function resolveBeatSlot(mood?: string, tags?: BeatTag[]): PaletteSlot {
+  if (!mood) return "neutral";
+  const custom = tags?.find((t) => t.id === mood)?.color;
+  if (custom && isPaletteSlot(custom)) return custom;
+  if (mood === "fight") return "danger";
+  return isPaletteSlot(mood) ? mood : "neutral";
 }
 
 export function collectUsedTags(
   draft: Draft,
   tags?: BeatTag[],
-): { id: string; label: string; fill: string }[] {
+): { id: string; label: string; slot: PaletteSlot }[] {
   const seen = new Set<string>();
-  const result: { id: string; label: string; fill: string }[] = [];
+  const result: { id: string; label: string; slot: PaletteSlot }[] = [];
   for (const moment of draft.moments) {
     if (!moment.mood || seen.has(moment.mood)) continue;
     seen.add(moment.mood);
     const custom = tags?.find((t) => t.id === moment.mood);
     result.push({
       id: moment.mood,
-      label: custom?.label ?? legacyMoodLabel[moment.mood] ?? moment.mood,
-      fill: resolveBeatFill(moment.mood, tags),
+      label: custom?.label ?? legacyMoodLabel.get(moment.mood) ?? moment.mood,
+      slot: resolveBeatSlot(moment.mood, tags),
     });
   }
   return result;
@@ -147,30 +132,35 @@ export function StoryMap({
             );
           })
         : null}
-      {draft.moments.map(({ id, title, mood, x, y }, index) => (
+      {draft.moments.map(({ id, title, mood, x, y }, index) => {
+        const slot = resolveBeatSlot(mood, tags);
         // The list beside the map does the same for the keyboard.
-        <g
-          key={id}
-          className={onSelect ? "cursor-pointer" : undefined}
-          onClick={onSelect && (() => onSelect(id))}
-        >
-          <title>{title}</title>
-          <circle
-            cx={x * SCALE}
-            cy={y * SCALE}
-            r={selected === id ? 20 : 15}
-            className={`${resolveBeatFill(mood, tags)} [stroke-width:3] ${selected === id ? "stroke-foreground" : "stroke-background"}`}
-          />
-          <text
-            x={x * SCALE}
-            y={y * SCALE + 5}
-            textAnchor="middle"
-            className="fill-background text-sm font-semibold"
+        return (
+          <g
+            key={id}
+            className={onSelect ? "cursor-pointer" : undefined}
+            onClick={onSelect && (() => onSelect(id))}
           >
-            {index + 1}
-          </text>
-        </g>
-      ))}
+            <title>{title}</title>
+            <circle
+              cx={x * SCALE}
+              cy={y * SCALE}
+              r={selected === id ? 20 : 15}
+              fill={slotFill(slot)}
+              className={`[stroke-width:3] ${selected === id ? "stroke-foreground" : "stroke-background"}`}
+            />
+            <text
+              x={x * SCALE}
+              y={y * SCALE + 5}
+              textAnchor="middle"
+              fill={slotInk(slot)}
+              className="text-sm font-semibold"
+            >
+              {index + 1}
+            </text>
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -201,7 +191,7 @@ export function Pacing({ draft, tags }: { draft: Draft; tags?: BeatTag[] }) {
               x={x}
               width={Math.max((minutes / total) * 700 - 2, 1)}
               height={16}
-              className={resolveBeatFill(mood, tags)}
+              fill={slotFill(resolveBeatSlot(mood, tags))}
             >
               <title>{title}</title>
             </rect>

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentDock } from "@/agent/AgentDock.tsx";
 import { TooltipProvider } from "@/components/soleone/tooltip/tooltip";
 import { listStories, reportView } from "@/story/api.ts";
+import { type Palette, paletteStyle } from "@/story/palette.ts";
 import { StoryPage } from "@/story/StoryPage.tsx";
 import type { StoryEvent, StorySummary, View } from "@/story/types.ts";
 import { LevelsPage } from "@/viewer/LevelsPage.tsx";
-import { listBundledGames, loadGames } from "@/workspace/api.ts";
+import { listBundledGames, loadGames, loadGlobalPalette } from "@/workspace/api.ts";
 import { AppHeader } from "@/workspace/AppHeader.tsx";
 import { GamesSheet } from "@/workspace/GamesSheet.tsx";
 import {
@@ -41,11 +42,16 @@ export function App() {
     parseRoute(window.location.pathname, window.location.search, listBundledGames()),
   );
   const [gamesOpen, setGamesOpen] = useState(false);
+  const [globalPalette, setGlobalPalette] = useState<Palette>({});
   /** Counts agent edits so open pages refresh. */
   const [changes, setChanges] = useState(0);
 
   useEffect(() => {
     let active = true;
+    void loadGlobalPalette().then(
+      (palette) => active && setGlobalPalette(palette),
+      () => {},
+    );
     void loadGames().then((loaded) => {
       if (!active || loaded.length === 0) return;
       setGames(loaded);
@@ -162,7 +168,11 @@ export function App() {
   return (
     <TooltipProvider>
       <AgentDock page={page} onEvent={follow}>
-        <div className="flex min-h-svh w-full flex-col">
+        <div
+          className="flex min-h-svh w-full flex-col"
+          // oxlint-disable-next-line shadcn/no-inline-styles -- paletteStyle emits only CSS custom properties.
+          style={paletteStyle(globalPalette, activeGame.palette)}
+        >
           <AppHeader
             games={games}
             activeGame={activeGame}
@@ -204,6 +214,14 @@ export function App() {
           activeGameId={activeGame.id}
           onSelectGame={selectGame}
           onGamesChange={setGames}
+          globalPalette={globalPalette}
+          onPaletteSave={(gameId, palette) => {
+            if (gameId === null) setGlobalPalette(palette);
+            else
+              setGames((previous) =>
+                previous.map((game) => (game.id === gameId ? { ...game, palette } : game)),
+              );
+          }}
         />
       </AgentDock>
     </TooltipProvider>

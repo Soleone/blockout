@@ -9,6 +9,7 @@ import {
 import { dirname, join } from "node:path";
 import type { Area } from "../area/types.ts";
 import { checkSlug } from "../story/checkDraft.ts";
+import { HEX_COLOR, isPaletteSlot, type Palette } from "../story/palette.ts";
 import type { Game, GamesFile, LevelGroup } from "./types.ts";
 
 function writeJson(path: string, value: unknown): void {
@@ -45,6 +46,38 @@ export function workspaceStore(root: string) {
       };
     }
     return JSON.parse(readFileSync(gamesPath, "utf8")) as GamesFile;
+  }
+
+  function paletteOwner(file: GamesFile, gameId: unknown) {
+    if (gameId === null) return file;
+    if (typeof gameId !== "string")
+      throw new Error("Use a game ID, or null for the global palette");
+    const game = file.games.find((entry) => entry.id === gameId);
+    if (!game) throw new Error(`No game ${gameId}`);
+    return game;
+  }
+
+  function readPalette(gameId: string | null): Palette {
+    return paletteOwner(readRaw(), gameId).palette ?? {};
+  }
+
+  function updatePalette(gameId: unknown, changes: unknown): Palette {
+    if (!changes || typeof changes !== "object" || Array.isArray(changes)) {
+      throw new Error("Give palette changes as an object keyed by slot");
+    }
+    const file = readRaw();
+    const owner = paletteOwner(file, gameId);
+    const palette = { ...owner.palette };
+    for (const [slot, color] of Object.entries(changes)) {
+      if (!isPaletteSlot(slot)) throw new Error(`Unknown palette slot: ${slot}`);
+      if (color === null) delete palette[slot];
+      else if (typeof color === "string" && HEX_COLOR.test(color))
+        palette[slot] = color.toLowerCase();
+      else throw new Error(`${slot} needs a #RRGGBB color or null to reset it`);
+    }
+    owner.palette = palette;
+    writeJson(gamesPath, file);
+    return palette;
   }
 
   /** Returns games and appends any untracked storyboards/areas on disk to the first game. */
@@ -140,7 +173,7 @@ export function workspaceStore(root: string) {
     if (file.games.length <= 1) throw new Error("Keep at least one game");
     const next = file.games.filter((g) => g.id !== id);
     if (next.length === file.games.length) throw new Error(`No game ${id}`);
-    writeJson(gamesPath, { games: next });
+    writeJson(gamesPath, { ...file, games: next });
     return listGames();
   }
 
@@ -325,6 +358,8 @@ export function workspaceStore(root: string) {
 
   return {
     listGames,
+    readPalette,
+    updatePalette,
     saveGame,
     deleteGame,
     addStoryToGame,

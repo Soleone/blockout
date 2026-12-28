@@ -9,7 +9,7 @@ import { storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
 import { ensureWorkspace, resolveAppPaths } from "../workspace/paths.ts";
 import { workspaceStore } from "../workspace/store.ts";
-import { instructions, storyTools } from "./tools.ts";
+import { instructions, paletteTools, storyTools } from "./tools.ts";
 
 const root = resolve(import.meta.dirname, "../..");
 
@@ -55,13 +55,21 @@ export function agentPlugin(): Plugin {
       const agent = agentHost({
         folder: paths.agentDir,
         instructions,
-        tools: storyTools({ stories, levels: levelsIn(paths.areasDir), view: () => view }),
+        tools: [
+          ...storyTools({ stories, levels: levelsIn(paths.areasDir), view: () => view }),
+          ...paletteTools(workspace, () => view),
+        ],
       });
       server.httpServer?.on("close", () => agent.stop());
 
       const full = (id: string) => ({ story: stories.read(id), canUndo: stories.canUndo(id) });
       const actions: Record<string, (id: string, body: unknown) => unknown> = {
         "GET /api/games": () => workspace.listGames(),
+        "GET /api/palette": () => workspace.readPalette(null),
+        "POST /api/palette": (_id, body) => {
+          const { gameId, changes } = body as { gameId: unknown; changes: unknown };
+          return workspace.updatePalette(gameId, changes);
+        },
         "POST /api/games/save": (_id, body) =>
           workspace.saveGame(body as Parameters<typeof workspace.saveGame>[0]),
         "POST /api/games/delete": (_id, body) => workspace.deleteGame((body as { id: string }).id),

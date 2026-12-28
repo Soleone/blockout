@@ -1,4 +1,5 @@
 import bundledGames from "../../games.json";
+import type { Palette, PalettePatch } from "../story/palette.ts";
 import type { Game, GamesFile } from "./types.ts";
 
 const BUNDLED_GAMES = (bundledGames as GamesFile).games;
@@ -36,6 +37,11 @@ export async function loadGames(): Promise<Game[]> {
   }
   return BUNDLED_GAMES;
 }
+
+export const loadGlobalPalette = () => call<Palette>("/api/palette");
+
+export const updatePalette = (gameId: string | null, changes: PalettePatch) =>
+  call<Palette>("/api/palette", { gameId, changes });
 
 export const saveGame = (game: {
   id?: string;

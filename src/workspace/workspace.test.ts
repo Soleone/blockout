@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
+import { paletteTools } from "@/agent/tools.ts";
 import { storyStore } from "@/story/store.ts";
 import { ensureWorkspace, resolveAppPaths } from "./paths.ts";
 import { formatRoute, parseRoute } from "./routes.ts";
@@ -152,6 +153,48 @@ describe("workspace", () => {
     expect(afterDelete.map((g) => g.id)).toEqual(["alpha"]);
 
     expect(() => store.deleteGame("alpha")).toThrow(/at least one/i);
+  });
+
+  test("workspace.palette: saves scoped patches and rejects invalid edits atomically", () => {
+    const dir = makeWorkspace();
+    const store = workspaceStore(dir);
+    store.saveGame({ name: "Beta" });
+    store.updatePalette(null, { secret: "#A78BFA", look: "#112233" });
+    store.updatePalette("alpha", { secret: "#AABBCC" });
+    expect(() => store.updatePalette("alpha", { look: "#FFFFFF", secret: "purple" })).toThrow(
+      /#RRGGBB/,
+    );
+    expect(() => store.updatePalette("alpha", { prototype: "#123456" })).toThrow(
+      /Unknown palette slot/,
+    );
+    expect(() => store.updatePalette(undefined, { secret: "#123456" })).toThrow(/game ID/);
+    expect(() => store.updatePalette("missing", { secret: "#123456" })).toThrow(/No game/);
+    const reopened = workspaceStore(dir);
+    expect(reopened.readPalette("alpha")).toEqual({ secret: "#aabbcc" });
+    expect(reopened.readPalette("beta")).toEqual({});
+    expect(reopened.updatePalette("alpha", { secret: null })).toEqual({});
+    reopened.deleteGame("beta");
+    expect(reopened.updatePalette(null, { secret: null })).toEqual({ look: "#112233" });
+  });
+
+  test("workspace.palette: the agent can read and edit both scopes and notifies open pages", async () => {
+    const store = workspaceStore(makeWorkspace());
+    const tools = paletteTools(store, () => ({ page: "story", game: "alpha" }));
+    const heard: unknown[] = [];
+    const context = {
+      signal: new AbortController().signal,
+      notify: (event: unknown) => heard.push(event),
+    };
+    const change = tools.find((tool) => tool.name === "change_beat_palette")!;
+    const get = tools.find((tool) => tool.name === "get_beat_palette")!;
+    await change.run({ gameId: null, changes: { secret: "#443388" } }, context);
+    await change.run({ gameId: "alpha", changes: { secret: "#667799" } }, context);
+    expect(await get.run({}, context)).toMatchObject({
+      global: { secret: "#443388" },
+      game: { secret: "#667799" },
+      gameId: "alpha",
+    });
+    expect(heard).toEqual([{ type: "palette-changed" }, { type: "palette-changed" }]);
   });
 
   test("workspace.variants: picks and duplicates level and story variants", () => {

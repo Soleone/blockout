@@ -1,9 +1,9 @@
-export type TagColor = "neutral" | "accent" | "look" | "wonder" | "danger" | "success";
+import type { PaletteSlot } from "./palette.ts";
 
 export interface BeatTag {
   id: string;
   label: string;
-  color?: TagColor;
+  color?: PaletteSlot;
 }
 
 export const WAY_KINDS = ["branch", "secret", "shortcut"] as const;
@@ -110,4 +110,5 @@ export interface View {
 /** What the agent tells the open pages. */
 export type StoryEvent =
   | { type: "changed"; storyboard: string }
+  | { type: "palette-changed" }
   | { type: "show"; storyboard: string; draft?: string; moment?: string };

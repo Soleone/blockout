@@ -8,7 +8,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { keepSketch } from "@/workspace/api.ts";
 import { gamePlayer, type Game } from "@/workspace/types.ts";
-import { dimensions, fitStairs, movePiece, placePiece, presets, turnPiece } from "./pieceEdits.ts";
+import {
+  dimensions,
+  fitStairs,
+  movePiece,
+  parseMetres,
+  placePiece,
+  presets,
+  turnPiece,
+} from "./pieceEdits.ts";
 import { createAreaViewer, type AreaViewer } from "./scene.ts";
 
 type Placement = (typeof presets)[number] | "landing";
@@ -21,6 +29,78 @@ function readDraft(key: string, source: Area) {
   } catch {
     // Storage may be disabled.
   }
+}
+
+function DimensionValue({
+  label,
+  metres,
+  onCommit,
+}: {
+  label: string;
+  metres: number;
+  onCommit: (next: number) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!editing) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editing]);
+
+  function commit() {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      return;
+    }
+    setEditing(false);
+    const next = parseMetres(draft);
+    if (next !== null && next !== metres) onCommit(next);
+  }
+
+  if (editing) {
+    return (
+      <input
+        ref={inputRef}
+        type="text"
+        inputMode="decimal"
+        aria-label={label + " in metres"}
+        value={draft}
+        className="h-7 w-16 rounded-md border border-ring bg-background px-1.5 text-center text-sm tabular-nums text-foreground outline-none ring-2 ring-ring/30"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            cancelledRef.current = true;
+            setEditing(false);
+          } else if (e.key === "Enter") {
+            e.preventDefault();
+            e.currentTarget.blur();
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label={"Edit " + label}
+      title="Click to enter value"
+      className="h-7 min-w-16 rounded-md px-1.5 text-center tabular-nums transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => {
+        cancelledRef.current = false;
+        setDraft(String(metres));
+        setEditing(true);
+      }}
+    >
+      {metres} m
+    </button>
+  );
 }
 
 export function PieceEditor({
@@ -326,18 +406,7 @@ export function PieceEditor({
             >
               North up
             </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() =>
-                viewer.current?.setOrbit({
-                  target: source.overview?.target ?? [0, 0, 0],
-                  yaw: source.overview?.yaw ?? 0.62,
-                  pitch: source.overview?.pitch ?? 0.62,
-                  dist: source.overview?.dist ?? 55,
-                })
-              }
-            >
+            <Button size="sm" variant="outline" onClick={() => viewer.current?.resetOrbit()}>
               Reset view
             </Button>
             <Button
@@ -446,7 +515,15 @@ export function PieceEditor({
                     >
                       <Minus />
                     </Button>
-                    <span className="min-w-14 text-center tabular-nums">{d.metres} m</span>
+                    <DimensionValue
+                      key={`${piece.id}:${d.label}`}
+                      label={d.label}
+                      metres={d.metres}
+                      onCommit={(next) => {
+                        const updated = d.change(next - d.metres);
+                        if (updated) replace(updated);
+                      }}
+                    />
                     <Button
                       size="icon-sm"
                       variant="outline"

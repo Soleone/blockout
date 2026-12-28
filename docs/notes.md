@@ -102,3 +102,5 @@ Soleone wants a balance between quickly going from a storyboard to 3D drafts and
 ## Manual editing, 2026-12-27
 
 Soleone wants functionality for people who are not confident drawing. Make it possible to adjust a sketch directly without drawing freehand. This work is about editing tools, not authoring more levels.
+
+- Dimension values in the piece editor can be clicked to type a number directly, in addition to the `+`/`-` step buttons.

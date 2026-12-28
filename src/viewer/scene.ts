@@ -53,6 +53,7 @@ export interface AreaViewer {
   selectStop: (index: number, look?: Vec3) => void;
   selectStopById: (id: string) => void;
   setOrbit: (orbit: OrbitParams) => void;
+  resetOrbit: () => void;
   setHidePins: (hide: boolean) => void;
   setNotes: (notes: AreaNote[], selectedNoteId: string | null) => void;
   setDraftPoint: (point: Vec3 | null) => void;
@@ -112,12 +113,12 @@ export function createAreaViewer(
     antialias: true,
     preserveDrawingBuffer: true,
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.18;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   container.append(renderer.domElement);
+  const rendererSize = new THREE.Vector2();
 
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(45, 1, 0.08, 300);
@@ -552,8 +553,19 @@ export function createAreaViewer(
     const h = container.clientHeight;
     if (!w || !h) return;
 
-    if (renderer.domElement.clientWidth !== w || renderer.domElement.clientHeight !== h)
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    renderer.getSize(rendererSize);
+    if (
+      rendererSize.x !== w ||
+      rendererSize.y !== h ||
+      renderer.getPixelRatio() !== dpr ||
+      renderer.domElement.clientWidth !== w ||
+      renderer.domElement.clientHeight !== h
+    ) {
+      // Sync logical size before pixel ratio so a reused canvas doesn't multiply its old buffer by dpr.
       renderer.setSize(w, h);
+      renderer.setPixelRatio(dpr);
+    }
     camera.aspect = w / h;
     const eyeMode = mode === "walk";
 
@@ -830,6 +842,15 @@ export function createAreaViewer(
     if (orbit.dist !== undefined) dist = orbit.dist;
     if (orbit.target) targetVec = v3(orbit.target);
     draw();
+  };
+
+  const resetOrbit = () => {
+    setOrbit({
+      yaw: area.overview?.yaw ?? 0.62,
+      pitch: area.overview?.pitch ?? 0.62,
+      dist: area.overview?.dist ?? radius * 3,
+      target: area.overview ? area.overview.target : [center.x, center.y, center.z],
+    });
   };
 
   const setHidePins = (hide: boolean) => {
@@ -1279,6 +1300,7 @@ export function createAreaViewer(
     selectStop,
     selectStopById,
     setOrbit,
+    resetOrbit,
     setHidePins,
     setNotes,
     setDraftPoint,

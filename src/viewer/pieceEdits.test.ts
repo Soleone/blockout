@@ -2,7 +2,15 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "vite-plus/test";
 import { reviewSketch } from "../agent/sketch.ts";
 import type { Area, Piece } from "../area/types.ts";
-import { dimensions, fitStairs, movePiece, placePiece, presets, turnPiece } from "./pieceEdits.ts";
+import {
+  dimensions,
+  fitStairs,
+  movePiece,
+  parseMetres,
+  placePiece,
+  presets,
+  turnPiece,
+} from "./pieceEdits.ts";
 
 test("area.edit: moving a room carries the cutout and moving a gate keeps both states aligned", () => {
   const room: Piece = {
@@ -83,4 +91,13 @@ test("area.edit: fitting stairs reaches the platform edge and top without moving
   });
   expect(fitStairs(stairs, [5, 9, 2, 3, 5, 9])).toMatch(/diagonal/);
   expect(fitStairs(stairs, [0, 2, 2, 3, 0, 4])).toMatch(/outside/);
+});
+
+test("area.edit: direct metre input accepts plain or suffixed decimals and rejects invalid text", () => {
+  expect(parseMetres("12")).toBe(12);
+  expect(parseMetres(" 3.25 m ")).toBe(3.25);
+  expect(parseMetres(".5")).toBe(0.5);
+  expect(parseMetres("-2")).toBeNull();
+  expect(parseMetres("12px")).toBeNull();
+  expect(parseMetres("")).toBeNull();
 });

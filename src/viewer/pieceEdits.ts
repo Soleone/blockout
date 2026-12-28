@@ -88,6 +88,13 @@ interface Dimension {
   change: (by: number) => Piece | null;
 }
 
+export function parseMetres(raw: string): number | null {
+  const match = /^\s*(\d+(?:\.\d+)?|\.\d+)\s*m?\s*$/i.exec(raw);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isFinite(value) ? value : null;
+}
+
 export function dimensions(original: Piece): Dimension[] {
   const result: Dimension[] = [];
   function size(label: string, value: number, apply: (p: Piece, by: number) => void, min = 0.1) {

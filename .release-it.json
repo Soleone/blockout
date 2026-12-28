@@ -8,9 +8,7 @@
     "tagAnnotation": "Blockout ${version}",
     "pushArgs": ["--follow-tags", "--atomic"]
   },
-  "npm": {
-    "publish": false
-  },
+  "npm": false,
   "github": {
     "release": false
   },

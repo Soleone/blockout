@@ -32,7 +32,7 @@ describe("desktop server", () => {
     writeFileSync(join(distDir, "assets", "app.js"), "console.log('ok');");
 
     let checkedUpdates = false;
-    const paths = resolveAppPaths({ LEVEL_DESIGN_DATA: dataDir });
+    const paths = resolveAppPaths({ BLOCKOUT_DATA: dataDir });
     const running = await startServer({
       distDir,
       paths,
@@ -78,7 +78,7 @@ describe("desktop server", () => {
     const dataDir = makeTempDir("ld-cli-data-");
     const child = spawn(process.execPath, ["--no-warnings", "src/server/cli.ts", "serve"], {
       cwd: repoRoot,
-      env: { ...process.env, BLOCKOUT_DESKTOP: "1", LEVEL_DESIGN_DATA: dataDir },
+      env: { ...process.env, BLOCKOUT_DESKTOP: "1", BLOCKOUT_DATA: dataDir },
       stdio: ["pipe", "pipe", "pipe"],
     });
 

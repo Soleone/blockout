@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 /** Single place to change when the app is renamed. */
-const APP_NAME = "level-design";
+const APP_NAME = "blockout";
 
 interface AppConfig {
   dataDir?: string;
@@ -40,22 +40,22 @@ function readConfig(configFile: string): AppConfig {
 
 /**
  * Resolves XDG-compliant config and data folders:
- * - Config: LEVEL_DESIGN_CONFIG, or $XDG_CONFIG_HOME/level-design, or ~/.config/level-design
- * - Data:   LEVEL_DESIGN_DATA, or config.json's dataDir, or $XDG_DATA_HOME/level-design, or ~/.local/share/level-design
+ * - Config: BLOCKOUT_CONFIG, or $XDG_CONFIG_HOME/blockout, or ~/.config/blockout
+ * - Data:   BLOCKOUT_DATA, or config.json's dataDir, or $XDG_DATA_HOME/blockout, or ~/.local/share/blockout
  */
 export function resolveAppPaths(
   env: NodeJS.ProcessEnv = process.env,
   home: string = homedir(),
 ): AppPaths {
   const configBase = env.XDG_CONFIG_HOME?.trim() || join(home, ".config");
-  const configDir = env.LEVEL_DESIGN_CONFIG?.trim()
-    ? expandHome(env.LEVEL_DESIGN_CONFIG.trim(), home)
+  const configDir = env.BLOCKOUT_CONFIG?.trim()
+    ? expandHome(env.BLOCKOUT_CONFIG.trim(), home)
     : join(configBase, APP_NAME);
   const configFile = join(configDir, "config.json");
   const config = readConfig(configFile);
 
   const dataBase = env.XDG_DATA_HOME?.trim() || join(home, ".local", "share");
-  const rawDataDir = env.LEVEL_DESIGN_DATA?.trim() || config.dataDir?.trim();
+  const rawDataDir = env.BLOCKOUT_DATA?.trim() || config.dataDir?.trim();
   const dataDir = rawDataDir ? expandHome(rawDataDir, home) : join(dataBase, APP_NAME);
 
   return {

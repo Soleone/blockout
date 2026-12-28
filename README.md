@@ -17,8 +17,8 @@ It uses the sign-in of Claude Code or Pi on this computer. It can change storybo
 
 User data stays outside the repo so the tool stays clean and shareable:
 
-- **Config:** `~/.config/level-design/config.json` (respects `XDG_CONFIG_HOME`, or override with `LEVEL_DESIGN_CONFIG`). Supports `{ "dataDir": "/path/to/designs" }`.
-- **User data:** `~/.local/share/level-design` (respects `XDG_DATA_HOME`, `config.json`'s `dataDir`, or override with `LEVEL_DESIGN_DATA`). Holds `games.json`, `storyboards/`, `areas/`, and `agent/`.
+- **Config:** `~/.config/blockout/config.json` (respects `XDG_CONFIG_HOME`, or override with `BLOCKOUT_CONFIG`). Supports `{ "dataDir": "/path/to/designs" }`.
+- **User data:** `~/.local/share/blockout` (respects `XDG_DATA_HOME`, `config.json`'s `dataDir`, or override with `BLOCKOUT_DATA`). Holds `games.json`, `storyboards/`, `areas/`, and `agent/`.
 
 On first run, if `games.json` does not exist yet in the data folder, the app seeds a generic **Sandbox** game with **The Sunken Bell** and **The Last Beacon**. In an existing workspace, use **Levels → New level → Start from** to copy either example without changing existing designs.
 

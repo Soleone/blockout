@@ -343,15 +343,15 @@ describe("workspace", () => {
     tempDirs.push(home);
 
     const defaults = resolveAppPaths({}, home);
-    expect(defaults.configDir).toBe(join(home, ".config", "level-design"));
-    expect(defaults.dataDir).toBe(join(home, ".local", "share", "level-design"));
+    expect(defaults.configDir).toBe(join(home, ".config", "blockout"));
+    expect(defaults.dataDir).toBe(join(home, ".local", "share", "blockout"));
 
     const xdg = resolveAppPaths(
       { XDG_CONFIG_HOME: join(home, "cfg"), XDG_DATA_HOME: join(home, "share") },
       home,
     );
-    expect(xdg.configDir).toBe(join(home, "cfg", "level-design"));
-    expect(xdg.dataDir).toBe(join(home, "share", "level-design"));
+    expect(xdg.configDir).toBe(join(home, "cfg", "blockout"));
+    expect(xdg.dataDir).toBe(join(home, "share", "blockout"));
 
     mkdirSync(xdg.configDir, { recursive: true });
     writeFileSync(xdg.configFile, JSON.stringify({ dataDir: "~/designs" }));
@@ -359,7 +359,7 @@ describe("workspace", () => {
     expect(fromConfig.dataDir).toBe(join(home, "designs"));
 
     const fromEnv = resolveAppPaths(
-      { XDG_CONFIG_HOME: join(home, "cfg"), LEVEL_DESIGN_DATA: join(home, "override") },
+      { XDG_CONFIG_HOME: join(home, "cfg"), BLOCKOUT_DATA: join(home, "override") },
       home,
     );
     expect(fromEnv.dataDir).toBe(join(home, "override"));

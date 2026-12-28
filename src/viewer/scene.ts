@@ -9,8 +9,11 @@ import {
   advanceTour,
   MAX_ORBIT_DIST,
   MIN_ORBIT_DIST,
+  clampWalkPitch,
   moveOrbitTarget,
+  moveWalkPosition,
   panOrbitTarget,
+  scrubRoutePos,
   zoomOrbitDist,
 } from "./cameraMath.ts";
 
@@ -442,6 +445,9 @@ export function createAreaViewer(
   let captured: NoteCamera | null = null;
   let lookYaw = 0;
   let lookPitch = 0;
+  let walkFreePos: THREE.Vector3 | null = null;
+  let freeYaw = 0;
+  let freePitch = 0;
   let drag: [number, number] | null = null;
   let tapStart: { moved: number; button: number } | null = null;
   const activePointers = new Set<number>();
@@ -507,6 +513,40 @@ export function createAreaViewer(
     return open;
   };
 
+  const getRailLook = () => {
+    const eye = getEye();
+    const dir = getGaze(eye).sub(eye).normalize();
+    const basePitch = Math.asin(Math.max(-1, Math.min(1, dir.y)));
+    return {
+      eye,
+      yaw: Math.atan2(dir.x, dir.z) + lookYaw,
+      pitch: clampWalkPitch(basePitch + lookPitch),
+      basePitch,
+    };
+  };
+
+  const detachWalk = () => {
+    if (walkFreePos) return;
+    const rail = getRailLook();
+    captured = null;
+    walkFreePos = rail.eye.clone();
+    freeYaw = rail.yaw;
+    freePitch = rail.pitch;
+  };
+
+  const updateNearestStop = () => {
+    let nearest = 0;
+    indexedStops.forEach((entry, idx) => {
+      if (
+        entry.routeDist !== null &&
+        entry.routeDist <= routePos + 0.5 &&
+        entry.routeDist >= (indexedStops[nearest]?.routeDist ?? 0)
+      )
+        nearest = idx;
+    });
+    selectedStop = nearest;
+  };
+
   const draw = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -532,13 +572,19 @@ export function createAreaViewer(
 
     if (eyeMode) {
       camera.fov = w < h ? 86 : 70;
-      const eye = getEye();
-      const dir = getGaze(eye).sub(eye).normalize();
-      const y = Math.atan2(dir.x, dir.z) + lookYaw;
-      const p = Math.max(
-        -1.5,
-        Math.min(1.5, Math.asin(Math.max(-1, Math.min(1, dir.y))) + lookPitch),
-      );
+      let eye: THREE.Vector3;
+      let y: number;
+      let p: number;
+      if (walkFreePos) {
+        eye = walkFreePos;
+        y = freeYaw;
+        p = freePitch;
+      } else {
+        const rail = getRailLook();
+        eye = rail.eye;
+        y = rail.yaw;
+        p = rail.pitch;
+      }
       camera.position.copy(eye);
       camera.lookAt(
         eye.x + Math.sin(y) * Math.cos(p),
@@ -675,6 +721,7 @@ export function createAreaViewer(
     pauseTour();
     captured = null;
     selectedStop = idx;
+    walkFreePos = null;
     lookYaw = 0;
     lookPitch = 0;
     const entry = indexedStops[idx];
@@ -708,6 +755,7 @@ export function createAreaViewer(
     pauseTour();
     if (mode === next) return;
     mode = next;
+    walkFreePos = null;
     lookYaw = 0;
     lookPitch = 0;
     repaint();
@@ -731,19 +779,11 @@ export function createAreaViewer(
   const moveToDistance = (metres: number) => {
     captured = null;
     offRouteStop = null;
+    walkFreePos = null;
     routePos = metres;
     lookYaw = 0;
     lookPitch = 0;
-    let nearest = 0;
-    indexedStops.forEach((entry, idx) => {
-      if (
-        entry.routeDist !== null &&
-        entry.routeDist <= routePos + 0.5 &&
-        entry.routeDist >= (indexedStops[nearest]?.routeDist ?? 0)
-      )
-        nearest = idx;
-    });
-    selectedStop = nearest;
+    updateNearestStop();
     if (mode !== "walk") {
       mode = "walk";
       repaint();
@@ -863,6 +903,19 @@ export function createAreaViewer(
         stopId: offRouteStop?.id,
         lookYaw: round(lookYaw, 3),
         lookPitch: round(lookPitch, 3),
+        ...(walkFreePos
+          ? {
+              free: {
+                position: [
+                  round(walkFreePos.x),
+                  round(walkFreePos.y),
+                  round(walkFreePos.z),
+                ] as Vec3,
+                yaw: round(freeYaw, 3),
+                pitch: round(freePitch, 3),
+              },
+            }
+          : {}),
       },
     };
   };
@@ -870,6 +923,7 @@ export function createAreaViewer(
   const applyCamera = (cam: NoteCamera) => {
     pauseTour();
     mode = cam.mode;
+    walkFreePos = null;
     captured = cam.mode === "walk" ? cam : null;
     if (cam.mode === "above") {
       if (cam.orbit) {
@@ -895,9 +949,18 @@ export function createAreaViewer(
       } else {
         offRouteStop = null;
       }
-      // Reuse the recorded world pose even when another draft reroutes this stretch.
-      lookYaw = 0;
-      lookPitch = 0;
+      if (cam.walk.free) {
+        captured = null;
+        walkFreePos = v3(cam.walk.free.position);
+        freeYaw = cam.walk.free.yaw;
+        freePitch = clampWalkPitch(cam.walk.free.pitch);
+        lookYaw = cam.walk.lookYaw;
+        lookPitch = cam.walk.lookPitch;
+      } else {
+        // Reuse the recorded world pose even when another draft reroutes this stretch.
+        lookYaw = 0;
+        lookPitch = 0;
+      }
     }
     repaint();
     notify();
@@ -997,8 +1060,14 @@ export function createAreaViewer(
     drag = [e.clientX, e.clientY];
     if (tapStart) tapStart.moved += Math.hypot(dx, dy);
     if (dragMode === "look") {
-      lookYaw += dx * 0.005;
-      lookPitch += dy * 0.005;
+      if (walkFreePos) {
+        freeYaw += dx * 0.005;
+        freePitch = clampWalkPitch(freePitch + dy * 0.005);
+      } else {
+        const { basePitch } = getRailLook();
+        lookYaw += dx * 0.005;
+        lookPitch = clampWalkPitch(basePitch + lookPitch + dy * 0.005) - basePitch;
+      }
     } else if (dragMode === "pan") {
       const next = panOrbitTarget(
         [targetVec.x, targetVec.y, targetVec.z],
@@ -1032,14 +1101,38 @@ export function createAreaViewer(
     }
   };
   const onWheel = (e: WheelEvent) => {
-    if (mode === "walk") return;
     e.preventDefault();
+    if (mode === "walk") {
+      pauseTour();
+      if (walkFreePos) {
+        const step = (-e.deltaY / 100) * 1.2;
+        const next = moveWalkPosition(
+          [walkFreePos.x, walkFreePos.y, walkFreePos.z],
+          freeYaw,
+          1,
+          0,
+          0,
+          step,
+        );
+        walkFreePos.set(next[0], next[1], next[2]);
+        draw();
+      } else {
+        captured = null;
+        offRouteStop = null;
+        routePos = scrubRoutePos(routePos, totalLen, e.deltaY);
+        updateNearestStop();
+        draw();
+        notify();
+      }
+      return;
+    }
     dist = zoomOrbitDist(dist, e.deltaY);
     draw();
   };
 
   const MOVE_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD", "KeyQ", "KeyE"]);
   const heldKeys = new Set<string>();
+  let shiftHeld = false;
   let moveRaf: number | null = null;
   let lastTick = 0;
 
@@ -1050,7 +1143,7 @@ export function createAreaViewer(
   };
 
   const stepMove = (now: number) => {
-    if (heldKeys.size === 0 || mode === "walk") {
+    if (heldKeys.size === 0) {
       moveRaf = null;
       return;
     }
@@ -1060,24 +1153,43 @@ export function createAreaViewer(
     const right = (heldKeys.has("KeyD") ? 1 : 0) - (heldKeys.has("KeyA") ? 1 : 0);
     const up = (heldKeys.has("KeyE") ? 1 : 0) - (heldKeys.has("KeyQ") ? 1 : 0);
     if (forward !== 0 || right !== 0 || up !== 0) {
-      const speed = Math.max(4, dist * 0.45);
-      const next = moveOrbitTarget(
-        [targetVec.x, targetVec.y, targetVec.z],
-        yaw,
-        forward,
-        right,
-        up,
-        speed * dt,
-      );
-      targetVec.set(next[0], next[1], next[2]);
-      draw();
+      if (mode === "walk") {
+        detachWalk();
+        if (walkFreePos) {
+          const speed = DEFAULT_PLAYER.walkSpeed * (shiftHeld ? 2 : 1);
+          const next = moveWalkPosition(
+            [walkFreePos.x, walkFreePos.y, walkFreePos.z],
+            freeYaw,
+            forward,
+            right,
+            up,
+            speed * dt,
+          );
+          walkFreePos.set(next[0], next[1], next[2]);
+          draw();
+        }
+      } else {
+        const speed = Math.max(4, dist * 0.45);
+        const next = moveOrbitTarget(
+          [targetVec.x, targetVec.y, targetVec.z],
+          yaw,
+          forward,
+          right,
+          up,
+          speed * dt,
+        );
+        targetVec.set(next[0], next[1], next[2]);
+        draw();
+      }
     }
     moveRaf = requestAnimationFrame(stepMove);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    shiftHeld = e.shiftKey;
     if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
-    if (!MOVE_KEYS.has(e.code) || mode === "walk") return;
+    if (!MOVE_KEYS.has(e.code)) return;
+    if (mode === "walk") pauseTour();
     if (!heldKeys.has(e.code)) {
       heldKeys.add(e.code);
       if (moveRaf === null) {
@@ -1087,10 +1199,12 @@ export function createAreaViewer(
     }
   };
   const onKeyUp = (e: KeyboardEvent) => {
+    shiftHeld = e.shiftKey;
     heldKeys.delete(e.code);
   };
   const onBlur = () => {
     pauseTour();
+    shiftHeld = false;
     heldKeys.clear();
   };
 

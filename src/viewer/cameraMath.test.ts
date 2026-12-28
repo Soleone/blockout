@@ -3,8 +3,12 @@ import {
   advanceTour,
   MAX_ORBIT_DIST,
   MIN_ORBIT_DIST,
+  WALK_PITCH_LIMIT,
+  clampWalkPitch,
   moveOrbitTarget,
+  moveWalkPosition,
   panOrbitTarget,
+  scrubRoutePos,
   zoomOrbitDist,
 } from "./cameraMath.ts";
 
@@ -35,6 +39,34 @@ describe("cameraMath", () => {
     expect(moved[0]).toBeCloseTo(2, 5);
     expect(moved[1]).toBeCloseTo(2, 5);
     expect(moved[2]).toBeCloseTo(-2, 5);
+  });
+
+  test("viewer.camera: walk mode WASD and Q/E move freely relative to facing yaw", () => {
+    const start: [number, number, number] = [0, 1.75, 0];
+    // At walk yaw = 0, camera faces +Z, right is -X, up is +Y.
+    const forward = moveWalkPosition(start, 0, 1, 0, 0, 3);
+    expect(forward[0]).toBeCloseTo(0, 5);
+    expect(forward[1]).toBeCloseTo(1.75, 5);
+    expect(forward[2]).toBeCloseTo(3, 5);
+
+    const strafeRight = moveWalkPosition(start, 0, 0, 1, 1, 2);
+    expect(strafeRight[0]).toBeCloseTo(-2, 5);
+    expect(strafeRight[1]).toBeCloseTo(3.75, 5);
+    expect(strafeRight[2]).toBeCloseTo(0, 5);
+
+    // Diagonal input is normalized so planar distance matches step.
+    const diag = moveWalkPosition(start, 0, 1, 1, 0, 2);
+    expect(Math.hypot(diag[0] - start[0], diag[2] - start[2])).toBeCloseTo(2, 5);
+  });
+
+  test("viewer.camera: walk mode scroll scrubs route and clamps pitch", () => {
+    expect(scrubRoutePos(10, 50, -100, 1.5)).toBeCloseTo(11.5, 5);
+    expect(scrubRoutePos(10, 50, 100, 1.5)).toBeCloseTo(8.5, 5);
+    expect(scrubRoutePos(0.5, 50, 200, 1.5)).toBe(0);
+    expect(scrubRoutePos(49.5, 50, -200, 1.5)).toBe(50);
+
+    expect(clampWalkPitch(3)).toBe(WALK_PITCH_LIMIT);
+    expect(clampWalkPitch(-3)).toBe(-WALK_PITCH_LIMIT);
   });
 });
 

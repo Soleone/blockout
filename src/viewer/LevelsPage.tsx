@@ -771,7 +771,7 @@ export function LevelsPage({
               </div>
               <p className="text-xs text-muted-foreground">
                 {viewerState.mode === "walk"
-                  ? "Drag to look around · Scrub to move"
+                  ? "Drag to look · WASD / Q,E to move freely (Shift faster) · Scroll to step along route · Slider or stops snap back"
                   : "Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move"}{" "}
                 · Click a spot to leave a note
               </p>

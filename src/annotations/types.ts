@@ -17,6 +17,11 @@ export interface NoteCamera {
     stopId?: string;
     lookYaw: number;
     lookPitch: number;
+    free?: {
+      position: Vec3;
+      yaw: number;
+      pitch: number;
+    };
   };
 }
 

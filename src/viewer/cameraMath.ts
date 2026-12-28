@@ -2,9 +2,48 @@ import type { Vec3 } from "@/area/types.ts";
 
 export const MIN_ORBIT_DIST = 2;
 export const MAX_ORBIT_DIST = 160;
+export const WALK_PITCH_LIMIT = 1.5;
+
+export function clampWalkPitch(pitch: number): number {
+  return Math.max(-WALK_PITCH_LIMIT, Math.min(WALK_PITCH_LIMIT, pitch));
+}
 
 export function zoomOrbitDist(dist: number, deltaY: number): number {
   return Math.max(MIN_ORBIT_DIST, Math.min(MAX_ORBIT_DIST, dist * (1 + deltaY * 0.001)));
+}
+
+/** First-person ground-plane forward/strafe + vertical movement in Walk mode. */
+export function moveWalkPosition(
+  pos: Vec3,
+  yaw: number,
+  forward: number,
+  right: number,
+  up: number,
+  step: number,
+): Vec3 {
+  const planarLen = Math.hypot(forward, right);
+  const f = planarLen > 1 ? forward / planarLen : forward;
+  const r = planarLen > 1 ? right / planarLen : right;
+
+  // Walk camera faces (+sin(yaw), +cos(yaw)) on the XZ plane.
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  // Right vector = forward x up (+Y).
+  const rx = -Math.cos(yaw);
+  const rz = Math.sin(yaw);
+
+  return [pos[0] + (fx * f + rx * r) * step, pos[1] + up * step, pos[2] + (fz * f + rz * r) * step];
+}
+
+/** Scrubs position along the main route from a wheel delta (wheel up = forward). */
+export function scrubRoutePos(
+  routePos: number,
+  totalLen: number,
+  deltaY: number,
+  metersPerNotch = 1.5,
+): number {
+  const delta = (-deltaY / 100) * metersPerNotch;
+  return Math.max(0, Math.min(totalLen, routePos + delta));
 }
 
 /** Screen-space pan matching Three.js OrbitControls: dragging right moves the scene right (target left). */

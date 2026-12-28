@@ -101,6 +101,10 @@ export function AppHeader({
 
   return (
     <header className="sticky top-0 z-30 flex h-13 shrink-0 items-center gap-1 sm:gap-2 border-b border-border bg-background/95 px-2 backdrop-blur sm:px-6">
+      <div className="mr-2 hidden shrink-0 items-center gap-2 text-sm font-semibold sm:flex">
+        <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-5" />
+        Blockout
+      </div>
       <div className="flex items-center gap-1.5">
         <Select
           value={activeGame.id}

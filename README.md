@@ -1,4 +1,4 @@
-# Level Design
+# Blockout
 
 A tool for designing game levels with agents. It starts with a storyboard: what the player does, where they go and how it feels. Then agents draft an area in one small JSON file, you review it as an interactive 3D sketch, and once approved it goes into Unreal Engine. Not tied to one game.
 

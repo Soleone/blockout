@@ -1,4 +1,4 @@
-# Level Design
+# Blockout
 
 Read [docs/notes.md](docs/notes.md) first. It separates what the user decided from what is only proposed: don't build a proposal as if it were decided. Read [docs/design-rules.md](docs/design-rules.md) before designing or reviewing an area.
 

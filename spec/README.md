@@ -1,4 +1,4 @@
-# level-design specification
+# Blockout specification
 
 An app to design game levels with an agent. It starts with a storyboard: what the player does, where the way splits and how it feels. Then areas are sketched in 3D, walked, noted on and exported to Unreal.
 

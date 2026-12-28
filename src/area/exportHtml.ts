@@ -47,7 +47,7 @@ export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): str
 
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<title>${escapeHtml(area.title)} — Level Design Sketch</title>
+<title>${escapeHtml(area.title)} | Blockout Sketch</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#dfe1dc,#1d2225);--ink:light-dark(#1b2226,#e6e8e2);--soft:light-dark(#4d575b,#a9b3b4);--line:light-dark(#aab0ad,#465055);--way:light-dark(#0b6b78,#58c4d1);--secret:light-dark(#b0186a,#ff7db8);--cut:light-dark(#b24a00,#ffa25c)}

@@ -10,6 +10,7 @@ The person is the director: they review, choose and adjust. Agents draft and che
 
 ## Decided by Soleone
 
+- The app is named Blockout. Its favicon uses gold to match the Gilt theme.
 - Its own project, not part of a game or of Supplydrop. Other games should be able to use it, and maybe other people.
 - Unreal Engine only for now. A game hooks into it.
 - The first sketch (The Sunken Bell) is the direction to follow. It is already good enough for design decisions, review and adjustments before going to Unreal.

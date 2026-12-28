@@ -1,6 +1,6 @@
 # Unreal Export
 
-Exports a level-design area JSON (`areas/<name>.json`) into an Unreal Engine level as playable greybox actors with collision, moving interactives, lighting, and a `PlayerStart` at the entrance.
+Exports a Blockout area JSON (`areas/<name>.json`) into an Unreal Engine level as playable greybox actors with collision, moving interactives, lighting, and a `PlayerStart` at the entrance.
 
 Nothing in the exporter depends on a specific game: static shapes use Unreal's built-in `/Engine/BasicShapes/Cube` and `/Engine/BasicShapes/Cone`, moving interactives default to the bundled game-agnostic `LevelDesignRuntime` plugin (`unreal/LevelDesignRuntime`), and any game can override classes with `--classes <mapping.json>`.
 

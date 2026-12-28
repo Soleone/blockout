@@ -8,6 +8,11 @@ import { checkSlug } from "../story/checkDraft.ts";
 import { type DraftChange, storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
 import { type AppPaths, ensureWorkspace, resolveAppPaths } from "../workspace/paths.ts";
+import {
+  inferParentDir,
+  type PickDirectoryOptions,
+  pickDirectory as nativePickDirectory,
+} from "../workspace/pickDirectory.ts";
 import { workspaceStore } from "../workspace/store.ts";
 import { gamePlayer } from "../workspace/types.ts";
 import { reviewSketch } from "./sketch.ts";
@@ -67,6 +72,7 @@ export interface AgentHandlerOptions {
   repoRoot?: string;
   desktop?: boolean;
   onCheckForUpdates?: () => void;
+  pickDirectory?: (options?: PickDirectoryOptions) => Promise<string | null>;
 }
 
 export interface AgentHandler {
@@ -101,12 +107,23 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
   });
 
   const full = (id: string) => ({ story: stories.read(id), canUndo: stories.canUndo(id) });
+  const pickDir = options.pickDirectory ?? nativePickDirectory;
   const actions: Record<string, (id: string, body: unknown) => unknown> = {
     "GET /api/app/info": () => ({ version, desktop }),
     "POST /api/app/update": () => {
       if (!desktop) throw new Error("Only the Windows app updates itself");
       options.onCheckForUpdates?.();
       return { ok: true };
+    },
+    "POST /api/pick-directory": async (_id, body) => {
+      const { currentPath } = (body ?? {}) as { currentPath?: string };
+      const lastPath = workspace.readLastUnrealProjectPath() || currentPath?.trim();
+      const picked = await pickDir({
+        initialDir: inferParentDir(lastPath),
+        title: "Select Unreal project folder",
+      });
+      if (picked) workspace.saveLastUnrealProjectPath(picked);
+      return { path: picked };
     },
     "GET /api/games": () => workspace.listGames(),
     "GET /api/palette": () => workspace.readPalette(null),
@@ -288,7 +305,7 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
       }
       try {
         const body = req.method === "GET" ? undefined : await readJson(req);
-        send(res, 200, action(url.searchParams.get("id") ?? "", body));
+        send(res, 200, await action(url.searchParams.get("id") ?? "", body));
       } catch (error) {
         send(res, 400, { error: (error as Error).message });
       }

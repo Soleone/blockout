@@ -146,25 +146,39 @@ export function workspaceStore(root: string) {
     checkSlug(id, "A game");
 
     const file = readRaw();
+    const cleanUnreal = input.unrealProject?.trim() || undefined;
     const existing = file.games.find((g) => g.id === id);
     if (existing) {
       existing.name = name;
       existing.description = input.description?.trim() || undefined;
-      existing.unrealProject = input.unrealProject?.trim() || undefined;
+      existing.unrealProject = cleanUnreal;
       existing.player = input.player;
     } else {
       file.games.push({
         id,
         name,
         description: input.description?.trim() || undefined,
-        unrealProject: input.unrealProject?.trim() || undefined,
+        unrealProject: cleanUnreal,
         player: input.player,
         stories: [],
         levels: [],
       });
     }
+    if (cleanUnreal) file.lastUnrealProjectPath = cleanUnreal;
     writeJson(gamesPath, file);
     return listGames();
+  }
+
+  function readLastUnrealProjectPath(): string | undefined {
+    return readRaw().lastUnrealProjectPath;
+  }
+
+  function saveLastUnrealProjectPath(path: string): void {
+    const clean = path.trim();
+    if (!clean) return;
+    const file = readRaw();
+    file.lastUnrealProjectPath = clean;
+    writeJson(gamesPath, file);
   }
 
   function deleteGame(id: string): Game[] {
@@ -415,6 +429,8 @@ export function workspaceStore(root: string) {
     readPalette,
     updatePalette,
     saveGame,
+    readLastUnrealProjectPath,
+    saveLastUnrealProjectPath,
     deleteGame,
     addStoryToGame,
     setLevelStory,

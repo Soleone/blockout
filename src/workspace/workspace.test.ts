@@ -1,10 +1,14 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { afterEach, describe, expect, test } from "vite-plus/test";
+import { createAgentHandler } from "@/agent/handler.ts";
 import { paletteTools } from "@/agent/tools.ts";
 import { storyStore } from "@/story/store.ts";
 import { ensureWorkspace, resolveAppPaths } from "./paths.ts";
+import { inferParentDir, resolveExistingDir } from "./pickDirectory.ts";
 import {
   formatRoute,
   parseRoute,
@@ -209,6 +213,81 @@ describe("workspace", () => {
     expect(afterDelete.map((g) => g.id)).toEqual(["alpha"]);
 
     expect(() => store.deleteGame("alpha")).toThrow(/at least one/i);
+  });
+
+  test("workspace.games: infers parent directory and remembers last used Unreal project path", async () => {
+    expect(inferParentDir("/mnt/d/workspace/unreal/MyGame", "linux")).toBe(
+      "/mnt/d/workspace/unreal",
+    );
+    expect(inferParentDir("/mnt/d/workspace/unreal/MyGame/", "linux")).toBe(
+      "/mnt/d/workspace/unreal",
+    );
+    expect(inferParentDir("D:\\workspace\\unreal\\MyGame", "win32")).toBe("D:\\workspace\\unreal");
+    expect(inferParentDir("D:\\workspace\\unreal\\MyGame\\", "win32")).toBe(
+      "D:\\workspace\\unreal",
+    );
+    expect(inferParentDir("D:\\MyGame", "win32")).toBe("D:\\");
+    expect(inferParentDir("/", "linux")).toBe("/");
+    expect(inferParentDir("   ", "linux")).toBeUndefined();
+
+    const dir = makeWorkspace();
+    const existingParent = join(dir, "unreal-root");
+    mkdirSync(existingParent, { recursive: true });
+    expect(resolveExistingDir(join(existingParent, "deleted-child", "nested"))).toBe(
+      existingParent,
+    );
+
+    const store = workspaceStore(dir);
+    expect(store.readLastUnrealProjectPath()).toBeUndefined();
+    store.saveGame({ name: "Hollow Crown", unrealProject: "/mnt/d/unreal/HollowCrown" });
+    expect(workspaceStore(dir).readLastUnrealProjectPath()).toBe("/mnt/d/unreal/HollowCrown");
+
+    // Verify /api/pick-directory uses the stored path's parent and updates it on selection.
+    const seenInitialDirs: (string | undefined)[] = [];
+    const results: (string | null)[] = ["/mnt/d/unreal/SecondGame", null, "/mnt/e/other/ThirdGame"];
+    const handler = createAgentHandler({
+      paths: resolveAppPaths({ BLOCKOUT_DATA: dir }),
+      pickDirectory: async (opts) => {
+        seenInitialDirs.push(opts?.initialDir);
+        return results.shift() ?? null;
+      },
+    });
+
+    async function postPick(body: object) {
+      const req = Readable.from([Buffer.from(JSON.stringify(body))]) as unknown as IncomingMessage;
+      req.method = "POST";
+      req.url = "/api/pick-directory";
+      req.headers = { "content-type": "application/json" };
+      let payload = "";
+      let status = 0;
+      const res = {
+        writeHead(code: number) {
+          status = code;
+        },
+        end(chunk?: string) {
+          if (chunk) payload += chunk;
+        },
+      } as unknown as ServerResponse;
+      await handler.handle(req, res);
+      return { status, body: JSON.parse(payload) as { path: string | null } };
+    }
+
+    try {
+      const first = await postPick({});
+      expect(first).toEqual({ status: 200, body: { path: "/mnt/d/unreal/SecondGame" } });
+
+      // Cancelled pick leaves stored path untouched.
+      const cancelled = await postPick({});
+      expect(cancelled).toEqual({ status: 200, body: { path: null } });
+
+      const third = await postPick({});
+      expect(third).toEqual({ status: 200, body: { path: "/mnt/e/other/ThirdGame" } });
+
+      expect(seenInitialDirs).toEqual(["/mnt/d/unreal", "/mnt/d/unreal", "/mnt/d/unreal"]);
+      expect(workspaceStore(dir).readLastUnrealProjectPath()).toBe("/mnt/e/other/ThirdGame");
+    } finally {
+      handler.stop();
+    }
   });
 
   test("workspace.palette: saves scoped patches and rejects invalid edits atomically", () => {

@@ -53,6 +53,9 @@ export const saveGame = (game: {
 
 export const deleteGame = (id: string) => call<Game[]>("/api/games/delete", { id });
 
+export const pickDirectory = (currentPath?: string) =>
+  call<{ path: string | null }>("/api/pick-directory", { currentPath });
+
 export const createLevel = (gameId: string, title: string, brief?: string, storyId?: string) =>
   call<{ games: Game[]; levelId: string; variantId: string }>("/api/level/create", {
     gameId,

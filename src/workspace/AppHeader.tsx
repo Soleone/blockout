@@ -1,5 +1,5 @@
-import { BookOpen, Box, ChevronRight, Gamepad2, Settings2 } from "lucide-react";
-import { Fragment } from "react";
+import { ArrowDownToLine, BookOpen, Box, ChevronRight, Gamepad2, Settings2 } from "lucide-react";
+import { Fragment, useEffect, useState } from "react";
 import { ThemePicker } from "@/components/soleone/theme-picker";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/soleone/tooltip/tooltip";
 import { Button } from "@/components/ui/button";
@@ -72,6 +72,29 @@ export function AppHeader({
   onGamesChange: (games: Game[]) => void;
   onStoriesChange: () => void;
 }) {
+  const [desktop, setDesktop] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/app/info")
+      .then((res) => (res.ok ? (res.json() as Promise<{ desktop?: boolean }>) : null))
+      .then((info) => {
+        if (active && info?.desktop) setDesktop(true);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const checkForUpdates = () => {
+    void fetch("/api/app/update", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }).catch(() => {});
+  };
+
   const breadcrumbs: BreadcrumbItem[] = [];
 
   if (route.section === "stories" && route.storyId) {
@@ -207,6 +230,23 @@ export function AppHeader({
           onGamesChange={onGamesChange}
           onStoriesChange={onStoriesChange}
         />
+        {desktop ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Check for updates"
+                  onClick={checkForUpdates}
+                >
+                  <ArrowDownToLine className="size-4" />
+                </Button>
+              }
+            />
+            <TooltipContent side="bottom">Check for updates</TooltipContent>
+          </Tooltip>
+        ) : null}
         <ThemePicker />
       </div>
     </header>

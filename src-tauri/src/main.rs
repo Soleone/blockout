@@ -1,0 +1,111 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod backend;
+mod update;
+
+use std::sync::{Arc, OnceLock};
+use tauri::{
+    webview::NewWindowResponse,
+    window::Color,
+    Manager, RunEvent, Url, WebviewUrl, WebviewWindowBuilder,
+};
+use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
+use tauri_plugin_opener::OpenerExt;
+
+fn main() {
+    let context = tauri::generate_context!();
+    let mut builder =
+        tauri::Builder::default().plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }));
+    if context.config().plugins.0.contains_key("updater") {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+    builder
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
+        // Its own click handler needs the IPC the UI does not have, and would swallow links before on_new_window.
+        .plugin(tauri_plugin_opener::Builder::new().open_js_links_on_click(false).build())
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .manage(backend::Backend::default())
+        .setup(|app| {
+            let backend_url = Arc::new(OnceLock::<Url>::new());
+            open_window(app.handle(), Arc::clone(&backend_url))?;
+            let app = app.handle().clone();
+            std::thread::spawn(move || match start_backend(&app, &backend_url) {
+                Ok(true) => update::check(&app, false),
+                Ok(false) => {}
+                Err(error) => {
+                    // If the user closed the loading window before startup finished, exit quietly.
+                    if app.get_webview_window("main").is_none() {
+                        return;
+                    }
+                    app.dialog()
+                        .message(format!("Blockout could not start.\n\n{error}"))
+                        .title("Blockout")
+                        .kind(MessageDialogKind::Error)
+                        .blocking_show();
+                    app.exit(1);
+                }
+            });
+            Ok(())
+        })
+        .build(context)
+        .expect("could not initialize Blockout")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                app.state::<backend::Backend>().stop();
+            }
+        });
+}
+
+fn is_splash_url(url: &Url) -> bool {
+    url.scheme() == "tauri"
+        || url.host_str() == Some("tauri.localhost")
+        || url.as_str() == "about:blank"
+}
+
+fn open_window(
+    app: &tauri::AppHandle,
+    backend_url: Arc<OnceLock<Url>>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let opener = app.clone();
+    WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+        .title("Blockout")
+        .background_color(Color(13, 15, 18, 255))
+        .inner_size(1360.0, 900.0)
+        .min_inner_size(720.0, 480.0)
+        // Windows would open it wherever its last window was, which can put the lower edge behind the taskbar.
+        .center()
+        .prevent_overflow()
+        // The loopback UI has no native IPC permissions. External links belong in the browser.
+        .on_navigation(move |url| match backend_url.get() {
+            Some(backend) => url.origin() == backend.origin(),
+            None => is_splash_url(url),
+        })
+        .on_new_window(move |url, _| {
+            if url.scheme() == "https" {
+                let _ = opener.opener().open_url(url.as_str(), None::<&str>);
+            }
+            NewWindowResponse::Deny
+        })
+        .build()?;
+    Ok(())
+}
+
+fn start_backend(
+    app: &tauri::AppHandle,
+    backend_url: &OnceLock<Url>,
+) -> Result<bool, Box<dyn std::error::Error>> {
+    let url = app.state::<backend::Backend>().start(app)?;
+    let Some(window) = app.get_webview_window("main") else {
+        app.state::<backend::Backend>().stop();
+        return Ok(false);
+    };
+    let _ = backend_url.set(url.clone());
+    window.navigate(url)?;
+    Ok(true)
+}

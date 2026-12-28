@@ -25,3 +25,9 @@ dist-ssr
 
 # Undo steps of the storyboards
 storyboards/.history
+
+# Desktop app build artifacts
+/src-tauri/target/
+/src-tauri/gen/
+/src-tauri/backend/
+/src-tauri/tauri.release.generated.json

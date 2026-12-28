@@ -50,12 +50,19 @@ export default defineConfig({
   resolve: { alias: { "@": resolve(import.meta.dirname, "./src") } },
   staged: { "*": "vp check --fix" },
   fmt: {
-    ignorePatterns: ["CHANGELOG.md", "docs/**", "sketches/**", "storyboards/**", ...vendored],
+    ignorePatterns: [
+      "CHANGELOG.md",
+      "docs/**",
+      "sketches/**",
+      "src-tauri/**",
+      "storyboards/**",
+      ...vendored,
+    ],
   },
   lint: {
     plugins: ["react", "typescript", "oxc", "unicorn"],
     jsPlugins: [{ name: "vite-plus", specifier: "vite-plus/oxlint-plugin" }, "@shadcn/lint"],
-    ignorePatterns: ["dist/**", "sketches/**", ...vendored],
+    ignorePatterns: ["dist/**", "sketches/**", "src-tauri/**", ...vendored],
     options: { typeAware: true, typeCheck: true },
     settings: {
       shadcn: {

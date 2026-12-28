@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/release-it@21/schema/release-it.json",
+  "only-version": true,
+  "git": {
+    "requireBranch": "main",
+    "commitMessage": "chore(release): v${version}",
+    "tagName": "v${version}",
+    "tagAnnotation": "Blockout ${version}",
+    "pushArgs": ["--follow-tags", "--atomic"]
+  },
+  "npm": {
+    "publish": false
+  },
+  "github": {
+    "release": false
+  },
+  "hooks": {
+    "before:bump": [
+      "node scripts/sync-desktop-version.ts --check ${version}",
+      "vp check >&2",
+      "vp test run >&2",
+      "kit check >&2"
+    ],
+    "after:bump": "node scripts/sync-desktop-version.ts ${version}"
+  }
+}

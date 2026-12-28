@@ -10,15 +10,16 @@ if (!version || !stableVersion.test(version)) {
 
 // Only the root crate changes; keep locked dependency versions intact without requiring Rust.
 const files: [string, RegExp][] = [
-  ["tauri.conf.json", /^(\s*"version": ")[^"]+("[,]?)$/m],
-  ["Cargo.toml", /^(\[package\]\r?\nname = "blockout"\r?\nversion = ")[^"]+("$)/m],
-  ["Cargo.lock", /^(\[\[package\]\]\r?\nname = "blockout"\r?\nversion = ")[^"]+("$)/m],
+  ["../package.json", /^(\s*"version": ")[^"]+("[,]?)$/m],
+  ["../src-tauri/tauri.conf.json", /^(\s*"version": ")[^"]+("[,]?)$/m],
+  ["../src-tauri/Cargo.toml", /^(\[package\]\r?\nname = "blockout"\r?\nversion = ")[^"]+("$)/m],
+  ["../src-tauri/Cargo.lock", /^(\[\[package\]\]\r?\nname = "blockout"\r?\nversion = ")[^"]+("$)/m],
 ];
-const updates = files.map(([name, pattern]): [URL, string] => {
-  const file = new URL(`../src-tauri/${name}`, import.meta.url);
+const updates = files.map(([relPath, pattern]): [URL, string] => {
+  const file = new URL(relPath, import.meta.url);
   const contents = readFileSync(file, "utf8");
   if (!pattern.test(contents)) {
-    throw new Error(`Could not find the app version in src-tauri/${name}`);
+    throw new Error(`Could not find the app version in ${relPath}`);
   }
   return [
     file,

@@ -221,6 +221,7 @@ export function MultiplayerProvider({
   } | null>(null);
 
   const transportRef = useRef<RoomTransport | null>(null);
+  const sessionSeqRef = useRef(0);
   const connectionRef = useRef<ConnectionState>(connection);
   const followRef = useRef<FollowState>(followState);
   const peersRef = useRef<PeerInfo[]>(peers);
@@ -781,8 +782,8 @@ export function MultiplayerProvider({
     ],
   );
 
-  const leaveSession = useCallback(() => {
-    const wasGuest = isGuestConnection(connectionRef.current);
+  const resetSession = useCallback(() => {
+    sessionSeqRef.current += 1;
     dispatchConnection({ type: "leave" });
     transportRef.current?.leave();
     transportRef.current = null;
@@ -802,14 +803,20 @@ export function MultiplayerProvider({
     setRemoteAgentState(null);
     setAccess(FULL_ACCESS);
     setRoomAgentHandle(agentHandleRef.current);
+  }, [dispatchConnection, updateFollow]);
+
+  const leaveSession = useCallback(() => {
+    const wasGuest = isGuestConnection(connectionRef.current);
+    resetSession();
     if (window.location.hash.includes("room=")) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
     }
     if (wasGuest) onLeaveRemoteGame();
-  }, [dispatchConnection, onLeaveRemoteGame, updateFollow]);
+  }, [onLeaveRemoteGame, resetSession]);
 
   const startHosting = useCallback(async () => {
-    if (transportRef.current) leaveSession();
+    if (transportRef.current || connectionRef.current.status !== "solo") leaveSession();
+    const seq = ++sessionSeqRef.current;
     const roomId = randomToken(10);
     const key = randomToken(24);
     dispatchConnection({ type: "start_host" });
@@ -844,6 +851,10 @@ export function MultiplayerProvider({
         onPresence: handleRemotePresence,
         onError: (msg) => dispatchConnection({ type: "error", message: msg }),
       });
+      if (seq !== sessionSeqRef.current) {
+        transport.leave();
+        return;
+      }
       transportRef.current = transport;
       const hostInfo: PeerInfo = {
         peerId: transport.selfId,
@@ -859,6 +870,7 @@ export function MultiplayerProvider({
         inviteUrl: formatInviteUrl(window.location.href, roomId, key),
       });
     } catch (err) {
+      if (seq !== sessionSeqRef.current) return;
       dispatchConnection({
         type: "error",
         message: err instanceof Error ? err.message : "Could not start room",
@@ -886,7 +898,8 @@ export function MultiplayerProvider({
         });
         return;
       }
-      if (transportRef.current) leaveSession();
+      if (transportRef.current || connectionRef.current.status !== "solo") resetSession();
+      const seq = ++sessionSeqRef.current;
       const guestName = loadDisplayName() || "Guest";
       if (nameRef.current === "Director") setDisplayName(guestName);
       const nextInviteUrl = formatInviteUrl(window.location.href, invite.roomId, invite.key);
@@ -916,15 +929,20 @@ export function MultiplayerProvider({
           onPresence: handleRemotePresence,
           onError: (msg) => dispatchConnection({ type: "error", message: msg }),
         });
+        if (seq !== sessionSeqRef.current) {
+          transport.leave();
+          return;
+        }
         transportRef.current = transport;
       } catch (err) {
+        if (seq !== sessionSeqRef.current) return;
         dispatchConnection({
           type: "error",
           message: err instanceof Error ? err.message : "Could not join room",
         });
       }
     },
-    [dispatchConnection, handleMessage, handleRemotePresence, leaveSession, setDisplayName],
+    [dispatchConnection, handleMessage, handleRemotePresence, resetSession, setDisplayName],
   );
 
   const joinRoomByUrlRef = useRef(joinRoomByUrl);
@@ -932,7 +950,7 @@ export function MultiplayerProvider({
     joinRoomByUrlRef.current = joinRoomByUrl;
   });
 
-  // Auto-join once on mount if opened with an invite hash (#room=...&key=...), and clean up only on unmount.
+  // Auto-join on mount or when the invite hash changes (#room=...&key=...), and clean up only on unmount.
   useEffect(() => {
     const hash = window.location.hash;
     const timer = hash.includes("room=")
@@ -940,8 +958,29 @@ export function MultiplayerProvider({
           void joinRoomByUrlRef.current(hash);
         }, 0)
       : null;
+    const onHashChange = () => {
+      const nextHash = window.location.hash;
+      const nextInvite = parseInviteHash(nextHash);
+      if (!nextInvite) return;
+      const currentUrl =
+        "inviteUrl" in connectionRef.current ? connectionRef.current.inviteUrl : null;
+      const currentInvite = currentUrl
+        ? parseInviteHash(currentUrl.slice(currentUrl.indexOf("#")))
+        : null;
+      if (
+        currentInvite &&
+        currentInvite.roomId === nextInvite.roomId &&
+        currentInvite.key === nextInvite.key
+      ) {
+        return;
+      }
+      void joinRoomByUrlRef.current(nextHash);
+    };
+    window.addEventListener("hashchange", onHashChange);
     return () => {
       if (timer !== null) window.clearTimeout(timer);
+      window.removeEventListener("hashchange", onHashChange);
+      sessionSeqRef.current += 1;
       transportRef.current?.leave();
       transportRef.current = null;
     };

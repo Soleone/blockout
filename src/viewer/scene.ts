@@ -557,6 +557,9 @@ export function createAreaViewer(
     selectedStop = nearest;
   };
 
+  const peerGroup = new THREE.Group();
+  scene.add(peerGroup);
+
   const draw = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -624,6 +627,10 @@ export function createAreaViewer(
     }
 
     camera.updateProjectionMatrix();
+    for (const marker of peerGroup.children) {
+      // Hide peer markers near our own lens (e.g. shared start pose or follow mode) so they don't fill the screen.
+      marker.visible = marker.position.distanceToSquared(camera.position) > 2.25;
+    }
     renderer.render(scene, camera);
 
     // Project stop pins
@@ -1298,9 +1305,6 @@ export function createAreaViewer(
     renderer.domElement.remove();
   };
 
-  const peerGroup = new THREE.Group();
-  scene.add(peerGroup);
-
   const setPeers = (peers: PeerMarker[]) => {
     while (peerGroup.children.length > 0) {
       const child = peerGroup.children.pop()!;
@@ -1313,20 +1317,20 @@ export function createAreaViewer(
       });
     }
     for (const peer of peers) {
+      const marker = new THREE.Group();
+      const eye = v3(peer.eye);
+      marker.position.copy(eye);
       const mat = new THREE.MeshBasicMaterial({ color: peer.color, toneMapped: false });
       const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), mat);
-      const eye = v3(peer.eye);
-      head.position.copy(eye);
       const cone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.55, 8), mat.clone());
       const dir = v3(peer.target).sub(eye);
       if (dir.lengthSq() > 1e-4) {
         dir.normalize();
-        cone.position.copy(eye).addScaledVector(dir, 0.45);
+        cone.position.copy(dir).multiplyScalar(0.45);
         cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      } else {
-        cone.position.copy(eye);
       }
-      peerGroup.add(head, cone);
+      marker.add(head, cone);
+      peerGroup.add(marker);
     }
     draw();
   };

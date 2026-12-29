@@ -117,6 +117,8 @@ def simulate_jump(world, start_x, start_y, start_foot_z, dx, dy, player, ignore)
             if h["impactNormal"][2] >= WALKABLE_FLOOR_Z and nvz <= 0:
                 landed_foot_z = round(loc[2] - hh, 1)
                 dist = round(math.hypot(loc[0] - start_x, loc[1] - start_y), 1)
+                if dist > player["maxJumpDistCm"]:
+                    return {"ok": False, "reason": f"landing {dist} cm away exceeds jump limit"}
                 return {
                     "ok": True,
                     "landedAt": [round(loc[0], 1), round(loc[1], 1), landed_foot_z],
@@ -154,7 +156,7 @@ def simulate_jump(world, start_x, start_y, start_foot_z, dx, dy, player, ignore)
     }
 
 
-def walk_segment(world, seg, player, ignore_actors):
+def walk_segment(world, seg, player, ignore_actors, switches=()):
     """Walks a single route segment using step-up, drop-down, and jump capsule sweeps."""
     r = player["radiusCm"]
     hh = player["halfHeightCm"]
@@ -163,11 +165,8 @@ def walk_segment(world, seg, player, ignore_actors):
     fx, fy, fz = seg["from"]
     tx, ty, tz = seg["to"]
     total_xy = math.hypot(tx - fx, ty - fy)
-    if total_xy < 1.0:
-        return {"ok": True, "kind": "walk", "distCm": 0, "stepsUp": [], "jumps": [], "drops": [], "issues": []}
-
-    dx = (tx - fx) / total_xy
-    dy = (ty - fy) / total_xy
+    dx = (tx - fx) / max(total_xy, 1.0)
+    dy = (ty - fy) / max(total_xy, 1.0)
 
     # Ground at segment start
     start_floor = find_floor(world, fx, fy, fz, r, hh, max_step + 40.0, ignore_actors)
@@ -196,6 +195,10 @@ def walk_segment(world, seg, player, ignore_actors):
         return {"ok": False, "kind": "walk", "distCm": round(total_xy, 1), "stepsUp": steps_up, "jumps": jumps, "drops": drops, "issues": issues}
 
     while traveled < total_xy - 1.0:
+        for switch, door in switches:
+            pos = switch.get_actor_location()
+            if not door.is_open() and math.hypot(cur_x - pos.x, cur_y - pos.y) <= 200 and abs(cur_z - pos.z) <= 220:
+                door.set_open_immediate(True)
         step_dist = min(STEP_INCREMENT_CM, total_xy - traveled)
         nx = cur_x + dx * step_dist
         ny = cur_y + dy * step_dist
@@ -326,11 +329,14 @@ def main():
 
         # 1. Verify PlayerStart grounding and clearance
         ps = plan["playerStart"]
-        ps_x, ps_y, ps_z = ps["at"]
+        start = by_label.get(ps["label"])
+        if not isinstance(start, unreal.PlayerStart):
+            raise RuntimeError(f"Missing PlayerStart {ps['label']}")
+        ps_x, ps_y, ps_z = start.get_actor_location().to_tuple()
         ps_floor = find_floor(world, ps_x, ps_y, ps_z - hh, r, hh, 150.0, [])
         ps_fit_ok, ps_fit_actor = check_standable(world, ps_x, ps_y, ps_floor["footZ"] if ps_floor else ps_z - hh, r, hh, [])
         player_start_check = {
-            "at": ps["at"],
+            "at": [ps_x, ps_y, ps_z],
             "floorZ": ps_floor["footZ"] if ps_floor else None,
             "floorActor": ps_floor["actor"] if ps_floor else None,
             "fitsWithoutOverlap": ps_fit_ok,
@@ -338,60 +344,9 @@ def main():
             "ok": (ps_floor is not None) and ps_fit_ok,
         }
 
-        # 2. Walk every route in TWO modes:
-        #    - "asExported": literal static level as saved today (closed doors/drawbridge)
-        #    - "doorsOpened": ignoring triggered doors (secret-door, drawbridge) to inspect what lies behind them
-        interactive_pieces = [inter["opens"] for inter in plan.get("interactives", []) if inter.get("opens")]
-        opened_ignore = [by_label[pid] for pid in interactive_pieces if pid in by_label]
-
-        route_results = []
-        for route in plan["routes"]:
-            seg_reports = []
-            for idx, seg in enumerate(route["segments"]):
-                if seg["kind"] in ("lift", "ladder"):
-                    # Verify whether start and end landings actually have walkable floor in Unreal
-                    fx, fy, fz = seg["from"]
-                    tx, ty, tz = seg["to"]
-                    from_fl = find_floor(world, fx, fy, fz, r, hh, 80.0, opened_ignore)
-                    to_fl = find_floor(world, tx, ty, tz, r, hh, 80.0, opened_ignore)
-                    seg_reports.append({
-                        "index": idx,
-                        "kind": seg["kind"],
-                        "interactiveId": seg.get("interactiveId"),
-                        "from": seg["from"],
-                        "to": seg["to"],
-                        "asExported": {
-                            "ok": False,
-                            "issues": [f"{seg['kind']} ({seg.get('interactiveId')}) is static/not interactive yet (Step 3)"],
-                        },
-                        "landingCheck": {
-                            "fromFloor": from_fl,
-                            "toFloor": to_fl,
-                        },
-                    })
-                    continue
-
-                res_as_is = walk_segment(world, seg, player, [])
-                res_opened = walk_segment(world, seg, player, opened_ignore) if not res_as_is["ok"] else res_as_is
-                seg_reports.append({
-                    "index": idx,
-                    "kind": "walk",
-                    "from": seg["from"],
-                    "to": seg["to"],
-                    "asExported": res_as_is,
-                    "withDoorsIgnored": res_opened,
-                })
-
-            route_results.append({
-                "id": route["id"],
-                "kind": route["kind"],
-                "segments": seg_reports,
-            })
-
-        # 3. Also test ascending EVERY staircase (bottom -> top)
+        # Test staircases in both directions.
         stair_checks = []
         for st in plan.get("stairs", []):
-            # Start 40 cm before bottom step? Walk directly bottom -> top
             asc = walk_segment(world, {"from": st["bottom"], "to": st["top"], "kind": "walk"}, player, [])
             desc = walk_segment(world, {"from": st["top"], "to": st["bottom"], "kind": "walk"}, player, [])
             stair_checks.append({
@@ -406,13 +361,13 @@ def main():
                 "descendIssues": desc.get("issues", []),
             })
 
-        # 4. Verify Step 3 moving interactives in live Chaos physics (without saving the level)
+        # Exercise moving actors without saving the level.
         interactives_check = {}
         ws = world.get_world_settings() if world else None
         gm = ws.get_editor_property("default_game_mode") if ws else None
         interactives_check["gameMode"] = gm.get_name() if gm else None
 
-        # 4a. Lifts: check floor at bottom, move to top, walk off onto upper landing
+        # Lifts: check floor at bottom, move to top, walk off onto upper landing
         lift_checks = []
         for inter in plan.get("interactives", []):
             if inter["kind"] != "lift" or not inter.get("to"):
@@ -445,8 +400,9 @@ def main():
             })
         interactives_check["lifts"] = lift_checks
 
-        # 4b. Switches & doors: verify wiring, activate switch, open door, walk through/across
+        # Switches & doors: verify wiring, activate switch, open door, walk through/across
         switch_checks = []
+        verified = []
         for inter in plan.get("interactives", []):
             if inter["kind"] not in ("lever", "trigger"):
                 continue
@@ -460,19 +416,9 @@ def main():
             was_closed = not door.is_open()
             activated = bool(sw.activate())
             now_open = bool(door.is_open())
-            door.set_open_immediate(True)
-            # Check if a walk segment crosses this door (e.g. drawbridge shortcut)
-            cross_walk = None
-            if target_id == "drawbridge":
-                for route in plan["routes"]:
-                    for seg in route["segments"]:
-                        if seg["kind"] == "walk" and abs(seg["from"][0]) < 50 and abs(seg["to"][0]) < 50 and seg["from"][1] < 400 and seg["to"][1] > 1000:
-                            cross_walk = walk_segment(world, seg, player, [])
-                            break
-            elif target_id == "secret-door":
-                # Check doorway clearance right through north-wall opening
-                doorway_ok, doorway_blocker = check_standable(world, 475.0, -1845.0, 0.0, r, hh, [])
-                cross_walk = {"ok": doorway_ok, "issues": [] if doorway_ok else [f"blocked by {doorway_blocker}"]}
+            ok = wired and was_closed and activated and now_open
+            if ok:
+                verified.append((sw, door))
             door.set_open_immediate(False)
             switch_checks.append({
                 "id": inter["id"],
@@ -481,13 +427,11 @@ def main():
                 "wasClosed": was_closed,
                 "activated": activated,
                 "doorOpened": now_open,
-                "walkAfterOpenOk": cross_walk["ok"] if cross_walk else None,
-                "walkAfterOpenIssues": cross_walk["issues"] if cross_walk else [],
-                "ok": wired and was_closed and activated and now_open and (cross_walk is None or cross_walk["ok"]),
+                "ok": ok,
             })
         interactives_check["switches"] = switch_checks
 
-        # 4c. Climbable ladders: verify actor and top exit floor
+        # Climbable ladders: verify actor and top exit floor
         ladder_checks = []
         for route in plan["routes"]:
             for seg in route["segments"]:
@@ -498,17 +442,55 @@ def main():
                 if not lad or not hasattr(lad, "get_top_exit_location"):
                     ladder_checks.append({"id": lid, "ok": False, "issue": "not a playable ladder actor"})
                     continue
+                bottom_exit = lad.get_bottom_exit_location()
+                bottom_fl = find_floor(world, bottom_exit.x, bottom_exit.y, bottom_exit.z - hh, r, hh, 150.0, [])
                 top_exit = lad.get_top_exit_location()
                 top_fl = find_floor(world, top_exit.x, top_exit.y, top_exit.z - hh, r, hh, 150.0, [])
                 ladder_checks.append({
                     "id": lid,
                     "topExit": [round(top_exit.x, 1), round(top_exit.y, 1), round(top_exit.z, 1)],
                     "topExitFloor": top_fl,
-                    "ok": top_fl is not None,
+                    "bottomExitFloor": bottom_fl,
+                    "ok": top_fl is not None and bottom_fl is not None,
                 })
         interactives_check["ladders"] = ladder_checks
 
+        # Replay each route independently. Only verified switches can move their doors.
+        route_results = []
+        checks = {item["id"]: item for item in lift_checks + ladder_checks}
+        lifts = {item["id"]: item for item in plan["interactives"] if item["kind"] == "lift"}
+        for route in plan["routes"]:
+            for _, door in verified:
+                door.set_open_immediate(False)
+            for lid in lifts:
+                if checks.get(lid, {}).get("ok"):
+                    by_label[lid].set_alpha_immediate(0.0)
+            segments = []
+            for index, seg in enumerate(route["segments"]):
+                if seg["kind"] == "walk":
+                    outcome = walk_segment(world, seg, player, [], verified)
+                else:
+                    lid = seg["interactiveId"]
+                    check = checks.get(lid, {})
+                    ok = check.get("ok", False)
+                    if ok and seg["kind"] == "lift":
+                        at_top = math.dist(seg["to"], lifts[lid]["to"]) < 120
+                        by_label[lid].set_alpha_immediate(float(at_top))
+                    outcome = {"ok": ok, "issues": [] if ok else [check.get("issue", f"{lid} landing failed")]}
+                segments.append({**seg, "index": index, "traversal": outcome})
+            route_results.append({"id": route["id"], "kind": route["kind"], "segments": segments})
+
+        failures = [] if player_start_check["ok"] else ["PlayerStart"]
+        failures.extend(item["id"] for item in lift_checks + ladder_checks + switch_checks if not item["ok"])
+        failures.extend(st["id"] for st in stair_checks if not st["ascendOk"] or not st["descendOk"])
+        for route in route_results:
+            failures.extend(f"{route['id']}[{seg['index']}]: {issue}" for seg in route["segments"]
+                            for issue in seg["traversal"]["issues"])
         result = {
+            "revision": plan["revision"],
+            "mapPath": world.get_path_name().split(".")[0],
+            "failures": failures,
+            "ok": not failures,
             "areaId": plan["areaId"],
             "playerSpec": player,
             "ueDefaultCharacter": ue_default_body,

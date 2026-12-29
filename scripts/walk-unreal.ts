@@ -1,9 +1,17 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  renameSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { gameMeasurements, walkRevision } from "./walk-review.ts";
 import { checkArea } from "../src/area/checks.ts";
 import type { Area } from "../src/area/types.ts";
 import { buildWalkPlan } from "../src/area/unreal.ts";
@@ -20,6 +28,7 @@ function toPascal(id: string): string {
 }
 
 function parseArgs(argv: string[]) {
+  let game = "";
   let areaPath = "";
   let projectPath = "";
   let mapPath = "";
@@ -28,7 +37,9 @@ function parseArgs(argv: string[]) {
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
-    if (arg === "--project" && argv[i + 1]) {
+    if (arg === "--game" && argv[i + 1]) {
+      game = argv[++i];
+    } else if (arg === "--project" && argv[i + 1]) {
       projectPath = argv[++i];
     } else if (arg === "--map" && argv[i + 1]) {
       mapPath = argv[++i];
@@ -38,16 +49,16 @@ function parseArgs(argv: string[]) {
       outPath = argv[++i];
     } else if (!arg.startsWith("-") && !areaPath) {
       areaPath = arg;
-    }
+    } else throw new Error(`Unknown or incomplete argument: ${arg}`);
   }
 
   if (!areaPath || !projectPath) {
     console.error(
-      "Usage: pnpm walk-unreal <area.json> --project <ue-project-dir|file.uproject> [--map /Game/LevelDesign/Lvl_<Name>] [--out <report.json>] [--ue <UnrealEditor-Cmd.exe>]",
+      "Usage: pnpm walk-unreal <area.json> --project <ue-project-dir|file.uproject> [--map /Game/LevelDesign/Lvl_<Name>] [--game <id>] [--out <report.json>] [--ue <UnrealEditor-Cmd.exe>]",
     );
     process.exit(2);
   }
-  return { areaPath, projectPath, mapPath, ueCmd, outPath };
+  return { game, areaPath, projectPath, mapPath, ueCmd, outPath };
 }
 
 function resolveUproject(inputPath: string): {
@@ -122,7 +133,8 @@ async function main() {
     );
   }
 
-  const plan = buildWalkPlan(area);
+  const player = args.game ? gameMeasurements(args.game) : undefined;
+  const plan = { ...buildWalkPlan(area, player), revision: walkRevision(area, player) };
   const workDir = join(project.projectDir, "Saved", "LevelDesign");
   mkdirSync(workDir, { recursive: true });
   const planFile = join(workDir, `${area.id}.walk-plan.json`);
@@ -136,7 +148,8 @@ async function main() {
   const uprojectWin = await toWindowsPath(project.uproject);
   const scriptWin = await toWindowsPath(walkScript, true);
   const planWin = await toWindowsPath(planFile, true);
-  const resultWin = await toWindowsPath(resultFile, true);
+  const pending = `${resultFile}.${crypto.randomUUID()}.tmp`;
+  const resultWin = await toWindowsPath(pending, true);
 
   const psCmd = `& '${ueCmdWin}' '${uprojectWin}' '${mapPath}' -ExecCmds='py ${scriptWin} ${planWin} ${resultWin}' -nullrhi -unattended -nosplash -nop4 -stdout; exit $LASTEXITCODE`;
 
@@ -167,13 +180,16 @@ async function main() {
     "utf8",
   );
 
-  if (!existsSync(resultFile)) {
+  if (res.code !== 0 || !existsSync(pending)) {
     console.error(`Unreal walk failed (exit ${res.code}). See ${logFile}`);
     process.exit(1);
   }
 
-  const report = JSON.parse(readFileSync(resultFile, "utf8"));
-  const foundation = checkArea(area);
+  const report = JSON.parse(readFileSync(pending, "utf8"));
+  if (report.mapPath !== mapPath || report.areaId !== area.id || report.revision !== plan.revision)
+    throw new Error("Unreal loaded a different map or area");
+  renameSync(pending, resultFile);
+  const foundation = checkArea(area, player);
 
   console.log("");
   console.log(`=== Unreal Walk vs Foundation checkArea: ${area.title} ===`);
@@ -198,12 +214,12 @@ async function main() {
     }
     for (const sw of ic.switches ?? []) {
       console.log(
-        `  switch ${sw.id} -> ${sw.opens}: ${sw.ok ? "PASS" : "FAIL"} (wired=${sw.wired}, opened=${sw.doorOpened}, walkAfterOpen=${sw.walkAfterOpenOk})`,
+        `  switch ${sw.id} -> ${sw.opens}: ${sw.ok ? "PASS" : "FAIL"} (wired=${sw.wired}, opened=${sw.doorOpened})`,
       );
     }
     for (const lad of ic.ladders ?? []) {
       console.log(
-        `  ladder ${lad.id}: ${lad.ok ? "PASS" : "FAIL"} (topExitFloor=${lad.topExitFloor?.actor ?? "none"} Z=${lad.topExitFloor?.footZ ?? "none"})`,
+        `  ladder ${lad.id}: ${lad.ok ? "PASS" : "FAIL"} (bottomExitFloor=${lad.bottomExitFloor?.actor ?? "none"}, topExitFloor=${lad.topExitFloor?.actor ?? "none"} Z=${lad.topExitFloor?.footZ ?? "none"})`,
       );
     }
   }
@@ -222,26 +238,13 @@ async function main() {
     console.log(`\nRoute: ${route.id} (${route.kind})`);
     for (const seg of route.segments) {
       const tag = `[${String(seg.index).padStart(2, "0")}]`;
-      if (seg.kind !== "walk") {
-        const fromOk = seg.landingCheck.fromFloor
-          ? `floor ${seg.landingCheck.fromFloor.actor}`
-          : "NO FLOOR";
-        const toOk = seg.landingCheck.toFloor
-          ? `floor ${seg.landingCheck.toFloor.actor}`
-          : "NO FLOOR";
-        console.log(
-          `  ${tag} ${seg.kind.toUpperCase()} (${seg.interactiveId}): from=${fromOk}, to=${toOk}`,
-        );
-        continue;
-      }
-      const asIs = seg.asExported;
-      const opened = seg.withDoorsIgnored;
-      const status = asIs.ok ? "PASS" : opened.ok ? "BLOCKED (door closed)" : "FAIL";
+      const traversal = seg.traversal;
+      const status = traversal.ok ? "PASS" : "FAIL";
       const extras: string[] = [];
-      if (asIs.maxStepUpCm > 0) extras.push(`maxStep=${asIs.maxStepUpCm}cm`);
-      if (asIs.jumps?.length) {
+      if (traversal.maxStepUpCm > 0) extras.push(`maxStep=${traversal.maxStepUpCm}cm`);
+      if (traversal.jumps?.length) {
         extras.push(
-          asIs.jumps
+          traversal.jumps
             .map((j: { ok: boolean; distCm?: number; actor?: string }) =>
               j.ok ? `jump ${j.distCm}cm -> ${j.actor}` : "jump FAIL",
             )
@@ -249,16 +252,12 @@ async function main() {
         );
       }
       console.log(
-        `  ${tag} ${status.padEnd(21)} ${seg.from.join(",")} -> ${seg.to.join(",")} (${asIs.distCm} cm)${extras.length ? ` [${extras.join("; ")}]` : ""}`,
+        `  ${tag} ${status} ${seg.kind} ${seg.interactiveId ?? ""} ${seg.from.join(",")} -> ${seg.to.join(",")}${extras.length ? ` [${extras.join("; ")}]` : ""}`,
       );
-      if (!asIs.ok) {
-        for (const iss of asIs.issues) console.log(`       as-exported: ${iss}`);
-        if (!opened.ok && opened !== asIs) {
-          for (const iss of opened.issues) console.log(`       doors-ignored: ${iss}`);
-        }
-      }
     }
   }
+  for (const failure of report.failures) console.error(`FAIL ${failure}`);
+  if (!report.ok) process.exitCode = 1;
 
   console.log(`\nReport JSON: ${resultFile}`);
   console.log(`Done in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);

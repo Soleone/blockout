@@ -5,10 +5,7 @@ import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { resolveAppPaths } from "../src/workspace/paths.ts";
-import { workspaceStore } from "../src/workspace/store.ts";
-import { gamePlayer } from "../src/workspace/types.ts";
-import { readBuildyard } from "../src/workspace/buildyard.ts";
+import { gameMeasurements, walkRevision } from "./walk-review.ts";
 import { checkArea } from "../src/area/checks.ts";
 import { exportAreaHtml } from "../src/area/exportHtml.ts";
 import type { Area, NamedView, PlayerSpec } from "../src/area/types.ts";
@@ -23,22 +20,20 @@ function options() {
       "export-html": { type: "string" },
       "no-shots": { type: "boolean" },
       player: { type: "string" },
+      walk: { type: "string" },
       game: { type: "string" },
     },
   });
   if (positionals.length !== 1 || (values.game !== undefined && values.player !== undefined))
     throw new Error(
-      "Usage: pnpm check-area <area.json> [--out <shots-dir>] [--export-html <file.html>] [--game <id> | --player <json>] [--no-shots]",
+      "Usage: pnpm check-area <area.json> [--out <shots-dir>] [--export-html <file.html>] [--game <id> | --player <json>] [--walk <report.json>] [--no-shots]",
     );
   let player: Partial<PlayerSpec> | undefined;
   if (values.game !== undefined) {
-    const game = workspaceStore(resolveAppPaths().dataDir)
-      .configuredGames()
-      .find((g) => g.id === values.game);
-    if (!game) throw new Error("Unknown game: " + values.game);
-    player = { ...gamePlayer(game.player), ...readBuildyard(game.unrealProject).player };
+    player = gameMeasurements(values.game);
   } else if (values.player !== undefined) player = JSON.parse(values.player);
   return {
+    walk: values.walk,
     areaPath: positionals[0],
     outDir: values.out,
     exportHtmlPath: values["export-html"],
@@ -255,7 +250,7 @@ async function captureShots(
 
 async function main() {
   const t0 = Date.now();
-  const { areaPath, outDir, exportHtmlPath, player, noShots } = options();
+  const { areaPath, outDir, exportHtmlPath, player, noShots, walk } = options();
   const area = JSON.parse(readFileSync(resolve(areaPath), "utf8")) as Area;
 
   const report = checkArea(area, player);
@@ -265,6 +260,23 @@ async function main() {
   );
   for (const c of report.checks) {
     console.log(`  [${c.ok ? "PASS" : "FAIL"}] ${c.label}: ${c.detail}`);
+  }
+
+  let ok = report.ok;
+  if (walk) {
+    const evidence = JSON.parse(readFileSync(resolve(walk), "utf8"));
+    if (
+      evidence.revision !== walkRevision(area, player) ||
+      !Array.isArray(evidence.failures) ||
+      evidence.ok !== (evidence.failures.length === 0)
+    ) {
+      throw new Error(
+        "Unreal report is invalid or stale. Repeat walk-unreal for this sketch and player.",
+      );
+    }
+    console.log(`Unreal ${evidence.mapPath}: ${evidence.ok ? "PASS" : "FAIL"}`);
+    for (const failure of evidence.failures) console.log(`  [FAIL] ${failure}`);
+    ok &&= evidence.ok;
   }
 
   if (exportHtmlPath) {
@@ -280,10 +292,8 @@ async function main() {
     for (const s of shots) console.log(`  ${s}`);
   }
 
-  console.log(
-    `\nResult: ${report.ok ? "PASS" : "FAIL"} (${((Date.now() - t0) / 1000).toFixed(1)} s)`,
-  );
-  process.exit(report.ok ? 0 : 1);
+  console.log(`\nResult: ${ok ? "PASS" : "FAIL"} (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+  process.exit(ok ? 0 : 1);
 }
 
 main().catch((err) => {

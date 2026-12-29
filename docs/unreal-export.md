@@ -16,9 +16,24 @@ Options:
 - `--classes <file.json>`: optional JSON mapping piece/interactive kinds to game-specific Unreal classes and properties.
 - `--manifest <file.json>`: write the intermediate Unreal manifest to a specific path.
 - `--ue <path>`: path to `UnrealEditor-Cmd.exe` (defaults to `unrealExe` in `~/.config/supplydrop/config.json`).
+- `--preview` launches Unreal and reports proposed changes and conflicts without saving the map.
 - `--dry-run`: generate the manifest and print the summary without launching Unreal.
 
 The CLI automatically reserves the target project through `gpu run --needs 0 --project <Name>` and fails cleanly if `UnrealEditor.exe` is already open on that project.
+
+## Updating a map
+
+Start with a fresh map name for older exports. Preview the saved level before applying a revision.
+
+```bash
+pnpm export-unreal areas/sunken-bell.json --project /mnt/d/workspace/unreal/TestGame --map /Game/LevelDesign/Lvl_BlockoutCheck --preview
+```
+
+Omit `--preview` to apply. Each run checks again. Any conflict stops the entire update before actor changes. Restore the reported edits if unwanted, or use a new map name to keep both versions.
+
+Deleting by class would erase hand-placed props. A tag alone cannot tell whether someone moved a generated actor. Blockout therefore compares the sketch and the live actors with a per-map snapshot under `Saved/LevelDesign/<map path>.baseline.json`. Keep it with the map. Missing snapshots block updates. A new map creates its own snapshot.
+
+Unchanged actors keep their identities. Changed actors and switches targeting replaced doors are rebuilt. Removed pieces lose only their generated actors. The snapshot checks labels, object paths, classes, folders, tags, transforms, static meshes, materials, collision profiles and light intensity. Other property edits, including custom Blueprint values, can be lost when a generated actor is replaced. World game mode is set only on creation. Use independent actors for manual additions.
 
 ## Coordinates and orientation
 
@@ -99,14 +114,16 @@ pnpm walk-unreal areas/sunken-bell.json --project /mnt/d/workspace/unreal/TestGa
 
 Boots the exported level headless in `UnrealEditor-Cmd.exe` via `-ExecCmds` (which initializes the Chaos physics scene, unlike `-run=pythonscript`) and walks every route segment and staircase (both ascending and descending) using real `SystemLibrary.capsule_trace_single` sweeps, `ImpactNormal.Z` walkable-floor checks, `StepUp` sweeps, and 60 Hz parabolic jump arcs.
 
-### The Sunken Bell: Unreal walk vs foundation `checkArea`
+Each route starts with the doors closed and lifts at their starting positions. The verifier checks actual switch wiring and activation. During traversal it opens verified targets at the same proximity used by Blockout, then tests collision against the moved geometry. It checks both ladder exits and moves lifts to their destination before testing the next segment.
 
-Foundation's `pnpm check-area areas/sunken-bell.json` reported **ALL PASS**. Walking `/Game/LevelDesign/Lvl_SunkenBell` in Unreal with the `DEFAULT_PLAYER` capsule (`r=35 cm, h=190 cm, step=45 cm, walk=600 cm/s, jumpH=90 cm`, slightly stricter than Unreal's default `ACharacter` at `r=34 cm, h=176 cm, step=45 cm, walk=600 cm/s, jumpZ=420 cm/s, slope=44.77°`) confirmed:
+The command returns a nonzero exit status for failed checks or an engine error. The JSON report at `Saved/LevelDesign/<area>.walk-result.json` (or `--out`) includes the loaded map, `ok`, `failures`, and each segment’s `traversal` result. Use the same area revision and map for export and verification.
 
-- **Passing in Unreal**: `PlayerStart` grounding and clearance; all 3 staircases (`west-stairs`, `east-stairs`, `water-stairs`, 40 cm risers) both ascending and descending; `entrance-arch` (3.0 × 3.5 m), `tower` east doorway (2.0 × 2.6 m), and `tower` south doorway (2.0 × 2.6 m); the 3 m north gallery jump (cleared with a 491.8 cm arc onto `north-gallery-east_01`); stepping over `rubble-ne` (35 cm) and `skeleton` (30 cm); and the 6 m drawbridge gap failing to jump when closed (hitting `causeway_01` at `y = 965 cm`), matching the design brief.
-- **Step 3 moving interactives**: `tower-lift` (`320 × 320 cm` platform), `drawbridge` (90° hinge), `drawbridge-lever`, `secret-door` (sliding), `secret-brick`, and `secret-ladder` (climbable) are now spawned as playable `LevelDesignRuntime` actors.
-- **Real discrepancies where foundation `checkArea` was wrong or incomplete**:
-  1. **Missing ground floor in `secret-room` (`side` segment 7)**: `cistern-floor` ends at `z = -18`, `secret-doorway` cuts `north-wall` down to `y = 0`, and `secret-room` only declares an upper floor at `y = 12`. Walking past `secret-doorway` drops the player straight into the void. `checkArea` missed this because `isLadderSegment` resets `gapStart = null` without verifying the player had ground to land on before the ladder.
-  2. **Ladder top ends over an open floor hole (`side` segments 8–9)**: `secret-ladder` ends at `[4.7, 12, -20]`, inside `secret-room`'s upper floor hole `[3.4, 5.6, -20.6, -19]` (0.9 m from solid floor at `x = 5.6`). `checkArea` missed this because it skips ladder endpoints and then treats the unsupported start of segment 9 as a jumpable 0.55 m gap even with no takeoff floor.
-  3. **Virtual lift platform size**: `checkArea` hardcodes a 1.6 m radius virtual floor around lift endpoints (`hasSupport`), masking the fact that `tower`'s upper floor starts at `z = 1.5` (requiring the Step 3 lift platform to be at least ~3 m wide to leave no gap).
-  4. **Simplified collision model**: `checkArea` shrinks body radius to `0.85 * radius` (29.75 cm vs 35 cm), ignores `ladders` for collision, never checks `PlayerStart` fit, never walks stairs upward, and never checks headroom along parabolic jump arcs.
+These are collision and interaction checks. They do not simulate player input, animation timing, climbing the full ladder or riding a moving platform. The generic checks expect the runtime plugin’s methods. Play the level to review timing, readability and feel.
+
+### Bring the result back into Blockout
+
+```bash
+pnpm check-area areas/sunken-bell.json --no-shots --walk /mnt/d/workspace/unreal/TestGame/Saved/LevelDesign/BlockoutCheck.walk.json
+```
+
+Use `--out` on `walk-unreal` to choose that report path. Pass the same `--game <id>` to both commands to use the linked BuildYard measurements. A physics failure fails the combined check even when sketch geometry passes. Blockout rejects evidence for a different sketch or player. Rerun after manual map edits because the sketch fingerprint cannot detect those.

@@ -11,6 +11,7 @@ import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
+import { CameraModeToggle, LightToggleButton } from "@/viewer/ViewerControls.tsx";
 import { gamePlayer, type Game, type LevelVariant } from "@/workspace/types.ts";
 
 interface SharedViewControls {
@@ -296,7 +297,7 @@ export function CompareView({
 }: CompareViewProps) {
   const [shared, setShared] = useState<SharedViewControls>({
     mode: "above",
-    lit: false,
+    lit: true,
     secrets: true,
     progress: 0,
     progressRev: 0,
@@ -378,33 +379,19 @@ export function CompareView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <HotkeyTooltip label="Overview camera (all variants)" shortcut="v">
-            <Button
-              variant={shared.mode === "above" ? "default" : "outline"}
-              size="sm"
-              aria-pressed={shared.mode === "above"}
-              onClick={() => setShared((s) => ({ ...s, note: undefined, mode: "above" }))}
-            >
-              From above
-            </Button>
-          </HotkeyTooltip>
-          <HotkeyTooltip label="Walk through route (all variants)" shortcut="v">
-            <Button
-              variant={shared.mode === "walk" ? "default" : "outline"}
-              size="sm"
-              aria-pressed={shared.mode === "walk"}
-              onClick={() =>
-                setShared((s) => ({
-                  ...s,
-                  note: undefined,
-                  progressRev: s.note ? s.progressRev + 1 : s.progressRev,
-                  mode: "walk",
-                }))
-              }
-            >
-              Walk it
-            </Button>
-          </HotkeyTooltip>
+          <CameraModeToggle
+            mode={shared.mode}
+            scopeSuffix=" (all variants)"
+            tooltipSide="bottom"
+            onChange={(mode) =>
+              setShared((s) => ({
+                ...s,
+                note: undefined,
+                progressRev: mode === "walk" && s.note ? s.progressRev + 1 : s.progressRev,
+                mode,
+              }))
+            }
+          />
           <input
             type="range"
             min={0}
@@ -423,16 +410,13 @@ export function CompareView({
               }))
             }
           />
-          <HotkeyTooltip label="Toggle lighting (all variants)" shortcut="l">
-            <Button
-              variant={shared.lit ? "default" : "outline"}
-              size="sm"
-              aria-pressed={shared.lit}
-              onClick={() => setShared((s) => ({ ...s, lit: !s.lit }))}
-            >
-              Light
-            </Button>
-          </HotkeyTooltip>
+          <LightToggleButton
+            lit={shared.lit}
+            scopeSuffix=" (all variants)"
+            shortcut="l"
+            tooltipSide="bottom"
+            onToggle={() => setShared((s) => ({ ...s, lit: !s.lit }))}
+          />
           <HotkeyTooltip label="Show or hide secrets (all variants)" shortcut="h">
             <Button
               variant={shared.secrets ? "default" : "outline"}

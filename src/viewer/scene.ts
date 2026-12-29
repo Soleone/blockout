@@ -452,7 +452,7 @@ export function createAreaViewer(
 
   // Camera & viewer state
   let mode: ViewerMode = "above";
-  let isLit = false;
+  let isLit = true;
   let showSecrets = true;
   let hidePins = false;
   let selectedStop = 0;

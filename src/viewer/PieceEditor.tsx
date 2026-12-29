@@ -19,6 +19,7 @@ import {
   turnPiece,
 } from "./pieceEdits.ts";
 import { createAreaViewer, type AreaViewer } from "./scene.ts";
+import { LightToggleButton } from "./ViewerControls.tsx";
 
 type Placement = (typeof presets)[number] | "landing";
 
@@ -134,7 +135,7 @@ export function PieceEditor({
   const [placing, setPlacing] = useState<Placement>();
   const [hint, setHint] = useState("");
   const [step, setStep] = useState(0.5);
-  const [lit, setLit] = useState(false);
+  const [lit, setLit] = useState(true);
   const [title, setTitle] = useState(draft?.title ?? "Layout edit");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -422,14 +423,7 @@ export function PieceEditor({
             <Button size="sm" variant="outline" onClick={() => viewer.current?.resetOrbit()}>
               Reset view
             </Button>
-            <Button
-              size="sm"
-              aria-pressed={lit}
-              variant={lit ? "default" : "outline"}
-              onClick={() => setLit(!lit)}
-            >
-              Light
-            </Button>
+            <LightToggleButton lit={lit} onToggle={() => setLit(!lit)} tooltipSide="top" />
             <span className="ml-auto text-sm">
               {index} unsaved {index === 1 ? "edit" : "edits"}
             </span>

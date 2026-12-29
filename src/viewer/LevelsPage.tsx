@@ -51,6 +51,7 @@ import {
 } from "@/workspace/api.ts";
 import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
+import { CameraModeToggle, LightToggleButton } from "./ViewerControls.tsx";
 
 type LevelRoute = Extract<AppRoute, { section: "levels" }>;
 
@@ -308,7 +309,7 @@ export function LevelsPage({
   const [busyAction, setBusyAction] = useState(false);
   const [viewerState, setViewerState] = useState<ViewerState>({
     mode: "above",
-    lit: false,
+    lit: true,
     secrets: true,
     playing: false,
     selectedStop: 0,
@@ -1032,26 +1033,11 @@ export function LevelsPage({
                 aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
               />
               <div className="flex flex-wrap items-center gap-2">
-                <HotkeyTooltip label="Overview camera" shortcut="v" side="top">
-                  <Button
-                    variant={viewerState.mode === "above" ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.mode === "above"}
-                    onClick={() => viewerRef.current?.setMode("above")}
-                  >
-                    From above
-                  </Button>
-                </HotkeyTooltip>
-                <HotkeyTooltip label="Walk through route" shortcut="v" side="top">
-                  <Button
-                    variant={viewerState.mode === "walk" ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.mode === "walk"}
-                    onClick={() => viewerRef.current?.setMode("walk")}
-                  >
-                    Walk it
-                  </Button>
-                </HotkeyTooltip>
+                <CameraModeToggle
+                  mode={viewerState.mode}
+                  onChange={(mode) => viewerRef.current?.setMode(mode)}
+                  tooltipSide="top"
+                />
                 <HotkeyTooltip
                   label={
                     viewerState.playing ? "Pause tour" : "Play main route with a pause at each stop"
@@ -1076,16 +1062,12 @@ export function LevelsPage({
                     onChange={(t) => viewerRef.current?.setProgress(t)}
                   />
                 )}
-                <HotkeyTooltip label="Toggle lighting" shortcut="l" side="top">
-                  <Button
-                    variant={viewerState.lit ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.lit}
-                    onClick={() => viewerRef.current?.setLit(!viewerState.lit)}
-                  >
-                    Light
-                  </Button>
-                </HotkeyTooltip>
+                <LightToggleButton
+                  lit={viewerState.lit}
+                  onToggle={() => viewerRef.current?.setLit(!viewerState.lit)}
+                  shortcut="l"
+                  tooltipSide="top"
+                />
                 <HotkeyTooltip label="Show or hide secrets" shortcut="h" side="top">
                   <Button
                     variant={viewerState.secrets ? "default" : "outline"}

@@ -53,3 +53,11 @@ Open **Design review** below the geometry checks. **Route choices** compares eac
 In **Compare**, choose **Compare changes against** and expand the change summary under another variant. The locked variant is the default when selected, otherwise the first selection is the baseline. The same comparison works on unsaved agent revisions beside their source. Preserve route, stop and target IDs across revisions. Reordered sightlines still match. Removed routes, stops and sightline declarations count as coverage changes. A changed view outside a declared sightline may be a deliberate reveal.
 
 Run `pnpm review-game <game-id> --against <variant-id> --json` for that level's variants, including branch times, blockers and changes. The agent's `check_level` accepts the same optional `against` ID. Source-based previews compare automatically. Neither workflow changes the lock or saves a draft.
+
+## Revise from a playtest
+
+In Design review, load the current walk-unreal JSON. The sketch and player dimensions must match. Locate a finding to frame its collision point or route start. **Draft revision request** adds the observations to the agent composer for review. Sending it requests a temporary preview. Keep the original for comparison.
+
+Run the revised sketch through the same export and walk pipeline in a separate map. Load its report first, then choose the earlier walk. Compare failed segments and coverage by route ID. A missing route is lost coverage. Segment counts can increase when a revision adds waypoints. Both runs must use the same player measurements. A report cannot detect subsequent manual changes in Unreal.
+
+During the pilot, inspect turns over gaps or drops. A short straight jump can be feasible even when a sharp turn at the same height needs a landing. This is an advisory. Confirm it with a capsule sweep and a playthrough before tightening the rule.

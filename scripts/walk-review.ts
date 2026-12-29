@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Area, PlayerSpec } from "../src/area/types.ts";
-import { buildWalkPlan } from "../src/area/unreal.ts";
+import { walkInput } from "../src/area/walkEvidence.ts";
 import { resolveAppPaths } from "../src/workspace/paths.ts";
 import { workspaceStore } from "../src/workspace/store.ts";
 import { gamePlayer } from "../src/workspace/types.ts";
@@ -15,7 +15,5 @@ export function gameMeasurements(id: string) {
 }
 
 export function walkRevision(area: Area, player?: Partial<PlayerSpec>) {
-  return createHash("sha256")
-    .update(JSON.stringify([area, buildWalkPlan(area, player).player]))
-    .digest("hex");
+  return createHash("sha256").update(walkInput(area, player)).digest("hex");
 }

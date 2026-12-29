@@ -6,6 +6,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { gameMeasurements, walkRevision } from "./walk-review.ts";
+import { readWalk } from "../src/area/walkEvidence.ts";
 import { checkArea } from "../src/area/checks.ts";
 import { exportAreaHtml } from "../src/area/exportHtml.ts";
 import type { Area, NamedView, PlayerSpec } from "../src/area/types.ts";
@@ -264,16 +265,11 @@ async function main() {
 
   let ok = report.ok;
   if (walk) {
-    const evidence = JSON.parse(readFileSync(resolve(walk), "utf8"));
-    if (
-      evidence.revision !== walkRevision(area, player) ||
-      !Array.isArray(evidence.failures) ||
-      evidence.ok !== (evidence.failures.length === 0)
-    ) {
-      throw new Error(
-        "Unreal report is invalid or stale. Repeat walk-unreal for this sketch and player.",
-      );
-    }
+    const evidence = readWalk(
+      JSON.parse(readFileSync(resolve(walk), "utf8")),
+      area,
+      walkRevision(area, player),
+    );
     console.log(`Unreal ${evidence.mapPath}: ${evidence.ok ? "PASS" : "FAIL"}`);
     for (const failure of evidence.failures) console.log(`  [FAIL] ${failure}`);
     ok &&= evidence.ok;

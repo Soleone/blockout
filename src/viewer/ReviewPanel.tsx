@@ -1,4 +1,6 @@
 import { useMemo, useState } from "react";
+import { WalkReview } from "./WalkReview.tsx";
+import type { WalkEvidence } from "@/area/walkEvidence.ts";
 import type { CheckReport } from "@/area/checks.ts";
 import { DesignReadout, type Visit } from "./DesignReadout.tsx";
 import { reviewArea } from "@/area/review.ts";
@@ -46,6 +48,7 @@ function ReviewForm({
     }
     return {};
   });
+  const [walk, setWalk] = useState<WalkEvidence>();
   const [unsaved, setUnsaved] = useState(false);
   function update(key: string, decision: Decision) {
     const next = { ...answers, [key]: decision };
@@ -71,6 +74,7 @@ function ReviewForm({
       areaId: area.id,
       player: report.player,
       reviewedAt,
+      walk,
       openNotes,
       pending,
       rows,
@@ -95,6 +99,7 @@ function ReviewForm({
         Pilot · Record a verdict and evidence for each item. This stays in this browser for the
         current draft and never changes the picked variant. Export before revising.
       </p>
+      <WalkReview area={area} player={report.player} walk={walk} onChange={setWalk} visit={visit} />
       <DesignReadout area={area} review={review} visit={visit} />
       {rows.map((row, i) => (
         <div

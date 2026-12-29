@@ -10,6 +10,8 @@ import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StoryEvent, View } from "@/story/types.ts";
 import type { AppRoute } from "@/workspace/types.ts";
 
+import { DraftPrompt } from "./draftPrompt.ts";
+
 const agent = agentClient("/api/agent/");
 
 const suggestions: Record<View["page"], string[]> = {
@@ -202,7 +204,14 @@ export function AgentDock({
         )
       }
     >
-      {children}
+      <DraftPrompt.Provider
+        value={(text) => {
+          setComposerTarget("agent");
+          setPrompt((existing) => (existing ? existing + "\n\n" + text : text));
+        }}
+      >
+        {children}
+      </DraftPrompt.Provider>
     </AgentSidebar>
   );
 }

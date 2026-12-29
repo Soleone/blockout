@@ -158,9 +158,8 @@ export function GamesSheet({
             </SheetTitle>
             <SheetDescription>
               {paletteGame
-                ? "Blank slots inherit the global palette."
-                : "All games use these colors unless they override a slot."}{" "}
-              Enter a hex color or clear a slot to reset it.
+                ? "Pick theme tokens or rename slots for this game. Unset slots inherit the global palette."
+                : "Pick theme tokens or rename slots. Colors adapt automatically to the active theme."}
             </SheetDescription>
           </SheetHeader>
           <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6">

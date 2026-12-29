@@ -23,6 +23,7 @@ import {
   updateDraft,
   updateStoryMeta,
 } from "./api.ts";
+import type { Palette } from "./palette.ts";
 import { DraftView } from "./DraftView.tsx";
 import { Pacing, StoryMap } from "./StoryMap.tsx";
 import { activeStoryDraft, StoryPreview, useStoryPreview } from "./StoryPreview.tsx";
@@ -241,6 +242,7 @@ function StoryOverview({
 /** The journey before the levels: index, side-by-side compare while exploring, or full-screen locked variant. */
 export function StoryPage({
   game,
+  globalPalette,
   stories,
   route,
   changes,
@@ -249,6 +251,7 @@ export function StoryPage({
   onStoriesChange,
 }: {
   game: Game;
+  globalPalette?: Palette;
   stories: StorySummary[];
   route: StoryRoute;
   changes: number;
@@ -529,6 +532,8 @@ export function StoryPage({
         <DraftView
           draft={draft}
           tags={story.tags}
+          globalPalette={globalPalette}
+          gamePalette={game.palette}
           selected={route.momentId}
           busy={busy || !canEdit}
           onSelect={(momentId) => show(draft.id, momentId)}

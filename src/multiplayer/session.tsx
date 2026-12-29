@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { AreaNote, NotesFile } from "@/annotations/types.ts";
-import type { Palette } from "@/story/palette.ts";
+import { normalizePalette, type Palette } from "@/story/palette.ts";
 import type { StoryEvent, StorySummary } from "@/story/types.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 import { formatAgentContext, parseRoomInput } from "./mention.ts";
@@ -699,7 +699,7 @@ export function MultiplayerProvider({
             onRemoteGame(
               msg.game as Game,
               msg.stories as StorySummary[],
-              msg.globalPalette,
+              normalizePalette(msg.globalPalette),
               msg.agentHandle,
             );
             updateFollow({ mode: "host_route" });

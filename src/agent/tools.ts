@@ -1,7 +1,7 @@
 import type { AppTool } from "@soleone/agent-host";
 import type { AreaNote } from "../annotations/types.ts";
 import type { Area, PlayerSpec } from "../area/types.ts";
-import { SLOT_DEFAULTS, type PaletteSlot } from "../story/palette.ts";
+import { SLOT_DEFAULTS, THEME_TOKEN_IDS, type PaletteSlot } from "../story/palette.ts";
 import type { DraftChange, StoryStore } from "../story/store.ts";
 import {
   type BeatTag,
@@ -33,7 +33,7 @@ What makes a journey good:
 - Teach by letting the player do it, one thing at a time, and let them use it again soon.
 - Little empty walking. Places sit above and below each other rather than in a row.
 
-Beat palettes have ten color slots. A game inherits the global palette except where it overrides a slot. Use get_beat_palette to inspect colors. A moment's mood can be a slot ID or an existing storyboard tag ID. Use change_beat_palette only when asked, and prefer game scope unless the director wants the change to apply globally.
+Beat palettes have ten color slots, each mapped to a theme token and display name. A game inherits the global palette except where it overrides a slot's token or name. Use get_beat_palette to inspect slots and available theme tokens. A moment's mood can be a slot ID or an existing storyboard tag ID. Use change_beat_palette only when asked, and prefer game scope unless the director wants the change to apply globally.
 
 For 3D requests use preview_level({ game, level?, source?, sketch }). First get_view, then read the requested beat or get_level with geometry for a revision. Use check_level to inspect geometry issues on an existing variant. Use list_notes and update_note to inspect spot notes, ask follow-up questions, or resolve/archive notes once addressed. Each preview is temporary until the director keeps or applies it. Use the same level group id for alternatives. With source, omit unchanged fields and use edit:{collection:[{id,...}]} and remove:{collection:[id]} for targeted changes; sketch uses metres [x,y,z] (Y up) with pieces (box with bounds or states:{closed,open}, wall, stairs, bridge, tower, room, ladder, prop), routes (one main, optional side), stops (at floor height, look world target, optional sees), lights, and interactives. Vary the path and reveal, preserve stable ids when revising. Check failures before presenting a result. Never claim a preview was saved.
 
@@ -60,10 +60,11 @@ export function paletteTools(
     {
       name: "get_beat_palette",
       description:
-        "Read the ten beat color slots, global overrides and the selected game's overrides.",
+        "Read the ten beat color slots (default names and theme tokens), available theme tokens, global overrides, and the selected game's overrides.",
       inputSchema: object({ gameId: scope }, []),
       run: ({ gameId = view().game ?? null }: { gameId?: string | null }) => ({
         slots: SLOT_DEFAULTS,
+        tokens: THEME_TOKEN_IDS,
         global: workspace.readPalette(null),
         gameId,
         game: gameId === null ? undefined : workspace.readPalette(gameId),
@@ -71,7 +72,8 @@ export function paletteTools(
     },
     {
       name: "change_beat_palette",
-      description: "Set or reset specific beat color slots. Omitted slots stay as they are.",
+      description:
+        "Set or reset specific beat color slots' theme token or display name. Omitted slots stay as they are.",
       inputSchema: object(
         {
           gameId: scope,
@@ -79,7 +81,27 @@ export function paletteTools(
             Object.fromEntries(
               Object.keys(SLOT_DEFAULTS).map((slot) => [
                 slot,
-                { type: ["string", "null"], description: "#RRGGBB, or null to reset this slot." },
+                {
+                  oneOf: [
+                    { type: "string", enum: THEME_TOKEN_IDS },
+                    { type: "null" },
+                    object(
+                      {
+                        token: {
+                          type: ["string", "null"],
+                          description: `Theme token (${THEME_TOKEN_IDS.join(", ")}), or null to reset.`,
+                        },
+                        name: {
+                          type: ["string", "null"],
+                          description: "Display name for this slot, or null to reset.",
+                        },
+                      },
+                      [],
+                    ),
+                  ],
+                  description:
+                    "A theme token name, { token, name } patch, or null to reset the whole slot.",
+                },
               ]),
             ),
             [],

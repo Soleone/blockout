@@ -1,28 +1,36 @@
-import { isPaletteSlot, type PaletteSlot, slotFill, slotInk } from "./palette.ts";
+import {
+  isPaletteSlot,
+  type Palette,
+  type PaletteSlot,
+  resolveSlotName,
+  slotFill,
+  slotInk,
+} from "./palette.ts";
 import type { BeatTag, Draft, Moment, Way } from "./types.ts";
 import { MAP } from "./types.ts";
 
 /** Drawn at 7 units a step, so text and circles have whole sizes. */
 const SCALE = 7;
 
-const legacyMoodLabel = new Map([
-  ["quiet", "Quiet"],
-  ["look", "Look and figure out"],
-  ["fight", "Fight"],
-  ["wonder", "Wow"],
+const legacyMoodSlot = new Map<string, PaletteSlot>([
+  ["quiet", "neutral"],
+  ["fight", "danger"],
 ]);
 
 export function resolveBeatSlot(mood?: string, tags?: BeatTag[]): PaletteSlot {
   if (!mood) return "neutral";
   const custom = tags?.find((t) => t.id === mood)?.color;
   if (custom && isPaletteSlot(custom)) return custom;
-  if (mood === "fight") return "danger";
+  const legacy = legacyMoodSlot.get(mood);
+  if (legacy) return legacy;
   return isPaletteSlot(mood) ? mood : "neutral";
 }
 
 export function collectUsedTags(
   draft: Draft,
   tags?: BeatTag[],
+  globalPalette?: Palette,
+  gamePalette?: Palette,
 ): { id: string; label: string; slot: PaletteSlot }[] {
   const seen = new Set<string>();
   const result: { id: string; label: string; slot: PaletteSlot }[] = [];
@@ -30,10 +38,14 @@ export function collectUsedTags(
     if (!moment.mood || seen.has(moment.mood)) continue;
     seen.add(moment.mood);
     const custom = tags?.find((t) => t.id === moment.mood);
+    const slot = resolveBeatSlot(moment.mood, tags);
+    const isNamedSlot = isPaletteSlot(moment.mood) || legacyMoodSlot.has(moment.mood);
     result.push({
       id: moment.mood,
-      label: custom?.label ?? legacyMoodLabel.get(moment.mood) ?? moment.mood,
-      slot: resolveBeatSlot(moment.mood, tags),
+      label:
+        custom?.label ??
+        (isNamedSlot ? resolveSlotName(slot, globalPalette, gamePalette) : moment.mood),
+      slot,
     });
   }
   return result;

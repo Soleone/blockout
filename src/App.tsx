@@ -425,6 +425,7 @@ export function App() {
                   {route.section === "stories" ? (
                     <StoryPage
                       game={activeGame}
+                      globalPalette={globalPalette}
                       stories={stories}
                       route={route}
                       changes={changes}

@@ -59,7 +59,13 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     type: z.literal("welcome"),
     game: z.unknown(),
     stories: z.array(z.unknown()),
-    globalPalette: z.record(z.string(), z.string()),
+    globalPalette: z.record(
+      z.string(),
+      z.object({
+        token: z.string().optional(),
+        name: z.string().optional(),
+      }),
+    ),
     agentHandle: z.string(),
     hostRoute: PeerRouteSchema.optional(),
     allowAllEdit: z.boolean(),

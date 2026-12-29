@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
-import { type PaletteSlot, slotFill, slotInk } from "./palette.ts";
+import { type Palette, type PaletteSlot, slotFill, slotInk } from "./palette.ts";
 import { collectUsedTags, Pacing, resolveBeatSlot, StoryMap } from "./StoryMap.tsx";
 import type { BeatTag, Draft, Moment } from "./types.ts";
 
@@ -32,6 +32,8 @@ function BeatDot({ slot, label }: { slot: PaletteSlot; label?: number }) {
 export function DraftView({
   draft,
   tags,
+  globalPalette,
+  gamePalette,
   selected,
   busy = false,
   onSelect,
@@ -45,6 +47,8 @@ export function DraftView({
 }: {
   draft: Draft;
   tags?: BeatTag[];
+  globalPalette?: Palette;
+  gamePalette?: Palette;
   selected?: string;
   busy?: boolean;
   onSelect: (moment?: string) => void;
@@ -57,7 +61,7 @@ export function DraftView({
   onEditBeat?: (beatId: string, edit: { title?: string; text?: string }) => void;
 }) {
   const toggle = (id: string) => onSelect(id === selected ? undefined : id);
-  const usedTags = collectUsedTags(draft, tags);
+  const usedTags = collectUsedTags(draft, tags, globalPalette, gamePalette);
   const hasSecret = draft.ways.some((w) => w.kind === "secret");
   const hasShortcut = draft.ways.some((w) => w.kind === "shortcut");
 

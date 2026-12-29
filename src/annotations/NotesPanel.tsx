@@ -1,5 +1,15 @@
 import { type FormEvent, type RefObject, useState } from "react";
-import { Check, Copy, MapPin, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  MapPin,
+  RefreshCw,
+  RotateCcw,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { Area } from "@/area/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,11 +58,18 @@ export function NotesPanel({
 }: NotesPanelProps) {
   const [copied, setCopied] = useState(false);
   const [answerDraft, setAnswerDraft] = useState("");
+  const [showResolved, setShowResolved] = useState(false);
 
   const pieceIds = new Set([
     ...area.pieces.map((p) => p.id),
     ...area.interactives.map((i) => i.id),
   ]);
+
+  const indexedNotes = notes.map((note, idx) => ({ note, idx }));
+  const openNotes = indexedNotes.filter(({ note }) => note.status !== "done");
+  const resolvedNotes = indexedNotes.filter(({ note }) => note.status === "done");
+  const resolvedExpanded =
+    showResolved || resolvedNotes.some(({ note }) => note.id === selectedNoteId);
 
   const handleCopy = async () => {
     const text = formatNotesAsText(area, notes);
@@ -160,130 +177,236 @@ export function NotesPanel({
           Click any spot on the 3D view to drop a note here.
         </p>
       ) : notes.length === 0 ? null : (
-        <ol className="divide-y divide-border border-t border-border/80">
-          {notes.map((note, idx) => {
-            const active = note.id === selectedNoteId;
-            const pieceMissing = Boolean(note.pieceId && !pieceIds.has(note.pieceId));
-            const beforeUrl = resolveNoteAssetUrl(area.id, note.beforeImage);
-            const afterUrl = resolveNoteAssetUrl(area.id, note.afterImage);
-            const statusClass =
-              note.status === "question"
-                ? "text-destructive"
-                : note.status === "done"
-                  ? "text-muted-foreground"
-                  : "text-chart-2";
+        <div className="space-y-2">
+          {openNotes.length === 0 ? (
+            <p className="py-1 text-xs text-muted-foreground">No open notes.</p>
+          ) : (
+            <ol className="divide-y divide-border border-t border-border/80">
+              {openNotes.map(({ note, idx }) => {
+                const active = note.id === selectedNoteId;
+                const pieceMissing = Boolean(note.pieceId && !pieceIds.has(note.pieceId));
+                const beforeUrl = resolveNoteAssetUrl(area.id, note.beforeImage);
+                const afterUrl = resolveNoteAssetUrl(area.id, note.afterImage);
+                const statusClass =
+                  note.status === "question" ? "text-destructive" : "text-chart-2";
 
-            return (
-              <li key={note.id} className="py-2.5">
-                <button
-                  type="button"
-                  className="block w-full text-left"
-                  onClick={() => onSelectNote(note)}
-                >
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className={`text-xs font-semibold ${statusClass}`}>
-                      N{idx + 1} · {note.status}
-                      {note.author ? ` · ${note.author}` : ""}
-                    </span>
-                    <span className="truncate font-mono text-2xs text-muted-foreground">
-                      {note.pieceId
-                        ? `${note.pieceId}${pieceMissing ? " (removed)" : ""}`
-                        : `[${note.point.join(", ")}]`}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-foreground">{note.text}</p>
-                </button>
-
-                {active ? (
-                  <div className="mt-2 space-y-2.5">
-                    {note.reply ? (
-                      <div className="rounded-md border border-border bg-muted/50 px-2.5 py-2 text-xs text-foreground">
-                        <span className="font-semibold">
-                          {note.status === "question" ? "Question: " : "Changed: "}
+                return (
+                  <li key={note.id} className="py-2.5">
+                    <button
+                      type="button"
+                      className="block w-full text-left"
+                      onClick={() => onSelectNote(note)}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className={`text-xs font-semibold ${statusClass}`}>
+                          N{idx + 1} · {note.status}
+                          {note.author ? ` · ${note.author}` : ""}
                         </span>
-                        {note.reply}
+                        <span className="truncate font-mono text-2xs text-muted-foreground">
+                          {note.pieceId
+                            ? `${note.pieceId}${pieceMissing ? " (removed)" : ""}`
+                            : `[${note.point.join(", ")}]`}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-sm text-foreground">{note.text}</p>
+                    </button>
+
+                    {active ? (
+                      <div className="mt-2 space-y-2.5">
+                        {note.reply ? (
+                          <div className="rounded-md border border-border bg-muted/50 px-2.5 py-2 text-xs text-foreground">
+                            <span className="font-semibold">
+                              {note.status === "question" ? "Question: " : "Changed: "}
+                            </span>
+                            {note.reply}
+                          </div>
+                        ) : null}
+
+                        {beforeUrl || afterUrl ? (
+                          <div className="grid grid-cols-2 gap-2">
+                            {beforeUrl ? (
+                              <figure className="space-y-1">
+                                <figcaption className="text-xs text-muted-foreground">
+                                  Before
+                                </figcaption>
+                                <img
+                                  src={beforeUrl}
+                                  alt={`Before view for note ${idx + 1}`}
+                                  className="aspect-video w-full rounded border border-border object-cover"
+                                />
+                              </figure>
+                            ) : null}
+                            {afterUrl ? (
+                              <figure className="space-y-1">
+                                <figcaption className="text-xs text-muted-foreground">
+                                  After
+                                </figcaption>
+                                <img
+                                  src={afterUrl}
+                                  alt={`After view for note ${idx + 1}`}
+                                  className="aspect-video w-full rounded border border-border object-cover"
+                                />
+                              </figure>
+                            ) : null}
+                          </div>
+                        ) : null}
+
+                        {note.status === "question" ? (
+                          <form
+                            className="flex gap-1.5"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const trimmed = answerDraft.trim();
+                              if (!trimmed) return;
+                              onAnswerQuestion(note.id, trimmed);
+                              setAnswerDraft("");
+                            }}
+                          >
+                            <input
+                              type="text"
+                              value={answerDraft}
+                              onChange={(e) => setAnswerDraft(e.target.value)}
+                              placeholder="Reply and reopen..."
+                              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                            />
+                            <Button type="submit" size="xs">
+                              Reply
+                            </Button>
+                          </form>
+                        ) : null}
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            variant="ghost"
+                            size="xs"
+                            disabled={busyNoteId === note.id}
+                            onClick={() => onDeleteNote(note.id)}
+                          >
+                            <Trash2 className="size-3.5" />
+                            Delete
+                          </Button>
+                        </div>
                       </div>
                     ) : null}
+                  </li>
+                );
+              })}
+            </ol>
+          )}
 
-                    {beforeUrl || afterUrl ? (
-                      <div className="grid grid-cols-2 gap-2">
-                        {beforeUrl ? (
-                          <figure className="space-y-1">
-                            <figcaption className="text-xs text-muted-foreground">
-                              Before
-                            </figcaption>
-                            <img
-                              src={beforeUrl}
-                              alt={`Before view for note ${idx + 1}`}
-                              className="aspect-video w-full rounded border border-border object-cover"
-                            />
-                          </figure>
-                        ) : null}
-                        {afterUrl ? (
-                          <figure className="space-y-1">
-                            <figcaption className="text-xs text-muted-foreground">After</figcaption>
-                            <img
-                              src={afterUrl}
-                              alt={`After view for note ${idx + 1}`}
-                              className="aspect-video w-full rounded border border-border object-cover"
-                            />
-                          </figure>
-                        ) : null}
-                      </div>
-                    ) : null}
+          {resolvedNotes.length > 0 ? (
+            <div className="border-t border-border/80 pt-2">
+              <button
+                type="button"
+                className="flex w-full items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground"
+                onClick={() => setShowResolved((v) => !v)}
+              >
+                {resolvedExpanded ? (
+                  <ChevronDown className="size-3.5" />
+                ) : (
+                  <ChevronRight className="size-3.5" />
+                )}
+                Resolved ({resolvedNotes.length})
+              </button>
+              {resolvedExpanded ? (
+                <ol className="mt-1 divide-y divide-border">
+                  {resolvedNotes.map(({ note, idx }) => {
+                    const active = note.id === selectedNoteId;
+                    const pieceMissing = Boolean(note.pieceId && !pieceIds.has(note.pieceId));
+                    const beforeUrl = resolveNoteAssetUrl(area.id, note.beforeImage);
+                    const afterUrl = resolveNoteAssetUrl(area.id, note.afterImage);
 
-                    {note.status === "question" ? (
-                      <form
-                        className="flex gap-1.5"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const trimmed = answerDraft.trim();
-                          if (!trimmed) return;
-                          onAnswerQuestion(note.id, trimmed);
-                          setAnswerDraft("");
-                        }}
-                      >
-                        <input
-                          type="text"
-                          value={answerDraft}
-                          onChange={(e) => setAnswerDraft(e.target.value)}
-                          placeholder="Reply and reopen..."
-                          className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs text-foreground"
-                        />
-                        <Button type="submit" size="xs">
-                          Reply
-                        </Button>
-                      </form>
-                    ) : null}
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {note.status === "done" && note.patchFile && storageMode === "local" ? (
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          disabled={busyNoteId === note.id}
-                          onClick={() => onRevertNote(note.id)}
+                    return (
+                      <li key={note.id} className="py-2">
+                        <button
+                          type="button"
+                          className="block w-full text-left"
+                          onClick={() => onSelectNote(note)}
                         >
-                          <RotateCcw className="size-3.5" />
-                          Put it back
-                        </Button>
-                      ) : null}
-                      <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={busyNoteId === note.id}
-                        onClick={() => onDeleteNote(note.id)}
-                      >
-                        <Trash2 className="size-3.5" />
-                        Delete
-                      </Button>
-                    </div>
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="text-xs font-semibold text-muted-foreground">
+                              N{idx + 1} · done
+                              {note.author ? ` · ${note.author}` : ""}
+                            </span>
+                            <span className="truncate font-mono text-2xs text-muted-foreground">
+                              {note.pieceId
+                                ? `${note.pieceId}${pieceMissing ? " (removed)" : ""}`
+                                : `[${note.point.join(", ")}]`}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-sm text-muted-foreground">{note.text}</p>
+                        </button>
+
+                        {active ? (
+                          <div className="mt-2 space-y-2.5">
+                            {note.reply ? (
+                              <div className="rounded-md border border-border bg-muted/50 px-2.5 py-2 text-xs text-foreground">
+                                <span className="font-semibold">Changed: </span>
+                                {note.reply}
+                              </div>
+                            ) : null}
+
+                            {beforeUrl || afterUrl ? (
+                              <div className="grid grid-cols-2 gap-2">
+                                {beforeUrl ? (
+                                  <figure className="space-y-1">
+                                    <figcaption className="text-xs text-muted-foreground">
+                                      Before
+                                    </figcaption>
+                                    <img
+                                      src={beforeUrl}
+                                      alt={`Before view for note ${idx + 1}`}
+                                      className="aspect-video w-full rounded border border-border object-cover"
+                                    />
+                                  </figure>
+                                ) : null}
+                                {afterUrl ? (
+                                  <figure className="space-y-1">
+                                    <figcaption className="text-xs text-muted-foreground">
+                                      After
+                                    </figcaption>
+                                    <img
+                                      src={afterUrl}
+                                      alt={`After view for note ${idx + 1}`}
+                                      className="aspect-video w-full rounded border border-border object-cover"
+                                    />
+                                  </figure>
+                                ) : null}
+                              </div>
+                            ) : null}
+
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {note.patchFile && storageMode === "local" ? (
+                                <Button
+                                  variant="outline"
+                                  size="xs"
+                                  disabled={busyNoteId === note.id}
+                                  onClick={() => onRevertNote(note.id)}
+                                >
+                                  <RotateCcw className="size-3.5" />
+                                  Put it back
+                                </Button>
+                              ) : null}
+                              <Button
+                                variant="ghost"
+                                size="xs"
+                                disabled={busyNoteId === note.id}
+                                onClick={() => onDeleteNote(note.id)}
+                              >
+                                <Trash2 className="size-3.5" />
+                                Delete
+                              </Button>
+                            </div>
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       )}
     </div>
   );

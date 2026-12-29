@@ -61,4 +61,5 @@ export type AppRoute =
       levelId?: string;
       variantId?: string;
       compare?: boolean;
+      noteId?: string;
     };

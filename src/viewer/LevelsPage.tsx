@@ -266,12 +266,14 @@ export function LevelsPage({
   game,
   stories,
   route,
+  changes = 0,
   onNavigate,
   onGamesChange,
 }: {
   game: Game;
   stories: StorySummary[];
   route: LevelRoute;
+  changes?: number;
   onNavigate: (route: AppRoute) => void;
   onGamesChange: (games: Game[]) => void;
 }) {
@@ -353,10 +355,15 @@ export function LevelsPage({
 
   // The stage must never accept a note before its variant's existing notes have arrived.
   const showArea = useCallback(
-    (next: Area, { notesFile, mode }: Awaited<ReturnType<typeof loadNotes>>) => {
+    (
+      next: Area,
+      { notesFile, mode }: Awaited<ReturnType<typeof loadNotes>>,
+      focusNoteId?: string,
+    ) => {
       setDraftPick(null);
       setDraftText("");
-      setSelectedNoteId(null);
+      const focused = focusNoteId ? notesFile.notes.find((n) => n.id === focusNoteId) : undefined;
+      setSelectedNoteId(focused?.id ?? null);
       setNotes(notesFile.notes);
       setStorageMode(mode);
       setSidebarTab(notesFile.notes.length ? "notes" : "stops");
@@ -385,13 +392,29 @@ export function LevelsPage({
         : Promise.all([loadAreaById(activeVariantId), loadNotes(activeVariantId)]);
     void loadPair.then(([loaded, annotations]) => {
       if (cancelled) return;
-      if (loaded) showArea(loaded, annotations);
+      if (loaded) showArea(loaded, annotations, route.noteId);
       else setLoadError(`Could not load variant "${activeVariantId}"`);
     });
     return () => {
       cancelled = true;
     };
-  }, [activeVariantId, compareMode, fetchRemoteResource, mpMode, syncVersion, showArea]);
+  }, [
+    activeVariantId,
+    changes,
+    compareMode,
+    fetchRemoteResource,
+    mpMode,
+    route.noteId,
+    syncVersion,
+    showArea,
+  ]);
+
+  useEffect(() => {
+    if (!route.noteId || !area) return;
+    const target = notes.find((n) => n.id === route.noteId);
+    if (!target) return;
+    viewerRef.current?.applyCamera(target.camera);
+  }, [area, notes, route.noteId]);
 
   const report = useMemo(
     () => (area ? checkArea(area, gamePlayer(game.player)) : null),

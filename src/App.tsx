@@ -279,14 +279,37 @@ export function App() {
       }
       setChanges((count) => count + 1);
       if (event.type === "show") {
-        const owner = findGameByStory(games, event.storyboard);
-        navigate({
-          game: owner?.id ?? activeGame.id,
-          section: "stories",
-          storyId: event.storyboard,
-          variantId: event.draft,
-          momentId: event.moment,
-        });
+        if (event.storyboard) {
+          const owner = findGameByStory(games, event.storyboard);
+          navigate({
+            game: owner?.id ?? activeGame.id,
+            section: "stories",
+            storyId: event.storyboard,
+            variantId: event.draft,
+            momentId: event.moment,
+          });
+        } else if (event.level || event.variant) {
+          const targetId = event.variant ?? event.level!;
+          const byVariant = findLevelByVariant(games, targetId);
+          if (byVariant) {
+            navigate({
+              game: byVariant.game.id,
+              section: "levels",
+              levelId: byVariant.level.id,
+              variantId: event.variant ?? targetId,
+              noteId: event.note,
+            });
+          } else {
+            const ownerGame = games.find((g) => g.levels.some((l) => l.id === event.level));
+            navigate({
+              game: ownerGame?.id ?? activeGame.id,
+              section: "levels",
+              levelId: event.level,
+              variantId: event.variant,
+              noteId: event.note,
+            });
+          }
+        }
       }
     },
     [activeGame.id, games, navigate],
@@ -383,6 +406,19 @@ export function App() {
                             variantId: result.variantId,
                           });
                         }}
+                        onApply={(id, sourceVariantId) => {
+                          setPreviews((old) => old.filter((p) => p.area.id !== id));
+                          setChanges((count) => count + 1);
+                          const hit = findLevelByVariant(games, sourceVariantId);
+                          if (hit) {
+                            navigate({
+                              game: hit.game.id,
+                              section: "levels",
+                              levelId: hit.level.id,
+                              variantId: sourceVariantId,
+                            });
+                          }
+                        }}
                       />
                     </Suspense>
                   )}
@@ -403,6 +439,7 @@ export function App() {
                         game={activeGame}
                         stories={stories}
                         route={route}
+                        changes={changes}
                         onNavigate={navigate}
                         onGamesChange={setGames}
                       />

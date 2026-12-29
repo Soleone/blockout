@@ -92,6 +92,26 @@ export async function loadAreaFromDisk(areaId: string): Promise<Area | null> {
   return null;
 }
 
+export async function saveAreaToDisk(
+  area: Area,
+  options?: { summary?: string; author?: string },
+): Promise<{ ok: true; canUndo: boolean }> {
+  const params = new URLSearchParams();
+  if (options?.summary) params.set("summary", options.summary);
+  if (options?.author) params.set("author", options.author);
+  const query = params.size ? `?${params.toString()}` : "";
+  const res = await fetch(`/api/area/${encodeURIComponent(area.id)}${query}`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(area),
+  });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error ?? `Failed to save area (${res.status})`);
+  }
+  return (await res.json()) as { ok: true; canUndo: boolean };
+}
+
 export async function revertNoteOnDisk(
   areaId: string,
   noteId: string,

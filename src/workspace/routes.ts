@@ -55,7 +55,13 @@ export function parseRoute(pathname: string, search: string, games: Game[]): App
     if (third === "compare") {
       return { game, section: "levels", levelId, compare: true };
     }
-    return { game, section: "levels", levelId, variantId: third };
+    return {
+      game,
+      section: "levels",
+      levelId,
+      variantId: third,
+      noteId: params.get("note") || undefined,
+    };
   }
 
   // Legacy query-param URLs (?area=, ?compare=, ?story=)
@@ -151,5 +157,6 @@ export function formatRoute(route: AppRoute): string {
       parts.push(enc(route.variantId));
     }
   }
-  return `/${parts.join("/")}`;
+  const query = !route.compare && route.noteId ? `?note=${enc(route.noteId)}` : "";
+  return `/${parts.join("/")}${query}`;
 }

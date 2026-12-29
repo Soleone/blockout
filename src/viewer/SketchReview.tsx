@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { saveAreaToDisk } from "@/annotations/api.ts";
 import { Button } from "@/components/ui/button";
 import type { StoryEvent } from "@/story/types.ts";
 import { keepSketch } from "@/workspace/api.ts";
@@ -11,11 +12,13 @@ export function SketchReview({
   previews,
   onDiscard,
   onKeep,
+  onApply,
 }: {
   game: Game;
   previews: Proposal[];
   onDiscard: (id: string) => void;
   onKeep: (id: string, result: Awaited<ReturnType<typeof keepSketch>>) => void;
+  onApply: (id: string, sourceVariantId: string) => void;
 }) {
   const [selection, setSelection] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -47,6 +50,24 @@ export function SketchReview({
       const result = await keepSketch(game.id, destination(p) || undefined, p.area);
       setCollapsed(true);
       onKeep(id, result);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function applyToSource(id: string) {
+    const p = previews.find((p) => p.area.id === id)!;
+    if (!p.source) return;
+    setSaving(true);
+    setError("");
+    try {
+      await saveAreaToDisk(
+        { ...p.area, id: p.source },
+        { summary: `Applied preview: ${p.area.title}` },
+      );
+      setCollapsed(true);
+      onApply(id, p.source);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -103,8 +124,18 @@ export function SketchReview({
                     </select>
                   </label>
                   <Button size="sm" disabled={saving} onClick={() => void save(id)}>
-                    Keep sketch
+                    {p.source ? "Keep as variant" : "Keep sketch"}
                   </Button>
+                  {p.source ? (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={saving}
+                      onClick={() => void applyToSource(id)}
+                    >
+                      Apply to source
+                    </Button>
+                  ) : null}
                   <Button
                     size="sm"
                     variant="ghost"

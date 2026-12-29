@@ -87,6 +87,7 @@ interface ViewerCallbacks {
   eyeHeight?: number;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
+  onClickDraft?: () => void;
   onPing?: (point: Vec3, altKey: boolean) => boolean;
   onStop?: (stop: Stop) => void;
   onSelectNote?: (noteId: string) => void;
@@ -500,10 +501,16 @@ export function createAreaViewer(
   let selectedNoteId: string | null = null;
   let draftPoint: Vec3 | null = null;
   let notePinEls: { note: AreaNote; el: HTMLButtonElement }[] = [];
-  const draftPinEl = document.createElement("div");
+  const draftPinEl = document.createElement("button");
+  draftPinEl.type = "button";
   draftPinEl.className = "ld-note-pin ld-note-pin-draft";
   draftPinEl.textContent = "+";
+  draftPinEl.title = "Draft note";
   draftPinEl.style.display = "none";
+  draftPinEl.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    callbacks.onClickDraft?.();
+  });
   container.append(draftPinEl);
 
   let tourFrame: number | null = null;

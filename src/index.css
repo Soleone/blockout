@@ -199,7 +199,6 @@
 .ld-note-pin-draft {
   background: var(--foreground);
   color: var(--background);
-  pointer-events: none;
 }
 
 .ld-note-pin-on {

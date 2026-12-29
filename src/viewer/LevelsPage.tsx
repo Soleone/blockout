@@ -1,5 +1,5 @@
 import { BookOpen, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
   loadNotes,
@@ -447,6 +447,15 @@ export function LevelsPage({
     setSidebarTab("notes");
   }, []);
 
+  const handleClickDraft = useEffectEvent(() => {
+    if (draftText.trim()) {
+      draftInputRef.current?.focus();
+      return;
+    }
+    setDraftPick(null);
+    setDraftText("");
+  });
+
   useEffect(() => {
     if (editing || compareMode || !area) return;
     const el = stageRef.current;
@@ -465,6 +474,7 @@ export function LevelsPage({
         setDraftPick(pick);
         setDraftText("");
       },
+      onClickDraft: handleClickDraft,
       onSelectNote: handleSelectNoteById,
     });
     viewerRef.current = viewer;

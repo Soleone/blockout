@@ -33,3 +33,23 @@ Run `pnpm review-evidence first.review.json second.review.json` with one final e
 | `bridge.bypass` | Does a single solid floor span a jump between parallel decks at the same height with at least a player's diameter of overlap? Try walking across it. Rails and walls can block the apparent bypass. |
 
 Promote a repeatable defect only after reproducing it on independent drafts and testing an intentional counterexample. Add passing and failing fixtures, a spec rule and a useful location before changing the hard checks. Keep subjective reactions as playtest questions. Revise noisy detectors or remove them. Never automatically turn a high count into a failure threshold.
+
+## Read the design before revising
+
+Open **Design review** below the geometry checks. **Route choices** compares each drawn side path with the main path. Click a route to frame its start or a stop to visit it. A spur has one endpoint within 1 m of the main path. A rejoining path has two. Times exclude ladder and lift travel, waiting, combat and unlocking. They assume the route is traversable. Check geometry failures first.
+
+- `route.link` asks how to reach a path with no direct main-path endpoint. It may connect through another side route.
+- `route.payoff` asks what distinguishes a path without a marked stop or interaction. Look for an unmarked reward, a better view or a safer alternative.
+- `route.shortcut` asks about a rejoining path with a switch or shortcut stop that saves less than two seconds on foot. The threshold is a review prompt.
+- `route.bypass` flags a switch between the fork and rejoin when the branch does not activate its target. A closed gate may prevent the skip. Try both directions before changing the design.
+
+**Reveals along the main path** traces every named sightline target from each on-route main stop in walking order. Select a cell to aim at that target. Hover over a blocked cell to identify the blocker. First view and Returns mark the first clear ray and first reappearance after occlusion. The rays use the player's eye height and closed solid geometry. A clear ray says nothing about camera framing, attention or lighting. Coordinate-only targets remain in the normal sightline checks.
+
+- `view.exposure` asks whether four consecutive clear stops help orientation or weaken a reveal.
+- `view.foreshadow` asks what hints at a secret when its named target is blocked from every main stop.
+
+## Compare a revision
+
+In **Compare**, choose **Compare changes against** and expand the change summary under another variant. The locked variant is the default when selected, otherwise the first selection is the baseline. The same comparison works on unsaved agent revisions beside their source. Preserve route, stop and target IDs across revisions. Reordered sightlines still match. Removed routes, stops and sightline declarations count as coverage changes. A changed view outside a declared sightline may be a deliberate reveal.
+
+Run `pnpm review-game <game-id> --against <variant-id> --json` for that level's variants, including branch times, blockers and changes. The agent's `check_level` accepts the same optional `against` ID. Source-based previews compare automatically. Neither workflow changes the lock or saves a draft.

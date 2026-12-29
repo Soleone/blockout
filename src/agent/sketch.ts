@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { areaConnections, connectionErrors } from "../area/connections.ts";
-import { checkArea } from "../area/checks.ts";
-import { reviewItems } from "../area/review.ts";
+import { snapshot, compareReviews } from "../area/regression.ts";
+
 import type { Area, PlayerSpec } from "../area/types.ts";
 
 const name = z.string().trim().min(1);
@@ -199,13 +199,22 @@ const sketch = z.strictObject({
     .optional(),
 });
 
-export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
-  const report = checkArea(area, player);
+export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>, baseline?: Area) {
+  const current = snapshot(area, player);
+  const { report, review } = current;
   const { profile } = report;
   return {
     issues: report.checks.filter((c) => !c.ok),
-    advisory: reviewItems(area, report).filter((item) => item.source === "candidate"),
+    changes: baseline ? compareReviews(snapshot(baseline, player), current) : undefined,
+    advisory: review.items.filter((item) => item.source === "candidate"),
     summary: profile && {
+      branches: review.branches,
+      landmarks: review.landmarks.map(({ id, first, returns, views }) => ({
+        id,
+        first,
+        returns,
+        clearAt: views.filter((v) => !v.blocker).map((v) => v.stopId),
+      })),
       secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
       verticalSpan: profile.heightSpan,
       longestWalk: report.checks.find((c) => c.category === "pacing")?.detail,
@@ -216,7 +225,7 @@ export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
   };
 }
 
-export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
+export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>, baseline?: Area) {
   const parsed = sketch.safeParse(input);
   if (!parsed.success)
     throw new Error(
@@ -240,7 +249,7 @@ export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
   }
   const errors = connectionErrors(area);
   if (errors.length) throw new Error(errors.join(". "));
-  return { area, ...summarizeAreaChecks(area, player) };
+  return { area, ...summarizeAreaChecks(area, player, baseline) };
 }
 
 // Keep the model's output proportional to the change. Validate the assembled result below.

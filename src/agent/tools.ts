@@ -292,14 +292,22 @@ export function storyTools({
     },
     {
       name: "check_level",
-      description: "Run sightline, step, gap, headroom and pacing checks on a saved level variant.",
-      inputSchema: object({ level: text("A variant id.") }, ["level"]),
-      run: (args: { level: string }) => {
+      description:
+        "Check traversal, route choices and reveals. Pass against to compare with an earlier variant.",
+      inputSchema: object(
+        { level: text("A variant id."), against: text("Optional baseline variant id.") },
+        ["level"],
+      ),
+      run: (args: { level: string; against?: string }) => {
         const area = levels.read(args.level);
         return {
           level: area.id,
           title: area.title,
-          ...summarizeAreaChecks(area, view().player),
+          ...summarizeAreaChecks(
+            area,
+            view().player,
+            args.against ? levels.read(args.against) : undefined,
+          ),
         };
       },
     },
@@ -394,10 +402,11 @@ export function storyTools({
         } else {
           throw new Error("sketch must be a JSON string or object");
         }
-        const input = source ? reviseSketch(levels.read(source), changes) : changes;
-        const { area, issues, summary, advisory } = reviewSketch(input, current.player);
+        const baseline = source ? levels.read(source) : undefined;
+        const input = baseline ? reviseSketch(baseline, changes) : changes;
+        const { area, ...review } = reviewSketch(input, current.player, baseline);
         notify({ type: "sketch", game, levelId: level, source, area } satisfies StoryEvent);
-        return { preview: area.title, issues, summary, advisory };
+        return { preview: area.title, ...review };
       },
     },
     {

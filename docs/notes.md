@@ -114,3 +114,7 @@ Soleone wants functionality for people who are not confident drawing. Make it po
 ## Integration priorities, 2026-12-29
 
 Soleone wants Blockout to work better with Supplydrop and BuildYard and to catch more level design problems before a draft goes into Unreal. Keep game settings and bindings on the game side.
+
+## Design review, 2026-12-29
+
+Soleone wants route and discovery analysis, visual storytelling review and automatic checks for regressions between variants. Give the director concrete places to inspect and keep creative decisions in their hands.

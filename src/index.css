@@ -122,8 +122,8 @@
   margin: -14px 0 0 -14px;
   border-radius: 9999px;
   border: 2px solid var(--background);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--beat-fill-neutral, var(--foreground));
+  color: var(--beat-ink-neutral, var(--background));
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
@@ -131,13 +131,13 @@
 }
 
 .ld-pin-secret {
-  background: var(--destructive);
-  color: var(--destructive-foreground);
+  background: var(--beat-fill-secret, var(--om-magenta));
+  color: var(--beat-ink-secret, var(--background));
 }
 
 .ld-pin-cut {
-  background: var(--chart-1);
-  color: var(--foreground);
+  background: var(--beat-fill-success, var(--success));
+  color: var(--beat-ink-success, var(--background));
 }
 
 .ld-pin-on {
@@ -162,8 +162,8 @@
 }
 
 .ld-badge-secret {
-  border-color: var(--destructive);
-  color: var(--destructive);
+  border-color: var(--beat-fill-secret, var(--om-magenta));
+  color: var(--beat-fill-secret, var(--om-magenta));
 }
 
 .ld-note-pin {

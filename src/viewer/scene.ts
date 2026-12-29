@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { locateOnRoute } from "@/area/checks.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "@/area/palette.ts";
+import { slotFill } from "@/story/palette.ts";
 import { expandArea } from "@/area/expand.ts";
 import { DEFAULT_PLAYER } from "@/area/types.ts";
 import type { Area, Bounds, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
@@ -105,10 +106,10 @@ function round(n: number, digits = 2): number {
   return Math.round(n * f) / f;
 }
 
-function readCssColor(varName: string, fallback: string): THREE.Color {
+function readCssColor(value: string, host: HTMLElement = document.body): THREE.Color {
   const probe = document.createElement("span");
-  probe.style.color = `var(${varName}, ${fallback})`;
-  document.body.append(probe);
+  probe.style.color = value;
+  host.append(probe);
   const raw = getComputedStyle(probe).color;
   probe.remove();
   // Resolve modern CSS colors (including OKLCH) to sRGB before handing them to Three.
@@ -723,10 +724,10 @@ export function createAreaViewer(
   };
 
   const repaint = () => {
-    const bg = readCssColor("--background", "#dfe1dc");
-    const ink = readCssColor("--foreground", "#1b2226");
-    const wayColor = readCssColor("--primary", "#0b6b78");
-    const secretColor = readCssColor("--destructive", "#b0186a");
+    const bg = readCssColor("var(--background, #dfe1dc)", container);
+    const ink = readCssColor("var(--foreground, #1b2226)", container);
+    const wayColor = readCssColor(slotFill("accent"), container);
+    const secretColor = readCssColor(slotFill("secret"), container);
     const dark = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114 < 0.35;
 
     scene.background = isLit ? new THREE.Color("#253344") : bg;
@@ -1636,6 +1637,13 @@ export function createAreaViewer(
     attributes: true,
     attributeFilter: ["class", "data-theme", "style"],
   });
+  const paletteHost = container.closest("[data-beat-palette]");
+  if (paletteHost) {
+    themeObserver.observe(paletteHost, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  }
 
   repaint();
   notify();

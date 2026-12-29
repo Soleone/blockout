@@ -14,6 +14,8 @@ import { checkArea } from "@/area/checks.ts";
 import { exportAreaHtml } from "@/area/exportHtml.ts";
 import type { Area } from "@/area/types.ts";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
+import { BeatDot } from "@/story/BeatDot.tsx";
+import { stopSlot } from "@/story/palette.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -1148,30 +1150,26 @@ export function LevelsPage({
                 />
               ) : (
                 <>
-                  <ol className="divide-y divide-border border-t border-border">
+                  <ol className="divide-y divide-border border-y border-border">
                     {area.stops.map((stop, idx) => {
                       const active = idx === viewerState.selectedStop;
-                      const titleColor =
-                        stop.kind === "secret"
-                          ? "text-destructive"
-                          : stop.kind === "shortcut"
-                            ? "text-foreground"
-                            : "text-primary";
                       return (
-                        <li key={stop.id}>
+                        <li key={stop.id} className={active ? "bg-muted/50" : undefined}>
                           <button
                             type="button"
-                            className="block w-full py-2.5 text-left"
+                            aria-current={active ? "step" : undefined}
+                            className="flex w-full items-start gap-3 px-2 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             onClick={() => viewerRef.current?.selectStop(idx)}
                           >
-                            <span className={`font-medium ${titleColor}`}>
-                              {idx + 1}. {stop.name}
+                            <BeatDot slot={stopSlot(stop.kind)} label={idx + 1} />
+                            <span className="min-w-0 flex-1">
+                              <span className="block font-medium text-foreground">{stop.name}</span>
+                              {active ? (
+                                <span className="mt-1 block text-sm text-muted-foreground">
+                                  {stop.text}
+                                </span>
+                              ) : null}
                             </span>
-                            {active ? (
-                              <span className="mt-1 block text-sm text-muted-foreground">
-                                {stop.text}
-                              </span>
-                            ) : null}
                           </button>
                         </li>
                       );

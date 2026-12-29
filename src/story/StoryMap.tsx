@@ -51,11 +51,17 @@ export function collectUsedTags(
   return result;
 }
 
-const wayStroke: Record<Way["kind"], string> = {
-  secret: "stroke-foreground [stroke-dasharray:3_7] [stroke-width:2.5]",
+const wayStrokeClass: Record<Way["kind"], string> = {
+  secret: "[stroke-dasharray:3_7] [stroke-width:2.5]",
   branch: "stroke-muted-foreground [stroke-width:2.5]",
-  shortcut: "stroke-success [stroke-width:8]",
+  shortcut: "[stroke-width:8]",
 };
+
+function wayStrokeColor(kind: Way["kind"]): string | undefined {
+  if (kind === "secret") return slotFill("secret");
+  if (kind === "shortcut") return slotFill("success");
+  return undefined;
+}
 
 const line = (points: number[][]) => points.map(([x, y]) => `${x * SCALE},${y * SCALE}`).join(" ");
 
@@ -109,7 +115,8 @@ export function StoryMap({
         <polyline
           key={`${kind}-${from}-${to}-${label}`}
           points={line(points)}
-          className={`fill-none [stroke-linecap:round] [stroke-linejoin:round] ${wayStroke[kind]}`}
+          stroke={wayStrokeColor(kind)}
+          className={`fill-none [stroke-linecap:round] [stroke-linejoin:round] ${wayStrokeClass[kind]}`}
         />
       ))}
       <polyline

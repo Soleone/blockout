@@ -6,6 +6,7 @@ import {
   resolveSlotName,
   resolveSlotToken,
   SLOT_DEFAULTS,
+  stopSlot,
   THEME_TOKENS,
 } from "./palette.ts";
 import { collectUsedTags, resolveBeatSlot } from "./StoryMap.tsx";
@@ -27,6 +28,9 @@ test("story.palette: uses ten slots with theme tokens and keeps legacy and custo
   expect(resolveBeatSlot("secret", [{ id: "secret", label: "Hidden", color: "success" }])).toBe(
     "success",
   );
+  expect(stopSlot("main")).toBe("neutral");
+  expect(stopSlot("shortcut")).toBe("success");
+  expect(stopSlot("secret")).toBe("secret");
 });
 
 test("story.palette: game tokens and names override matching slots and inherit the rest", () => {

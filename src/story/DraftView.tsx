@@ -5,28 +5,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
-import { type Palette, type PaletteSlot, slotFill, slotInk } from "./palette.ts";
+import { BeatDot } from "./BeatDot.tsx";
+import { type Palette, type PaletteSlot, slotFill } from "./palette.ts";
 import { collectUsedTags, Pacing, resolveBeatSlot, StoryMap } from "./StoryMap.tsx";
 import type { BeatTag, Draft, Moment } from "./types.ts";
-
-function BeatDot({ slot, label }: { slot: PaletteSlot; label?: number }) {
-  return (
-    <svg viewBox="0 0 24 24" aria-hidden className={label ? "size-6 shrink-0" : "size-3 shrink-0"}>
-      <circle cx="12" cy="12" r="12" fill={slotFill(slot)} />
-      {label ? (
-        <text
-          x="12"
-          y="17"
-          textAnchor="middle"
-          fill={slotInk(slot)}
-          className="text-sm font-semibold"
-        >
-          {label}
-        </text>
-      ) : null}
-    </svg>
-  );
-}
 
 /** One variant: its map, its pacing and every beat, with the selected one opened up. */
 export function DraftView({
@@ -170,8 +152,36 @@ export function DraftView({
                 {tag.label}
               </li>
             ))}
-            {hasSecret ? <li>Dotted: secret way</li> : null}
-            {hasShortcut ? <li>Green: shortcut</li> : null}
+            {hasSecret ? (
+              <li className="flex items-center gap-1.5">
+                <svg viewBox="0 0 20 8" aria-hidden className="h-2 w-5 shrink-0">
+                  <line
+                    x1="1"
+                    y1="4"
+                    x2="19"
+                    y2="4"
+                    stroke={slotFill("secret")}
+                    className="[stroke-dasharray:2_4] [stroke-linecap:round] [stroke-width:2.5]"
+                  />
+                </svg>
+                Secret way
+              </li>
+            ) : null}
+            {hasShortcut ? (
+              <li className="flex items-center gap-1.5">
+                <svg viewBox="0 0 20 8" aria-hidden className="h-2 w-5 shrink-0">
+                  <line
+                    x1="2"
+                    y1="4"
+                    x2="18"
+                    y2="4"
+                    stroke={slotFill("success")}
+                    className="[stroke-linecap:round] [stroke-width:5]"
+                  />
+                </svg>
+                Shortcut
+              </li>
+            ) : null}
           </ul>
         ) : null}
         <dl className="space-y-2 text-sm">

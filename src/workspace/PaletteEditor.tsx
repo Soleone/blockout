@@ -4,6 +4,7 @@ import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { BeatDot } from "../story/BeatDot.tsx";
 import {
   PALETTE_SLOTS,
   type Palette,
@@ -95,18 +96,7 @@ export function PaletteEditor({
 
           return (
             <li key={slot} className="flex items-center gap-2.5 py-2">
-              <svg viewBox="0 0 24 24" aria-hidden className="size-6 shrink-0">
-                <circle cx="12" cy="12" r="11" fill={tokenMeta.fill} />
-                <text
-                  x="12"
-                  y="16"
-                  textAnchor="middle"
-                  fill={tokenMeta.ink}
-                  className="text-xs font-semibold"
-                >
-                  {index + 1}
-                </text>
-              </svg>
+              <BeatDot token={token} label={index + 1} />
 
               <div className="min-w-0 flex-1 text-sm font-medium">
                 <InlineEdit

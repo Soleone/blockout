@@ -368,6 +368,7 @@ export function App() {
           />
           <AgentDock page={page} route={route} onEvent={follow}>
             <div
+              data-beat-palette=""
               className="flex min-h-svh w-full flex-col"
               // oxlint-disable-next-line shadcn/no-inline-styles -- paletteStyle emits only CSS custom properties.
               style={paletteStyle(globalPalette, activeGame.palette)}

@@ -86,6 +86,12 @@ export function resolveSlotName(slot: PaletteSlot, global?: Palette, game?: Pale
   return game?.[slot]?.name ?? global?.[slot]?.name ?? SLOT_DEFAULTS[slot].name;
 }
 
+export function stopSlot(kind?: "main" | "secret" | "shortcut"): PaletteSlot {
+  if (kind === "secret") return "secret";
+  if (kind === "shortcut") return "success";
+  return "neutral";
+}
+
 export function slotFill(slot: PaletteSlot): string {
   return `var(--beat-fill-${slot}, ${THEME_TOKENS[SLOT_DEFAULTS[slot].token].fill})`;
 }

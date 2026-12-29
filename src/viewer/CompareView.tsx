@@ -137,6 +137,7 @@ function CompareCard({
   }
 
   const failedChecks = report.checks.filter((c) => !c.ok);
+  const warnings = report.checks.filter((c) => c.warning);
   const pacingCheck = report.checks.find((c) => c.category === "pacing");
   const activeStop = area.stops[viewerState.selectedStop];
   const missing =
@@ -198,12 +199,20 @@ function CompareCard({
         {failedChecks.length === 0 ? (
           <span className="inline-flex items-center gap-1 font-medium text-foreground">
             <CheckCircle2 className="size-3.5 text-primary" />
-            All {report.checks.length} checks pass
+            All {report.checks.length - warnings.length} checks pass
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 font-medium text-destructive">
             <AlertTriangle className="size-3.5" />
             {failedChecks.length} failed
+          </span>
+        )}
+        {warnings.length > 0 && (
+          <span
+            className="text-muted-foreground"
+            title={warnings.map((warning) => warning.detail).join("\n")}
+          >
+            {warnings.length} to review
           </span>
         )}
         {report.profile && (

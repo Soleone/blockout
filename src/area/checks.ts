@@ -5,6 +5,7 @@ import {
   type Bounds,
   type ExpandedArea,
   type ExpandedBox,
+  type ExpandedLadder,
   type Interactive,
   type PlayerSpec,
   type Route,
@@ -21,11 +22,14 @@ interface CheckResult {
     | "headroom"
     | "obstruction"
     | "overlap"
+    | "route"
+    | "review"
     | "summary";
   label: string;
   focus?: { stopId: string; look?: Vec3 } | { point: Vec3 };
   detail: string;
   ok: boolean;
+  warning?: true;
 }
 
 export interface CheckReport {
@@ -52,6 +56,14 @@ function dist2XZ(a: Vec3, b: Vec3): number {
 
 function lerp3(a: Vec3, b: Vec3, t: number): Vec3 {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+function delta(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
+function dot(a: Vec3, b: Vec3): number {
+  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 }
 
 /** Slab ray-AABB intersection; returns hit distance t in [tMin, tMax] or null. */
@@ -107,15 +119,32 @@ function isLiftSegment(a: Vec3, b: Vec3, interactives: Interactive[]): boolean {
   });
 }
 
-function isLadderSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): boolean {
-  if (Math.abs(a[1] - b[1]) < 1.0) return false;
-  return expanded.ladders.some((lad) => {
+function ladderForSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): ExpandedLadder | undefined {
+  if (Math.abs(a[1] - b[1]) < 1.0) return;
+  return expanded.ladders.find((lad) => {
     const la: Vec3 = [lad.at[0], a[1], lad.at[1]];
     const lb: Vec3 = [lad.at[0], b[1], lad.at[1]];
     const nearXZ = dist2XZ(a, la) < 1.2 && dist2XZ(b, lb) < 1.2;
     const yLo = Math.min(a[1], b[1]);
     const yHi = Math.max(a[1], b[1]);
     return nearXZ && yLo >= lad.y[0] - 0.5 && yHi <= lad.y[1] + 0.5;
+  });
+}
+
+function checkRouteReferences(area: Area): CheckResult[] {
+  const routeIds = new Set(area.routes.map((route) => route.id));
+  return area.stops.flatMap((stop) => {
+    if (stop.route === undefined || routeIds.has(stop.route)) return [];
+    return [
+      {
+        id: `route:${stop.id}`,
+        category: "route",
+        label: "Stop route",
+        detail: `${stop.name} references missing route "${stop.route}"`,
+        focus: { stopId: stop.id },
+        ok: false,
+      },
+    ];
   });
 }
 
@@ -137,7 +166,7 @@ export function locateOnRoute(
     const a = route.points[i];
     const b = route.points[i + 1];
     const segLen = dist3(a, b);
-    const vertical = isLiftSegment(a, b, interactives) || isLadderSegment(a, b, expanded);
+    const vertical = isLiftSegment(a, b, interactives) || ladderForSegment(a, b, expanded);
     const abx = b[0] - a[0];
     const aby = b[1] - a[1];
     const abz = b[2] - a[2];
@@ -240,7 +269,7 @@ function checkPacing(
     points.push({ distance, height: b[1] });
     if (isLiftSegment(a, b, area.interactives)) {
       hasLift = true;
-    } else if (!isLadderSegment(a, b, expanded)) {
+    } else if (!ladderForSegment(a, b, expanded)) {
       walkTotal += dist3(a, b);
     }
   }
@@ -359,6 +388,277 @@ function hasSupport(
   return null;
 }
 
+function bodySweepBounds(bounds: Bounds, player: PlayerSpec): Bounds {
+  const [x0, x1, y0, y1, z0, z1] = bounds;
+  const r = player.radius - 1e-4;
+  return [x0 - r, x1 + r, y0 - player.height + 1e-4, y1 - 1e-4, z0 - r, z1 + r];
+}
+
+function ladderObstruction(
+  ladder: ExpandedLadder,
+  a: Vec3,
+  b: Vec3,
+  boxes: ExpandedBox[],
+  player: PlayerSpec,
+): { blocker: string; point: Vec3 } | undefined {
+  const facing = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+  const [dx, dz] = facing[ladder.facing];
+  const x = ladder.at[0] + dx * player.radius;
+  const z = ladder.at[1] + dz * player.radius;
+  // Landings can sit beside a cutout. Sweep onto the ladder face, up or down, then off.
+  const path: Vec3[] = [a, [x, a[1], z], [x, b[1], z], b];
+  for (let i = 0; i < path.length - 1; i++) {
+    const from = path[i];
+    const to = path[i + 1];
+    const direction = delta(to, from);
+    let closest = 1;
+    let blocker: string | undefined;
+    for (const box of boxes) {
+      if (box.pieceId === ladder.pieceId) continue;
+      const swept = bodySweepBounds(box.bounds, player);
+      const hit = rayHitBox(from, direction, swept, 0, closest);
+      if (hit === null) continue;
+      closest = hit;
+      blocker = box.pieceId;
+    }
+    if (blocker !== undefined) return { blocker, point: lerp3(from, to, closest) };
+  }
+}
+
+function warning(
+  id: string,
+  label: string,
+  detail: string,
+  focus: CheckResult["focus"],
+): CheckResult {
+  return { id, category: "review", label, detail, focus, ok: true, warning: true };
+}
+
+function checkWallOpenings(area: Area, boxes: ExpandedBox[], player: PlayerSpec): CheckResult[] {
+  const results: CheckResult[] = [];
+  for (const wall of area.pieces) {
+    if (wall.type !== "wall") continue;
+    let reportedBarEnd = false;
+    for (const [index, opening] of (wall.openings ?? []).entries()) {
+      const span = opening.u[1] - opening.u[0];
+      const radius = player.radius;
+      if (span <= 2 * radius || opening.y[1] - opening.y[0] < player.height) continue;
+      const sill = opening.y[0];
+      const point = (u: number, v: number): Vec3 =>
+        wall.axis === "x" ? [u, sill, v] : [v, sill, u];
+      const middle = (opening.u[0] + opening.u[1]) / 2;
+      const center = point(middle, (wall.v[0] + wall.v[1]) / 2);
+      const label = opening.id ? `${wall.id}/${opening.id}` : wall.id;
+      const location = `[${center.map((n) => n.toFixed(2)).join(", ")}]`;
+      const entry = (u: number) => point(u, wall.v[0] - radius - 0.01);
+      const exit = (u: number) => point(u, wall.v[1] + radius + 0.01);
+      const floorBelow = ([x, y, z]: Vec3) => {
+        let top = -Infinity;
+        for (const { bounds: b } of boxes) {
+          if (x >= b[0] && x <= b[1] && z >= b[4] && z <= b[5] && b[3] <= y + player.maxStep) {
+            top = Math.max(top, b[3]);
+          }
+        }
+        return top;
+      };
+      const isClear = (from: Vec3, to: Vec3) =>
+        !boxes.some(
+          (box) =>
+            rayHitBox(from, delta(to, from), bodySweepBounds(box.bounds, player), 0, 1) !== null,
+        );
+      if (opening.bars && opening.bars > 0) {
+        const gap = span / (opening.bars + 1) - 0.05;
+        if (gap >= 2 * radius) {
+          results.push(
+            warning(
+              `bars:${wall.id}:${index}`,
+              "Barred opening",
+              `${label} has a ${gap.toFixed(2)} m gap by its jamb near ${location}.`,
+              { point: center },
+            ),
+          );
+        }
+        if (reportedBarEnd) continue;
+        const endGap = [wall.u[0] - radius - 0.01, wall.u[1] + radius + 0.01].find((u) => {
+          const a = entry(u);
+          const b = exit(u);
+          return Math.min(floorBelow(a), floorBelow(b)) >= sill - player.maxStep && isClear(a, b);
+        });
+        if (endGap !== undefined) {
+          reportedBarEnd = true;
+          results.push(
+            warning(
+              `bar-end:${wall.id}`,
+              "Way around bars",
+              `${label} can be bypassed around the end of ${wall.id} near ${point(
+                endGap,
+                center[wall.axis === "x" ? 2 : 0],
+              )
+                .map((n) => n.toFixed(2))
+                .join(", ")}.`,
+              { point: entry(endGap) },
+            ),
+          );
+        }
+        continue;
+      }
+      const from = entry(middle);
+      const to = exit(middle);
+      const low = Math.min(floorBelow(from), floorBelow(to));
+      const high = Math.max(floorBelow(from), floorBelow(to));
+      if (high < sill - player.maxStep || low >= sill - player.maxStep || !isClear(from, to))
+        continue;
+      const drop = Number.isFinite(low)
+        ? `a ${(sill - low).toFixed(2)} m drop`
+        : "no receiving surface";
+      results.push(
+        warning(
+          `opening:${wall.id}:${index}`,
+          "Opening at floor level",
+          `${label} has ${drop} near ${location}. Review the edge in both directions.`,
+          { point: center },
+        ),
+      );
+    }
+  }
+  return results;
+}
+
+function eyeAt(point: Vec3, player: PlayerSpec): Vec3 {
+  return [point[0], point[1] + player.eyeHeight, point[2]];
+}
+
+function clearUseRay(from: Vec3, target: Vec3, boxes: ExpandedBox[]): boolean {
+  const length = dist3(from, target);
+  return (
+    length < 0.03 ||
+    !boxes.some(
+      (box) =>
+        rayHitBox(from, delta(target, from), box.bounds, 0.01 / length, 1 - 0.02 / length) !== null,
+    )
+  );
+}
+
+function outsideFrame(eye: Vec3, look: Vec3, target: Vec3): boolean {
+  const direction = delta(look, eye);
+  const length = Math.hypot(...direction);
+  if (length < 1e-6) return false;
+  const forward: Vec3 = [direction[0] / length, direction[1] / length, direction[2] / length];
+  const horizontal = Math.hypot(forward[0], forward[2]);
+  const right: Vec3 =
+    horizontal < 1e-6 ? [1, 0, 0] : [forward[2] / horizontal, 0, -forward[0] / horizontal];
+  const up: Vec3 = [
+    -forward[1] * right[2],
+    forward[2] * right[0] - forward[0] * right[2],
+    forward[1] * right[0],
+  ];
+  const offset = delta(target, eye);
+  const depth = dot(offset, forward);
+  const halfHeight = depth * Math.tan((35 * Math.PI) / 180);
+  return (
+    depth <= 0 ||
+    Math.abs(dot(offset, up)) > halfHeight ||
+    Math.abs(dot(offset, right)) > (halfHeight * 16) / 9
+  );
+}
+
+function checkRouteReview(
+  area: Area,
+  expanded: ExpandedArea,
+  player: PlayerSpec,
+  sightlines: CheckResult[],
+): CheckResult[] {
+  const main = area.routes.find((r) => r.kind === "main");
+  if (!main) return [];
+  const results: CheckResult[] = [];
+  const shortcuts = new Set(
+    area.stops.filter((stop) => stop.kind === "shortcut").map((stop) => stop.route),
+  );
+  for (const route of area.routes) {
+    if (route.kind !== "side" || route.points.length < 2 || !shortcuts.has(route.id)) continue;
+    const from = locateOnRoute(main, route.points[0], area.interactives, expanded);
+    const to = locateOnRoute(main, route.points.at(-1)!, area.interactives, expanded);
+    if (!from || !to) continue;
+    const ordinary = Math.abs(to.rawDist - from.rawDist);
+    const distance = route.points
+      .slice(1)
+      .reduce((total, point, i) => total + dist3(route.points[i], point), 0);
+    if (ordinary > 0.1 && distance >= ordinary - 0.1) {
+      results.push(
+        warning(
+          `shortcut:${route.id}`,
+          "Shortcut travel",
+          `${route.id} is ${distance.toFixed(1)} m versus ${ordinary.toFixed(1)} m along the main route.`,
+          { point: route.points[0] },
+        ),
+      );
+    }
+  }
+
+  const start = area.stops.find(
+    (stop) =>
+      (!stop.route || stop.route === main.id) &&
+      main.points[0] &&
+      dist3(stop.at, main.points[0]) <= 1,
+  );
+  if (!start) return results;
+  for (const sight of sightlines) {
+    const focus = sight.focus;
+    if (!sight.ok || !focus || !("stopId" in focus) || focus.stopId !== start.id || !focus.look)
+      continue;
+    if (outsideFrame(eyeAt(start.at, player), start.look, focus.look)) {
+      results.push(
+        warning(
+          `frame:${sight.id}`,
+          "Starting view",
+          `${sight.label} lies outside the 16:9 starting frame.`,
+          focus,
+        ),
+      );
+    }
+  }
+  return results;
+}
+
+function optionalTriggerWarning(
+  route: Route,
+  trigger: Interactive,
+  pos: Vec3,
+  heading: Vec3,
+  stop: Area["stops"][number] | undefined,
+  boxes: ExpandedBox[],
+  player: PlayerSpec,
+): CheckResult {
+  const approach = delta(trigger.at, pos);
+  const forward = heading[0] * approach[0] + heading[2] * approach[2] > 0;
+  const visible = clearUseRay(eyeAt(pos, player), trigger.at, boxes);
+  const detail = [
+    `${route.id} comes within ${dist2XZ(pos, trigger.at).toFixed(2)} m horizontally of ${trigger.id}, inside the checker's auto-use range`,
+    `${forward ? "ahead" : "to the side or behind"} and ${visible ? "visible from the approach" : "occluded from the approach"}`,
+  ];
+  if (player.useReach !== undefined) {
+    const eye = eyeAt(stop?.at ?? pos, player);
+    const distance = dist3(eye, trigger.at);
+    const useRay = clearUseRay(eye, trigger.at, boxes);
+    const place = stop ? `use stop ${stop.id}` : "this approach";
+    const withinReach = distance <= player.useReach;
+    detail.push(
+      `${place} is ${distance.toFixed(2)} m from the target (${player.useReach} m reach), ${withinReach && useRay ? "in clear reach" : "occluded or beyond reach"}`,
+    );
+  }
+  if (stop && outsideFrame(eyeAt(stop.at, player), stop.look, trigger.at)) {
+    detail.push(`use stop ${stop.id} faces away from the target`);
+  }
+  if (stop && (!stop.route || stop.route === route.id))
+    detail.push("use is explicitly staged on this route");
+  return warning(
+    `trigger:${route.id}:${trigger.id}`,
+    "Optional trigger near main route",
+    detail.join(". ") + ".",
+    { point: pos },
+  );
+}
+
 function checkRoutesAndGeometry(
   area: Area,
   expanded: ExpandedArea,
@@ -369,6 +669,14 @@ function checkRoutesAndGeometry(
   const gapIssues: string[] = [];
   const headroomIssues: string[] = [];
   const obstructionIssues: string[] = [];
+  const stops = new Map(area.stops.map((stop) => [stop.id, stop]));
+  const optional = new Map<string, Area["stops"][number] | undefined>();
+  for (const inter of area.interactives) {
+    const stop = inter.atStop ? stops.get(inter.atStop) : undefined;
+    if (inter.tag === "secret" || inter.tag === "hidden" || stop?.kind === "secret")
+      optional.set(inter.id, stop);
+  }
+  const approaches = new Map<string, { distance: number; check: CheckResult }>();
 
   // 1. Check declared stairs risers directly
   for (const piece of area.pieces) {
@@ -391,7 +699,7 @@ function checkRoutesAndGeometry(
       const a = route.points[i];
       const b = route.points[i + 1];
       const lift = isLiftSegment(a, b, area.interactives);
-      const ladder = !lift && isLadderSegment(a, b, expanded);
+      const ladder = lift ? undefined : ladderForSegment(a, b, expanded);
       if (lift || ladder) {
         if (gapStart !== null) {
           const gapDist = dist2XZ(gapStart, a);
@@ -417,6 +725,13 @@ function checkRoutesAndGeometry(
               `${route.id}: ladder top has no floor support near [${Math.round(top[0])},${Math.round(top[1])},${Math.round(top[2])}]`,
             );
           }
+          const obstruction = ladderObstruction(ladder, a, b, boxes, player);
+          if (obstruction) {
+            focus.obstruction ??= { point: obstruction.point };
+            obstructionIssues.push(
+              `${route.id}: ladder ${ladder.pieceId} hits ${obstruction.blocker} near [${obstruction.point.map((n) => n.toFixed(2)).join(", ")}]`,
+            );
+          }
         }
         prevWasSupported = false;
         continue;
@@ -424,15 +739,38 @@ function checkRoutesAndGeometry(
 
       const segLen = dist3(a, b);
       const samples = Math.max(1, Math.ceil(segLen / 0.25));
+      const heading = delta(b, a);
       for (let s = 0; s <= samples; s++) {
         const pos = lerp3(a, b, s / samples);
 
         // Activate any nearby trigger/lever along the route (e.g. drawbridge lever, secret brick)
         for (const inter of area.interactives) {
-          if (!inter.opens || opened.has(inter.opens)) continue;
-          if (dist2XZ(pos, inter.at) <= 2.0 && Math.abs(pos[1] - inter.at[1]) <= 2.2) {
-            opened.add(inter.opens);
+          if (!inter.opens) continue;
+          const review = route.kind === "main" && optional.has(inter.id);
+          if (!review && opened.has(inter.opens)) continue;
+          const distance = dist2XZ(pos, inter.at);
+          if (distance > 2 || Math.abs(pos[1] - inter.at[1]) > 2.2) continue;
+          if (review) {
+            const key = `${route.id}:${inter.id}`;
+            if (distance < (approaches.get(key)?.distance ?? Infinity)) {
+              const beforeUse = new Set(opened);
+              beforeUse.delete(inter.opens);
+              const boxes = activeBoxes(expanded, beforeUse);
+              approaches.set(key, {
+                distance,
+                check: optionalTriggerWarning(
+                  route,
+                  inter,
+                  pos,
+                  heading,
+                  optional.get(inter.id),
+                  boxes,
+                  player,
+                ),
+              });
+            }
           }
+          opened.add(inter.opens);
         }
 
         const boxes = activeBoxes(expanded, opened);
@@ -554,7 +892,10 @@ function checkRoutesAndGeometry(
       ok: obstructionIssues.length === 0,
     },
   ];
-  return checks.map((c) => ({ ...c, focus: focus[c.category] }));
+  return [
+    ...checks.map((c) => ({ ...c, focus: focus[c.category] })),
+    ...Array.from(approaches.values(), ({ check }) => check),
+  ];
 }
 
 function checkCoplanarOverlaps(expanded: ExpandedArea): CheckResult {
@@ -618,11 +959,15 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
   const player: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
   const expanded = expandArea(area);
   const pacing = checkPacing(area, expanded, player);
+  const sightlines = checkSightlines(area, expanded, player);
   const checks: CheckResult[] = [
-    ...checkSightlines(area, expanded, player),
+    ...checkRouteReferences(area),
+    ...sightlines,
     ...pacing.checks,
     ...checkRoutesAndGeometry(area, expanded, player),
     checkCoplanarOverlaps(expanded),
+    ...checkWallOpenings(area, activeBoxes(expanded, new Set()), player),
+    ...checkRouteReview(area, expanded, player, sightlines),
   ];
   return {
     areaId: area.id,

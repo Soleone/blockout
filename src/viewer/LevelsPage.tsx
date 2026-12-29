@@ -1362,8 +1362,11 @@ export function LevelsPage({
                           stageRef.current?.scrollIntoView({ block: "center" });
                         }}
                       >
+                        {c.warning ? "Review · " : ""}
                         {c.label} ↗
                       </button>
+                    ) : c.warning ? (
+                      `Review · ${c.label}`
                     ) : (
                       c.label
                     )}

@@ -205,7 +205,7 @@ function text(value) { const span=document.createElement('span'); span.textConte
 $('list').innerHTML = stops.map(({ st }, i) => '<li class="' + (['main','secret','shortcut'].includes(st.kind)?st.kind:'') + '"><button data-i="' + i + '"><b>' + (i+1) + '. ' + text(st.name) + '</b><span>' + text(st.text) + '</span></button></li>').join('');
 $('list').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
 $('inter').innerHTML = area.interactives.map(i => '<div><b>' + text(i.label) + '</b>: <span>' + text(i.action) + '</span></div>').join('');
-$('checks').innerHTML = report.checks.map(c => '<div><dt>' + text(c.label) + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + text(c.detail) + '</dd></div>').join('');
+$('checks').innerHTML = report.checks.map(c => '<div><dt>' + text(c.warning ? 'Review · ' + c.label : c.label) + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + text(c.detail) + '</dd></div>').join('');
 
 function css(v) { const s = document.createElement('i'); s.style.color = 'var(' + v + ')'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return new T.Color(c); }
 function paint() {

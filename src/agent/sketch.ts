@@ -192,6 +192,7 @@ export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
   const { profile } = report;
   return {
     issues: report.checks.filter((c) => !c.ok),
+    warnings: report.checks.filter((c) => c.warning),
     summary: profile && {
       secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
       verticalSpan: profile.heightSpan,

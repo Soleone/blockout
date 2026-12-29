@@ -232,6 +232,8 @@ export interface PlayerSpec {
   maxJumpDist: number;
   maxJumpHeight: number;
   maxWalkBetweenStopsSec: number;
+  /** Optional eye-to-target use reach in metres, supplied by the game for review. */
+  useReach?: number;
 }
 
 export const DEFAULT_PLAYER: PlayerSpec = {

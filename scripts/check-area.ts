@@ -197,7 +197,8 @@ async function main() {
     `Player: ${report.player.height} m tall, ${report.player.walkSpeed} m/s, ${report.player.maxStep} m step, ${report.player.maxJumpDist} m jump\n`,
   );
   for (const c of report.checks) {
-    console.log(`  [${c.ok ? "PASS" : "FAIL"}] ${c.label}: ${c.detail}`);
+    const status = c.warning ? "WARN" : c.ok ? "PASS" : "FAIL";
+    console.log(`  [${status}] ${c.label}: ${c.detail}`);
   }
 
   if (exportHtmlPath) {

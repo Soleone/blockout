@@ -24,6 +24,7 @@ interface CheckResult {
     | "overlap"
     | "summary";
   label: string;
+  target?: string | Vec3;
   focus?: { stopId: string; look?: Vec3 } | { point: Vec3 };
   detail: string;
   ok: boolean;
@@ -34,6 +35,7 @@ export interface CheckReport {
   ok: boolean;
   player: PlayerSpec;
   checks: CheckResult[];
+  routes: { id: string; opened: string[]; problems: Record<string, string> }[];
   profile?: {
     points: { distance: number; height: number }[];
     stops: { name: string; distance: number }[];
@@ -91,7 +93,7 @@ function boxesOverlap(a: Bounds, b: Bounds): boolean {
   return a[0] < b[1] && a[1] > b[0] && a[2] < b[3] && a[3] > b[2] && a[4] < b[5] && a[5] > b[4];
 }
 
-function activeBoxes(expanded: ExpandedArea, opened: Set<string>): ExpandedBox[] {
+export function activeBoxes(expanded: ExpandedArea, opened: Set<string>): ExpandedBox[] {
   return expanded.boxes.filter((b) => {
     if (!b.solid) return false;
     if (!b.state) return true;
@@ -120,6 +122,10 @@ function isLadderSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): boolean {
   });
 }
 
+export function onFoot(a: Vec3, b: Vec3, interactives: Interactive[], expanded: ExpandedArea) {
+  return !isLiftSegment(a, b, interactives) && !isLadderSegment(a, b, expanded);
+}
+
 /** Distance along a route polyline (excluding vertical lift/ladder segments). */
 export function locateOnRoute(
   route: Route,
@@ -138,7 +144,7 @@ export function locateOnRoute(
     const a = route.points[i];
     const b = route.points[i + 1];
     const segLen = dist3(a, b);
-    const vertical = isLiftSegment(a, b, interactives) || isLadderSegment(a, b, expanded);
+    const vertical = !onFoot(a, b, interactives, expanded);
     const abx = b[0] - a[0];
     const aby = b[1] - a[1];
     const abz = b[2] - a[2];
@@ -168,6 +174,35 @@ export function locateOnRoute(
   return bestErr <= 1.0 ? { walkDist: bestWalk, rawDist: bestRaw, segIndex: bestSeg } : null;
 }
 
+export function sightBlocker(
+  at: Vec3,
+  eyeHeight: number,
+  targetPos: Vec3,
+  targetId: string | null,
+  closedBoxes: ExpandedBox[],
+) {
+  const eye: Vec3 = [at[0], at[1] + eyeHeight, at[2]];
+  const dx = targetPos[0] - eye[0];
+  const dy = targetPos[1] - eye[1];
+  const dz = targetPos[2] - eye[2];
+  const len = Math.hypot(dx, dy, dz);
+  const dir: Vec3 = len > 1e-6 ? [dx / len, dy / len, dz / len] : [0, 0, 1];
+  const maxT = Math.max(0.1, len - 0.7);
+
+  let blocker: string | null = null;
+  let closest = maxT;
+  for (const box of closedBoxes) {
+    if (targetId && box.pieceId === targetId) continue;
+    const hit = rayHitBox(eye, dir, box.bounds, 0.05, closest);
+    if (hit !== null) {
+      blocker = box.pieceId;
+      closest = hit;
+    }
+  }
+
+  return blocker;
+}
+
 function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec): CheckResult[] {
   const results: CheckResult[] = [];
   const closedBoxes = activeBoxes(expanded, new Set());
@@ -183,36 +218,20 @@ function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec)
           category: "sightline",
           focus: { stopId: stop.id },
           label: sight.label,
+          target: sight.target,
           detail: `Unknown target "${targetId}"`,
           ok: false,
         });
         continue;
       }
 
-      const eye: Vec3 = [stop.at[0], stop.at[1] + player.eyeHeight, stop.at[2]];
-      const dx = targetPos[0] - eye[0];
-      const dy = targetPos[1] - eye[1];
-      const dz = targetPos[2] - eye[2];
-      const len = Math.hypot(dx, dy, dz);
-      const dir: Vec3 = len > 1e-6 ? [dx / len, dy / len, dz / len] : [0, 0, 1];
-      const maxT = Math.max(0.1, len - 0.7);
-
-      let blocker: string | null = null;
-      let closest = maxT;
-      for (const box of closedBoxes) {
-        if (targetId && box.pieceId === targetId) continue;
-        const hit = rayHitBox(eye, dir, box.bounds, 0.05, closest);
-        if (hit !== null) {
-          blocker = box.pieceId;
-          closest = hit;
-        }
-      }
-
+      const blocker = sightBlocker(stop.at, player.eyeHeight, targetPos, targetId, closedBoxes);
       results.push({
         id: `sight:${stop.id}:${idx}`,
         category: "sightline",
         focus: { stopId: stop.id, look: targetPos },
         label: sight.label,
+        target: sight.target,
         detail: blocker ? `Blocked by ${blocker}` : "Clear",
         ok: blocker === null,
       });
@@ -360,11 +379,8 @@ function hasSupport(
   return null;
 }
 
-function checkRoutesAndGeometry(
-  area: Area,
-  expanded: ExpandedArea,
-  player: PlayerSpec,
-): CheckResult[] {
+function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: PlayerSpec) {
+  const routes: CheckReport["routes"] = [];
   const focus: Partial<Record<CheckResult["category"], CheckResult["focus"]>> = {};
   const stepIssues: string[] = [];
   const gapIssues: string[] = [];
@@ -383,6 +399,17 @@ function checkRoutesAndGeometry(
 
   // 2. Walk every route and verify steps, jump gaps, headroom, and obstructions
   for (const route of area.routes) {
+    const groups = {
+      steps: stepIssues,
+      gaps: gapIssues,
+      headroom: headroomIssues,
+      obstruction: obstructionIssues,
+    };
+    const counts = Object.entries(groups).map(([category, issues]) => ({
+      category,
+      issues,
+      start: issues.length,
+    }));
     const opened = new Set<string>();
     let active = activeBoxes(expanded, opened);
     let gapStart: Vec3 | null = null;
@@ -531,6 +558,13 @@ function checkRoutesAndGeometry(
         `${route.id}: unclosed ${gapDist.toFixed(1)} m gap at route end near [${Math.round(end[0])},${Math.round(end[1])},${Math.round(end[2])}]`,
       );
     }
+    routes.push({
+      id: route.id,
+      opened: [...opened],
+      problems: Object.fromEntries(
+        counts.filter((g) => g.issues.length > g.start).map((g) => [g.category, g.issues[g.start]]),
+      ),
+    });
   }
 
   const checks: CheckResult[] = [
@@ -570,7 +604,7 @@ function checkRoutesAndGeometry(
       ok: obstructionIssues.length === 0,
     },
   ];
-  return checks.map((c) => ({ ...c, focus: focus[c.category] }));
+  return { routes, checks: checks.map((c) => ({ ...c, focus: focus[c.category] })) };
 }
 
 function checkCoplanarOverlaps(expanded: ExpandedArea): CheckResult {
@@ -633,10 +667,11 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
   const player: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
   const expanded = expandArea(area);
   const pacing = checkPacing(area, expanded, player);
+  const traversal = checkRoutesAndGeometry(area, expanded, player);
   const checks: CheckResult[] = [
     ...checkSightlines(area, expanded, player),
     ...pacing.checks,
-    ...checkRoutesAndGeometry(area, expanded, player),
+    ...traversal.checks,
     checkCoplanarOverlaps(expanded),
   ];
   const errors = connectionErrors(area);
@@ -670,6 +705,7 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
   }
   return {
     areaId: area.id,
+    routes: traversal.routes,
     profile: pacing.profile,
     ok: checks.every((c) => c.ok),
     player,

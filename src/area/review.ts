@@ -1,13 +1,16 @@
+import { analyzeDesign } from "./design.ts";
 import { locateOnRoute, type CheckReport } from "./checks.ts";
 import { connectionErrors, connectionOverlay } from "./connections.ts";
 import { expandArea } from "./expand.ts";
-import type { Area, ExpandedArea, PlayerSpec } from "./types.ts";
+import type { Area, ExpandedArea, PlayerSpec, Vec3 } from "./types.ts";
 
 export interface ReviewItem {
   rule: string;
   subject: string;
   prompt: string;
   stopId?: string;
+  look?: Vec3;
+  point?: Vec3;
   source: "check" | "candidate" | "playtest";
 }
 
@@ -68,6 +71,10 @@ function bridgeBypasses(area: Area, expanded: ExpandedArea, player: PlayerSpec):
 
 /** Keep human judgement and experimental rules out of the pass/fail contract. */
 export function reviewItems(area: Area, report: CheckReport): ReviewItem[] {
+  return reviewArea(area, report).items;
+}
+
+export function reviewArea(area: Area, report: CheckReport) {
   const items: ReviewItem[] = report.checks
     .filter((c) => !c.ok)
     .map((c) => ({
@@ -75,11 +82,12 @@ export function reviewItems(area: Area, report: CheckReport): ReviewItem[] {
       rule: c.id.split(":")[0] === "sight" ? "sightline" : c.id,
       subject: c.id,
       prompt: c.label + " · " + c.detail,
-      stopId: c.focus && "stopId" in c.focus ? c.focus.stopId : undefined,
+      ...c.focus,
     }));
   const main = area.routes.find((r) => r.kind === "main");
   const expanded = expandArea(area);
-  items.push(...bridgeBypasses(area, expanded, report.player));
+  const { items: design, branches, landmarks } = analyzeDesign(area, expanded, report);
+  items.push(...bridgeBypasses(area, expanded, report.player), ...design);
   if (!main || main.points.length < 2 || area.routes.filter((r) => r.kind === "main").length !== 1)
     items.push({
       source: "candidate",
@@ -179,5 +187,5 @@ export function reviewItems(area: Area, report: CheckReport): ReviewItem[] {
     prompt:
       "In the game, walk the main route and detours. Record the map, build and any mismatch at jumps, landings or switches.",
   });
-  return items;
+  return { items, branches, landmarks };
 }

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 type Decision = { verdict: string; evidence: string };
-type Answers = Record<number, Decision>;
+type Answers = Record<string, Decision>;
 
 interface Props {
   game: string;
@@ -34,7 +34,7 @@ function ReviewForm({
   revision,
 }: Props & { revision: string }) {
   const items = useMemo(() => reviewItems(area, report), [area, report]);
-  const storageKey = "blockout.review.v1:" + game + ":" + area.id;
+  const storageKey = "blockout.review.v2:" + game + ":" + area.id;
   const [answers, setAnswers] = useState<Answers>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) ?? "null");
@@ -45,8 +45,8 @@ function ReviewForm({
     return {};
   });
   const [unsaved, setUnsaved] = useState(false);
-  function update(index: number, decision: Decision) {
-    const next = { ...answers, [index]: decision };
+  function update(key: string, decision: Decision) {
+    const next = { ...answers, [key]: decision };
     setAnswers(next);
     try {
       localStorage.setItem(storageKey, JSON.stringify({ revision, answers: next }));
@@ -55,10 +55,12 @@ function ReviewForm({
       setUnsaved(true);
     }
   }
+  // New rules can insert rows into a review of an unchanged sketch.
+  const keys = items.map((item) => JSON.stringify(item));
   const rows = items.map((item, i) => ({
     ...item,
-    verdict: answers[i]?.verdict || "pending",
-    evidence: answers[i]?.evidence?.trim() || "",
+    verdict: answers[keys[i]]?.verdict || "pending",
+    evidence: answers[keys[i]]?.evidence?.trim() || "",
   }));
   const pending = rows.filter((r) => r.verdict === "pending" || !r.evidence).length;
   function download(reviewedAt: string) {
@@ -91,7 +93,7 @@ function ReviewForm({
       </p>
       {rows.map((row, i) => (
         <div
-          key={row.rule + ":" + row.subject}
+          key={keys[i]}
           className="grid items-center gap-3 border-t border-border py-3 md:grid-cols-2"
         >
           <div className="text-sm">
@@ -115,9 +117,9 @@ function ReviewForm({
               className="rounded-md border border-input bg-background px-2 text-sm"
               value={row.verdict}
               onChange={(e) =>
-                update(i, {
-                  ...answers[i],
-                  evidence: answers[i]?.evidence ?? "",
+                update(keys[i], {
+                  ...answers[keys[i]],
+                  evidence: answers[keys[i]]?.evidence ?? "",
                   verdict: e.target.value,
                 })
               }
@@ -132,8 +134,8 @@ function ReviewForm({
               className="min-w-40 flex-1"
               aria-label={"Evidence for " + row.rule + " " + row.subject}
               placeholder="Observation or spot note ID"
-              value={answers[i]?.evidence ?? ""}
-              onChange={(e) => update(i, { verdict: row.verdict, evidence: e.target.value })}
+              value={answers[keys[i]]?.evidence ?? ""}
+              onChange={(e) => update(keys[i], { verdict: row.verdict, evidence: e.target.value })}
             />
           </div>
         </div>

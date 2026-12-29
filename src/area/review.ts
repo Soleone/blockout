@@ -1,4 +1,5 @@
 import { locateOnRoute, type CheckReport } from "./checks.ts";
+import { connectionErrors, connectionOverlay } from "./connections.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, ExpandedArea, PlayerSpec } from "./types.ts";
 
@@ -86,10 +87,37 @@ export function reviewItems(area: Area, report: CheckReport): ReviewItem[] {
       subject: area.id,
       prompt: "The tour needs one main route with at least two points.",
     });
+  if (area.exits?.length && !connectionErrors(area).length) {
+    for (const exit of connectionOverlay(area).exits) {
+      if (exit.status !== "Conflicting" && exit.status !== "Unverified") continue;
+      items.push({
+        source: "candidate",
+        rule: "exit.connection",
+        subject: exit.id,
+        prompt:
+          exit.status === "Conflicting"
+            ? exit.id +
+              " conflicts with " +
+              exit.to +
+              ". Check sill alignment, dimensions, facing and the return link."
+            : exit.id +
+              " → " +
+              exit.to +
+              " cannot be verified. Check the entry and refresh the BuildYard context.",
+      });
+    }
+  }
+  let start: Area["stops"][number] | undefined;
+  let firstDistance = Infinity;
   for (const stop of area.stops) {
     const route = stop.route ? area.routes.find((r) => r.id === stop.route) : main;
     const target = { subject: stop.id, stopId: stop.id };
-    if (!route || !locateOnRoute(route, stop.at, area.interactives, expanded))
+    const location = route && locateOnRoute(route, stop.at, area.interactives, expanded);
+    if (route === main && location && location.rawDist < firstDistance) {
+      start = stop;
+      firstDistance = location.rawDist;
+    }
+    if (!location)
       items.push({
         ...target,
         source: "candidate",
@@ -128,7 +156,6 @@ export function reviewItems(area: Area, report: CheckReport): ReviewItem[] {
         prompt: item.id + " points to " + item.opens + " without open and closed geometry.",
       });
   }
-  const start = area.stops.find((s) => !s.route || s.route === main?.id);
   if (!start?.sees?.length)
     items.push({
       source: "candidate",

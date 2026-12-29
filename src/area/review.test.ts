@@ -120,3 +120,17 @@ test("area.project: convert only declared dimensions and compare full project pa
   expect(localProjectsUrl("http://127.0.0.1:4318").pathname).toBe("/api/projects");
   expect(() => localProjectsUrl("http://example.com")).toThrow();
 });
+
+test("area.review: opening feedback follows the first reachable tour stop in route order", () => {
+  const area = hall();
+  area.stops = [8, -4, 1].map((x) => ({
+    id: String(x),
+    name: String(x),
+    text: "",
+    at: [x, 0, 0],
+    look: [0, 0, 0],
+  }));
+  const rows = reviewItems(area, checkArea(area));
+  expect(rows.find((row) => row.rule === "opening.read")?.stopId).toBe("1");
+  expect(rows.find((row) => row.rule === "stop.route")?.stopId).toBe("-4");
+});

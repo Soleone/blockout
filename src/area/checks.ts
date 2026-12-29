@@ -623,9 +623,8 @@ function checkCoplanarOverlaps(expanded: ExpandedArea): CheckResult {
     detail:
       issues.length === 0
         ? "No overlapping coplanar faces"
-        : issues.length === 1
-          ? issues[0]
-          : `${issues[0]} (+${issues.length - 1} more)`,
+        : issues.slice(0, 5).join(". ") +
+          (issues.length > 5 ? ` (+${issues.length - 5} more)` : ""),
     ok: issues.length === 0,
   };
 }
@@ -642,17 +641,28 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
   ];
   const errors = connectionErrors(area);
   if (area.exits || errors.length) {
+    let focus: CheckResult["focus"];
     if (!errors.length) {
       for (const exit of area.exits ?? []) {
+        if (exit.width < player.radius * 2 || exit.height < player.height) {
+          errors.push(
+            `${exit.id} is ${exit.width} × ${exit.height} m. Player needs ${player.radius * 2} × ${player.height} m`,
+          );
+          focus ??= { point: exit.at };
+        }
         const blocker = expanded.boxes.find(
           (box) => box.state !== "open" && !fitsAperture(exit, box.bounds),
         );
-        if (blocker) errors.push(exit.id + " is obstructed by " + blocker.pieceId);
+        if (blocker) {
+          errors.push(exit.id + " is obstructed by " + blocker.pieceId);
+          focus ??= { point: exit.at };
+        }
       }
     }
     checks.push({
       id: "geo:exits",
       label: "Named exits",
+      focus,
       ok: !errors.length,
       category: "obstruction",
       detail: errors.join(". ") || "Declared exit apertures are clear",

@@ -52,9 +52,14 @@ export function SharePopover() {
       <PopoverContent align="end" className="w-80">
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="mp-name">Your name</Label>
+            <Label htmlFor="mp-alias">Your name</Label>
             <Input
-              id="mp-name"
+              id="mp-alias"
+              name="mp-alias"
+              autoComplete="off"
+              data-1p-ignore
+              data-lpignore="true"
+              spellCheck={false}
               value={mp.displayName}
               onChange={(e) => mp.setDisplayName(e.target.value)}
               placeholder="Director"

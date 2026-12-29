@@ -1,4 +1,5 @@
 import { parseArgs } from "node:util";
+import { registerFactoryProvider } from "./factoryBlueprints.ts";
 import { startServer } from "./index.ts";
 
 const help = `Usage:
@@ -41,6 +42,8 @@ const running = await startServer({
     ? () => console.log(JSON.stringify({ checkForUpdates: true }))
     : undefined,
 });
+
+registerFactoryProvider(running.url);
 
 if (desktop) {
   console.log(JSON.stringify({ url: running.url }));

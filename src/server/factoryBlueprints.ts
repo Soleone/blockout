@@ -1,7 +1,25 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { AppPaths } from "../workspace/paths.ts";
+
+export function registerFactoryProvider(url: string): void {
+  try {
+    const dir = join(
+      process.env.XDG_CONFIG_HOME || join(homedir(), ".config"),
+      "factory",
+      "providers.d",
+    );
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "blockout.json"),
+      `${JSON.stringify({ id: "blockout", url }, null, 2)}\n`,
+    );
+  } catch {
+    /* best effort */
+  }
+}
 
 interface BlueprintParameter {
   label: string;

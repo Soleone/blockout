@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AreaNote } from "@/annotations/types.ts";
 
 const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 
@@ -134,8 +135,11 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     action: z.enum([
       "save_notes",
       "save_area",
+      "level_keep",
       "story_update",
       "story_change_draft",
+      "story_pick",
+      "story_unpick",
       "story_duplicate",
       "story_expand_beat",
       "story_link_level",
@@ -209,4 +213,25 @@ export function canPerformMutation(
 ): boolean {
   if (action === "save_notes") return true;
   return permissions.canEdit;
+}
+
+/** Stamps new guest notes with their author and blocks deleting notes authored by others. */
+export function validateGuestNotesUpdate(
+  existing: AreaNote[],
+  incoming: AreaNote[],
+  guestAuthor: string,
+): { ok: true; notes: AreaNote[] } | { ok: false; error: string } {
+  const incomingIds = new Set(incoming.map((n) => n.id));
+  for (const prev of existing) {
+    if (!incomingIds.has(prev.id) && prev.author !== guestAuthor) {
+      return { ok: false, error: "Guests can only delete their own notes" };
+    }
+  }
+  const existingById = new Map(existing.map((n) => [n.id, n]));
+  const notes = incoming.map((note) => {
+    const prev = existingById.get(note.id);
+    if (!prev) return { ...note, author: guestAuthor };
+    return prev.author ? { ...note, author: prev.author } : note;
+  });
+  return { ok: true, notes };
 }

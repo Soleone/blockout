@@ -79,6 +79,7 @@ function LevelOverview({
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const { mode: mpMode } = useMultiplayer();
   const storiesById = new Map(stories.map((s) => [s.id, s]));
 
   useHotkey({
@@ -86,6 +87,7 @@ function LevelOverview({
     shortcut: "n",
     label: "New level",
     group: "3D Viewer",
+    enabled: mpMode !== "guest",
     handler: () => setCreating((v) => !v),
   });
 
@@ -125,12 +127,14 @@ function LevelOverview({
             in to iterate in full screen with spot notes.
           </p>
         </div>
-        <HotkeyTooltip label="New level" shortcut="n">
-          <Button size="sm" onClick={() => setCreating((v) => !v)}>
-            <Plus data-icon="inline-start" />
-            New level
-          </Button>
-        </HotkeyTooltip>
+        {mpMode !== "guest" ? (
+          <HotkeyTooltip label="New level" shortcut="n">
+            <Button size="sm" onClick={() => setCreating((v) => !v)}>
+              <Plus data-icon="inline-start" />
+              New level
+            </Button>
+          </HotkeyTooltip>
+        ) : null}
       </header>
 
       {creating ? (
@@ -313,6 +317,9 @@ export function LevelsPage({
   const mp = useMultiplayer();
   const {
     mode: mpMode,
+    displayName,
+    myPermissions,
+    requestAccess,
     fetchRemoteResource,
     publishPresence,
     syncVersion,
@@ -320,6 +327,7 @@ export function LevelsPage({
     latestJumpCamera,
     sendMutation,
   } = mp;
+  const canEdit = mpMode !== "guest" || myPermissions.canEdit;
   const [notes, setNotes] = useState<AreaNote[]>([]);
   const [storageMode, setStorageMode] = useState<StorageMode>("browser");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
@@ -629,20 +637,25 @@ export function LevelsPage({
 
     const id = nextNoteId(notes);
     let beforeImage: string | undefined;
-    try {
-      beforeImage = await saveNoteImage(
-        area.id,
-        `${id}-before.png`,
-        draftPick.beforeImage,
-        storageMode,
-      );
-    } catch {
+    if (mpMode === "guest") {
       beforeImage = draftPick.beforeImage;
+    } else {
+      try {
+        beforeImage = await saveNoteImage(
+          area.id,
+          `${id}-before.png`,
+          draftPick.beforeImage,
+          storageMode,
+        );
+      } catch {
+        beforeImage = draftPick.beforeImage;
+      }
     }
 
     const created: AreaNote = {
       id,
       createdAt: new Date().toISOString(),
+      ...(mpMode === "guest" ? { author: displayName.trim() || "Guest" } : {}),
       text,
       status: "open",
       point: draftPick.point,
@@ -758,7 +771,14 @@ export function LevelsPage({
     if (!level || !targetId || busyAction) return;
     setBusyAction(true);
     try {
-      const result = await duplicateLevelVariant(game.id, level.id, targetId);
+      const result =
+        mpMode === "guest"
+          ? await sendMutation<{ games: Game[]; variantId: string }>(
+              "level_duplicate_variant",
+              targetId,
+              { gameId: game.id, levelId: level.id, sourceVariantId: targetId },
+            )
+          : await duplicateLevelVariant(game.id, level.id, targetId);
       onGamesChange(result.games);
       setLoadError(null);
       onNavigate({
@@ -824,7 +844,7 @@ export function LevelsPage({
                   <InlineEdit
                     value={level.title}
                     required
-                    disabled={busyAction}
+                    disabled={busyAction || !canEdit}
                     ariaLabel="Edit level title"
                     onSave={(title) => void handleUpdateLevel({ title })}
                   />
@@ -839,7 +859,7 @@ export function LevelsPage({
                 <InlineEdit
                   value={level.brief ?? ""}
                   multiline
-                  disabled={busyAction}
+                  disabled={busyAction || !canEdit}
                   placeholder="Add a description..."
                   ariaLabel="Edit level description"
                   onSave={(brief) => void handleUpdateLevel({ brief })}
@@ -868,11 +888,20 @@ export function LevelsPage({
               void handleOpenFile(e);
             }}
           />
-          {level && !compareMode && area && area.id === activeVariantId && (
-            <Button size="sm" disabled={!!draftPick} onClick={() => setEditing(true)}>
-              Edit pieces
-            </Button>
-          )}
+          {level &&
+            !compareMode &&
+            area &&
+            area.id === activeVariantId &&
+            (canEdit ? (
+              <Button size="sm" disabled={!!draftPick} onClick={() => setEditing(true)}>
+                Edit pieces
+              </Button>
+            ) : (
+              <Button size="sm" variant="outline" onClick={() => requestAccess("edit")}>
+                <Lock data-icon="inline-start" />
+                Request edit access
+              </Button>
+            ))}
           {level ? (
             <VariantMenu
               variants={level.variants}

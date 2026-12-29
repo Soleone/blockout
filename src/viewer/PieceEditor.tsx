@@ -6,6 +6,7 @@ import { checkArea } from "@/area/checks.ts";
 import type { Area, Bounds, Piece, Vec3 } from "@/area/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { keepSketch } from "@/workspace/api.ts";
 import { gamePlayer, type Game } from "@/workspace/types.ts";
 import {
@@ -116,6 +117,7 @@ export function PieceEditor({
   onClose: () => void;
   onSave: (games: Game[], variantId: string) => void;
 }) {
+  const { mode: mpMode, sendMutation } = useMultiplayer();
   const draftKey = JSON.stringify(["piece-editor", game.id, levelId, source.id]);
   const [draft] = useState(() => readDraft(draftKey, source));
   const [history, setHistory] = useState(() =>
@@ -276,7 +278,18 @@ export function PieceEditor({
     if (!index || saving || !title.trim()) return;
     setSaving(true);
     try {
-      const result = await keepSketch(game.id, levelId, { ...area, title: title.trim() });
+      const nextArea = { ...area, title: title.trim() };
+      const result =
+        mpMode === "guest"
+          ? await (async () => {
+              const { id: _id, ...sketch } = nextArea;
+              return sendMutation<{ games: Game[]; levelId: string; variantId: string }>(
+                "level_keep",
+                source.id,
+                { gameId: game.id, levelId, sketch },
+              );
+            })()
+          : await keepSketch(game.id, levelId, nextArea);
       clearDraft();
       onSave(result.games, result.variantId);
     } catch (e) {

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
 import { gamePlayer, type Game, type LevelVariant } from "@/workspace/types.ts";
@@ -62,21 +63,29 @@ function CompareCard({
   const syncStop = useEffectEvent(onStop);
   const stageRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<AreaViewer | null>(null);
+  const { mode: mpMode, fetchRemoteResource, syncVersion } = useMultiplayer();
 
   useEffect(() => {
     if (preview) return;
     let cancelled = false;
-    void Promise.all([loadAreaById(variant.id), loadNotes(variant.id)]).then(
-      ([loaded, notesResult]) => {
-        if (cancelled) return;
-        setArea(loaded);
-        setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done"));
-      },
-    );
+    const loadPair =
+      mpMode === "guest"
+        ? Promise.all([
+            fetchRemoteResource<Area>("area", variant.id).catch(() => loadAreaById(variant.id)),
+            fetchRemoteResource<{ areaId: string; notes: AreaNote[] }>("notes", variant.id)
+              .then((notesFile) => ({ notesFile }))
+              .catch(() => ({ notesFile: { areaId: variant.id, notes: [] as AreaNote[] } })),
+          ])
+        : Promise.all([loadAreaById(variant.id), loadNotes(variant.id)]);
+    void loadPair.then(([loaded, notesResult]) => {
+      if (cancelled) return;
+      setArea(loaded);
+      setOpenNotes(notesResult.notesFile.notes.filter((n) => n.status !== "done"));
+    });
     return () => {
       cancelled = true;
     };
-  }, [variant.id, preview]);
+  }, [variant.id, preview, mpMode, fetchRemoteResource, syncVersion]);
 
   const report = useMemo(() => (area ? checkArea(area, gamePlayer(player)) : null), [area, player]);
 

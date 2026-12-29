@@ -44,12 +44,14 @@ function StoryOverview({
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const { mode: mpMode } = useMultiplayer();
 
   useHotkey({
     id: "story.new",
     shortcut: "n",
     label: "New storyboard",
     group: "Storyboard",
+    enabled: mpMode !== "guest",
     handler: () => setCreating((v) => !v),
   });
 
@@ -104,12 +106,14 @@ function StoryOverview({
             in to work on in full screen.
           </p>
         </div>
-        <HotkeyTooltip label="New storyboard" shortcut="n">
-          <Button size="sm" onClick={() => setCreating((v) => !v)}>
-            <Plus data-icon="inline-start" />
-            New storyboard
-          </Button>
-        </HotkeyTooltip>
+        {mpMode !== "guest" ? (
+          <HotkeyTooltip label="New storyboard" shortcut="n">
+            <Button size="sm" onClick={() => setCreating((v) => !v)}>
+              <Plus data-icon="inline-start" />
+              New storyboard
+            </Button>
+          </HotkeyTooltip>
+        ) : null}
       </header>
 
       {creating ? (
@@ -248,7 +252,15 @@ export function StoryPage({
   const [open, setOpen] = useState<OpenStory>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
-  const { mode: mpMode, fetchRemoteResource, syncVersion } = useMultiplayer();
+  const {
+    mode: mpMode,
+    myPermissions,
+    requestAccess,
+    fetchRemoteResource,
+    sendMutation,
+    syncVersion,
+  } = useMultiplayer();
+  const canEdit = mpMode !== "guest" || myPermissions.canEdit;
   const id = route.storyId;
 
   useEffect(() => {
@@ -270,14 +282,20 @@ export function StoryPage({
 
   const loadedStory = open && open.story.id === id ? open : undefined;
 
+  function doUndo(storyId: string) {
+    return mpMode === "guest"
+      ? sendMutation<OpenStory>("story_undo", storyId, {})
+      : undoStory(storyId);
+  }
+
   useHotkey({
     id: "story.undo",
     shortcut: "mod+z",
     label: "Undo storyboard change",
     group: "Storyboard",
-    enabled: Boolean(loadedStory?.canUndo && !busy),
+    enabled: Boolean(loadedStory?.canUndo && !busy && canEdit),
     handler: () => {
-      if (loadedStory) void run(undoStory(loadedStory.story.id));
+      if (loadedStory) void run(doUndo(loadedStory.story.id));
     },
   });
 
@@ -310,10 +328,59 @@ export function StoryPage({
     }
   }
 
+  const doUpdateMeta = (storyId: string, edit: { title?: string; brief?: string }) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_update", storyId, edit)
+      : updateStoryMeta(storyId, edit);
+
+  const doUpdateDraft = (
+    storyId: string,
+    draftId: string,
+    edit: {
+      title?: string;
+      idea?: string;
+      moments?: { id: string; title?: string; text?: string }[];
+    },
+  ) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_change_draft", storyId, { draft: draftId, ...edit })
+      : updateDraft(storyId, draftId, edit);
+
+  const doPickDraft = (storyId: string, draftId: string) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_pick", storyId, { draft: draftId })
+      : pickDraft(storyId, draftId);
+
+  const doUnpickDraft = (storyId: string) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_unpick", storyId, {})
+      : unpickDraft(storyId);
+
+  const doLinkLevel = (
+    storyId: string,
+    gameId: string,
+    draftId: string,
+    moment: string,
+    level: string,
+  ) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_link_level", storyId, {
+          gameId,
+          draft: draftId,
+          moment,
+          level,
+        })
+      : linkLevel(storyId, gameId, draftId, moment, level);
+
   async function handleDuplicate(storyId: string, variantId: string) {
     setBusy(true);
     try {
-      const result = await duplicateDraft(storyId, variantId);
+      const result =
+        mpMode === "guest"
+          ? await sendMutation<OpenStory & { variantId: string }>("story_duplicate", storyId, {
+              draft: variantId,
+            })
+          : await duplicateDraft(storyId, variantId);
       setOpen({ story: result.story, canUndo: result.canUndo });
       setFailure(undefined);
       onStoriesChange();
@@ -333,7 +400,14 @@ export function StoryPage({
   async function handleExpandBeat(storyId: string, draftId: string, beatId: string) {
     setBusy(true);
     try {
-      const { childId } = await expandBeat(storyId, draftId, beatId, game.id);
+      const { childId } =
+        mpMode === "guest"
+          ? await sendMutation<{ childId: string }>("story_expand_beat", storyId, {
+              draft: draftId,
+              beatId,
+              gameId: game.id,
+            })
+          : await expandBeat(storyId, draftId, beatId, game.id);
       setFailure(undefined);
       onStoriesChange();
       onNavigate({
@@ -380,9 +454,9 @@ export function StoryPage({
               <InlineEdit
                 value={story.title}
                 required
-                disabled={busy}
+                disabled={busy || !canEdit}
                 ariaLabel="Edit storyboard title"
-                onSave={(title) => void run(updateStoryMeta(story.id, { title }))}
+                onSave={(title) => void run(doUpdateMeta(story.id, { title }))}
               />
             </h1>
             {compareMode ? <Badge variant="outline">Compare variants</Badge> : null}
@@ -391,21 +465,27 @@ export function StoryPage({
             <InlineEdit
               value={story.brief}
               multiline
-              disabled={busy}
+              disabled={busy || !canEdit}
               placeholder="Add a description..."
               ariaLabel="Edit storyboard description"
-              onSave={(brief) => void run(updateStoryMeta(story.id, { brief }))}
+              onSave={(brief) => void run(doUpdateMeta(story.id, { brief }))}
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!canEdit ? (
+            <Button variant="outline" size="sm" onClick={() => requestAccess("edit")}>
+              <Lock data-icon="inline-start" />
+              Request edit access
+            </Button>
+          ) : null}
           <HotkeyTooltip label="Undo last change" shortcut="mod+z">
             <Button
               variant="outline"
               size="sm"
-              disabled={!canUndo || busy}
-              onClick={() => void run(undoStory(story.id))}
+              disabled={!canUndo || busy || !canEdit}
+              onClick={() => void run(doUndo(story.id))}
             >
               <Undo2 data-icon="inline-start" />
               Undo
@@ -416,12 +496,14 @@ export function StoryPage({
             activeId={draft?.id}
             pickedId={story.picked}
             compareMode={compareMode}
-            busy={busy}
+            busy={busy || !canEdit}
             onSelect={(variantId) => show(variantId)}
             onCompare={() => show(undefined, undefined, true)}
-            onPick={(variantId) => void run(pickDraft(story.id, variantId), () => show(variantId))}
+            onPick={(variantId) =>
+              void run(doPickDraft(story.id, variantId), () => show(variantId))
+            }
             onUnpick={() =>
-              void run(unpickDraft(story.id), (next) =>
+              void run(doUnpickDraft(story.id), (next) =>
                 show(undefined, undefined, next.story.drafts.length > 1),
               )
             }
@@ -435,28 +517,28 @@ export function StoryPage({
           draft={draft}
           tags={story.tags}
           selected={route.momentId}
-          busy={busy}
+          busy={busy || !canEdit}
           onSelect={(momentId) => show(draft.id, momentId)}
           levels={game.levels}
           onLinkLevel={(moment, level) =>
-            void run(linkLevel(story.id, game.id, draft.id, moment, level))
+            void run(doLinkLevel(story.id, game.id, draft.id, moment, level))
           }
           onOpenLevel={onOpenLevel}
           onOpenSubStory={(childId) =>
             onNavigate({ game: game.id, section: "stories", storyId: childId })
           }
           onExpandBeat={(beatId) => void handleExpandBeat(story.id, draft.id, beatId)}
-          onEditDraft={(edit) => void run(updateDraft(story.id, draft.id, edit))}
+          onEditDraft={(edit) => void run(doUpdateDraft(story.id, draft.id, edit))}
           onEditBeat={(beatId, edit) =>
-            void run(updateDraft(story.id, draft.id, { moments: [{ id: beatId, ...edit }] }))
+            void run(doUpdateDraft(story.id, draft.id, { moments: [{ id: beatId, ...edit }] }))
           }
         />
       ) : (
         <Variants
           story={story}
-          busy={busy}
+          busy={busy || !canEdit}
           onOpen={(each) => show(each)}
-          onPick={(each) => void run(pickDraft(story.id, each), () => show(each))}
+          onPick={(each) => void run(doPickDraft(story.id, each), () => show(each))}
         />
       )}
       <Notes story={story} />

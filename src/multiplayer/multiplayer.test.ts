@@ -11,6 +11,7 @@ import {
   parseInviteHash,
   parsePeerMessage,
   randomToken,
+  validateGuestNotesUpdate,
 } from "./protocol.ts";
 
 describe("multiplayer and history", () => {
@@ -68,9 +69,44 @@ describe("multiplayer and history", () => {
 
     expect(canPerformMutation(reviewOnly, "save_notes")).toBe(true);
     expect(canPerformMutation(reviewOnly, "save_area")).toBe(false);
+    expect(canPerformMutation(reviewOnly, "level_keep")).toBe(false);
     expect(canPerformMutation(reviewOnly, "story_change_draft")).toBe(false);
+    expect(canPerformMutation(reviewOnly, "story_pick")).toBe(false);
     expect(canPerformMutation(editor, "save_area")).toBe(true);
+    expect(canPerformMutation(editor, "level_keep")).toBe(true);
     expect(canPerformMutation(editor, "story_change_draft")).toBe(true);
+    expect(canPerformMutation(editor, "story_pick")).toBe(true);
+
+    const baseNote = {
+      id: "n-1",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      author: "Host",
+      text: "Widen this bridge",
+      status: "open" as const,
+      point: [0, 0, 0] as [number, number, number],
+      camera: {
+        mode: "above" as const,
+        position: [0, 10, 10] as [number, number, number],
+        lookAt: [0, 0, 0] as [number, number, number],
+      },
+    };
+    const guestNote = { ...baseNote, id: "n-2", author: undefined, text: "Nice sightline" };
+
+    // Adding a guest note stamps the guest's author name.
+    const added = validateGuestNotesUpdate([baseNote], [baseNote, guestNote], "Alex");
+    expect(added.ok).toBe(true);
+    if (added.ok) {
+      expect(added.notes.find((n) => n.id === "n-2")?.author).toBe("Alex");
+    }
+
+    // Deleting someone else's note is rejected.
+    const deletedHost = validateGuestNotesUpdate([baseNote], [], "Alex");
+    expect(deletedHost.ok).toBe(false);
+
+    // Deleting the guest's own note succeeds.
+    const ownNote = { ...guestNote, author: "Alex" };
+    const deletedOwn = validateGuestNotesUpdate([baseNote, ownNote], [baseNote], "Alex");
+    expect(deletedOwn.ok).toBe(true);
   });
 
   test("multiplayer.agent_gating: prompt requests require explicit agent permission to bypass approval", () => {

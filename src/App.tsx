@@ -134,11 +134,13 @@ export function App() {
   const [gamesOpen, setGamesOpen] = useState(false);
   const [globalPalette, setGlobalPalette] = useState<Palette>({});
   const [agentHandle, setAgentHandle] = useState("agent");
+  const [isRemoteSession, setIsRemoteSession] = useState(false);
   /** Counts agent edits so open pages refresh. */
   const [changes, setChanges] = useState(0);
   const tabRoutesRef = useRef<SectionRouteMemory>({});
 
   useEffect(() => {
+    if (isRemoteSession) return;
     let active = true;
     void loadGlobalPalette().then(
       (palette) => active && setGlobalPalette(palette),
@@ -160,9 +162,10 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [changes]);
+  }, [changes, isRemoteSession]);
 
   useEffect(() => {
+    if (isRemoteSession) return;
     let active = true;
     listStories().then(
       (list) => active && setStories(list),
@@ -171,7 +174,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [changes]);
+  }, [changes, isRemoteSession]);
 
   const navigate = useCallback((next: AppRoute, replace = false) => {
     setRoute(next);
@@ -291,6 +294,7 @@ export function App() {
 
   const handleRemoteGame = useCallback(
     (game: Game, remoteStories: StorySummary[], palette: Palette, handle: string) => {
+      setIsRemoteSession(true);
       setGames([game]);
       setStories(remoteStories);
       setGlobalPalette(palette);
@@ -307,6 +311,11 @@ export function App() {
     [],
   );
 
+  const handleLeaveRemoteGame = useCallback(() => {
+    setIsRemoteSession(false);
+    setChanges((count) => count + 1);
+  }, []);
+
   return (
     <TooltipProvider delay={250}>
       <HotkeysProvider>
@@ -318,6 +327,7 @@ export function App() {
           route={route}
           onNavigate={navigate}
           onRemoteGame={handleRemoteGame}
+          onLeaveRemoteGame={handleLeaveRemoteGame}
           onRemoteAgentEvent={follow}
           onBumpChanges={bumpChanges}
         >

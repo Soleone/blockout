@@ -8,6 +8,7 @@ import {
   useRef,
   useState,
 } from "react";
+import type { AreaNote, NotesFile } from "@/annotations/types.ts";
 import type { Palette } from "@/story/palette.ts";
 import type { StoryEvent, StorySummary } from "@/story/types.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
@@ -23,6 +24,7 @@ import {
   type PeerPresence,
   parseInviteHash,
   randomToken,
+  validateGuestNotesUpdate,
 } from "./protocol.ts";
 import { connectRoom, type RoomTransport } from "./transport.ts";
 
@@ -143,6 +145,7 @@ interface ProviderProps {
     palette: Palette,
     agentHandle: string,
   ) => void;
+  onLeaveRemoteGame: () => void;
   onRemoteAgentEvent: (event: StoryEvent) => void;
   onBumpChanges: () => void;
   children: ReactNode;
@@ -156,6 +159,7 @@ export function MultiplayerProvider({
   route,
   onNavigate,
   onRemoteGame,
+  onLeaveRemoteGame,
   onRemoteAgentEvent,
   onBumpChanges,
   children,
@@ -271,6 +275,7 @@ export function MultiplayerProvider({
       action: Extract<PeerMessage, { type: "mutate" }>["action"],
       targetId: string,
       payload: unknown,
+      isGuest = false,
     ): Promise<{
       data: unknown;
       summary: string;
@@ -282,14 +287,30 @@ export function MultiplayerProvider({
 
       switch (action) {
         case "save_notes": {
+          let nextPayload = payload as NotesFile;
+          if (isGuest) {
+            const existingRes = await fetch(`/api/notes/${encodeURIComponent(targetId)}`, {
+              cache: "no-store",
+            });
+            const existingNotes: AreaNote[] = existingRes.ok
+              ? (((await existingRes.json()) as NotesFile).notes ?? [])
+              : [];
+            const checked = validateGuestNotesUpdate(
+              existingNotes,
+              nextPayload.notes ?? [],
+              author,
+            );
+            if (!checked.ok) throw new Error(checked.error);
+            nextPayload = { areaId: targetId, notes: checked.notes };
+          }
           const summary = "Updated notes";
           const res = await fetch(`/api/notes/${encodeURIComponent(targetId)}?${qs(summary)}`, {
             method: "PUT",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify(payload),
+            body: JSON.stringify(nextPayload),
           });
           if (!res.ok) throw new Error(`Failed to save notes (${res.status})`);
-          return { data: payload, summary, syncKind: "notes", undoKind: "notes" };
+          return { data: nextPayload, summary, syncKind: "notes", undoKind: "notes" };
         }
         case "save_area": {
           const summary = "Edited level pieces";
@@ -301,8 +322,20 @@ export function MultiplayerProvider({
           if (!res.ok) throw new Error(`Failed to save level (${res.status})`);
           return { data: payload, summary, syncKind: "area", undoKind: "area" };
         }
+        case "level_keep": {
+          const res = await fetch("/api/level/keep", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const body = (await res.json()) as { error?: string };
+          if (!res.ok) throw new Error(body.error ?? `Save variant failed (${res.status})`);
+          return { data: body, summary: "Saved edited level variant", syncKind: "game" };
+        }
         case "story_update":
         case "story_change_draft":
+        case "story_pick":
+        case "story_unpick":
         case "story_duplicate":
         case "story_expand_beat":
         case "story_link_level":
@@ -310,6 +343,8 @@ export function MultiplayerProvider({
           const pathMap: Record<string, string> = {
             story_update: "/api/story/update",
             story_change_draft: "/api/story/change-draft",
+            story_pick: "/api/story/pick",
+            story_unpick: "/api/story/unpick",
             story_duplicate: "/api/story/duplicate",
             story_expand_beat: "/api/story/expand-beat",
             story_link_level: "/api/story/link-level",
@@ -496,6 +531,7 @@ export function MultiplayerProvider({
                 msg.action,
                 msg.targetId,
                 msg.payload,
+                true,
               );
               transport.sendMessage(
                 { type: "mutate_result", requestId: msg.requestId, ok: true, data: result.data },
@@ -604,6 +640,22 @@ export function MultiplayerProvider({
             return;
           }
           case "sync_update": {
+            if (msg.kind === "game" && msg.data && typeof msg.data === "object") {
+              const payload = msg.data as {
+                game?: Game;
+                stories?: StorySummary[];
+                globalPalette?: Palette;
+                agentHandle?: string;
+              };
+              if (payload.game) {
+                onRemoteGame(
+                  payload.game,
+                  payload.stories ?? storiesRef.current,
+                  payload.globalPalette ?? paletteRef.current,
+                  payload.agentHandle ?? agentHandleRef.current,
+                );
+              }
+            }
             setSyncVersion((v) => v + 1);
             onBumpChanges();
             return;
@@ -622,6 +674,7 @@ export function MultiplayerProvider({
   );
 
   const leaveSession = useCallback(() => {
+    const wasGuest = modeRef.current === "guest";
     transportRef.current?.leave();
     transportRef.current = null;
     hostPeerIdRef.current = null;
@@ -643,7 +696,8 @@ export function MultiplayerProvider({
     if (window.location.hash.includes("room=")) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
     }
-  }, []);
+    if (wasGuest) onLeaveRemoteGame();
+  }, [onLeaveRemoteGame]);
 
   const startHosting = useCallback(async () => {
     if (transportRef.current) leaveSession();
@@ -916,6 +970,21 @@ export function MultiplayerProvider({
   useEffect(() => {
     if (mode !== "solo") publishPresence();
   }, [mode, route, publishPresence]);
+
+  // Keep guests synced when the host's active game, stories, palette, or agent handle change.
+  useEffect(() => {
+    if (mode !== "host" || !transportRef.current) return;
+    transportRef.current.sendMessage({
+      type: "sync_update",
+      kind: "game",
+      data: {
+        game: activeGame,
+        stories,
+        globalPalette,
+        agentHandle,
+      },
+    });
+  }, [mode, activeGame, stories, globalPalette, agentHandle]);
 
   const publishAgentState = useCallback((state: unknown, event?: StoryEvent) => {
     latestAgentStateRef.current = state;

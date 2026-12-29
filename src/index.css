@@ -226,3 +226,9 @@
 .ld-kit-swatch {
   background-color: var(--kit-tint);
 }
+
+.ld-exit-badge {
+  max-width: calc(100% - 18px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

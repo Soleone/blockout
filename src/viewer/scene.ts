@@ -179,7 +179,7 @@ export function createAreaViewer(
       ),
     );
     const el = document.createElement("span");
-    el.className = "ld-badge";
+    el.className = "ld-badge ld-exit-badge";
     el.textContent = exit.id + " · " + exit.status;
     container.append(el);
     return { el, exit };
@@ -755,10 +755,18 @@ export function createAreaViewer(
       const projected = v3(exit.at)
         .add(new THREE.Vector3(0, exit.height, 0))
         .project(camera);
-      const visible = connections.visible && projected.z > -1 && projected.z < 1;
+      const visible =
+        connections.visible &&
+        projected.z > -1 &&
+        projected.z < 1 &&
+        Math.abs(projected.x) <= 1 &&
+        Math.abs(projected.y) <= 1;
       el.style.display = visible ? "" : "none";
-      if (visible)
-        el.style.transform = `translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      if (visible) {
+        const x = Math.max(0, Math.min(((projected.x + 1) / 2) * w, w - el.offsetWidth - 18));
+        const y = Math.max(12, Math.min(((1 - projected.y) / 2) * h, h - el.offsetHeight + 6));
+        el.style.transform = `translate(${x}px, ${y}px)`;
+      }
     }
 
     // Project stop pins

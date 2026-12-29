@@ -131,7 +131,7 @@ export function AgentDock({
         )
       }
       agent={
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
           <RoomOverlay
             composerTarget={composerTarget}
             onToggleTarget={() => setComposerTarget((prev) => (prev === "room" ? "agent" : "room"))}
@@ -147,43 +147,41 @@ export function AgentDock({
               })
             }
           />
-          <div className="min-h-0 flex-1">
-            <AgentPanel
-              messages={panelMessages(state.messages, busy)}
-              prompt={prompt}
-              onPromptChange={setPrompt}
-              busy={busy}
-              model={
-                state.model ?? {
-                  name: `${label(settings.agent)} ${settings.model ?? ""}`.trim(),
-                  thinking: settings.effort ?? "auto",
-                }
+          <AgentPanel
+            messages={panelMessages(state.messages, busy)}
+            prompt={prompt}
+            onPromptChange={setPrompt}
+            busy={busy}
+            model={
+              state.model ?? {
+                name: `${label(settings.agent)} ${settings.model ?? ""}`.trim(),
+                thinking: settings.effort ?? "auto",
               }
-              modelPicker={
-                mp.mode === "guest" ? undefined : (
-                  <ModelPicker
-                    engines={engines}
-                    settings={settings}
-                    onChange={(next) => void run(agent.configure(next))}
-                  />
-                )
-              }
-              error={failure ?? state.error}
-              placeholder={placeholder}
-              emptyTitle={page === "levels" ? "Explore a level" : "Talk about the story"}
-              emptyDescription="Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them."
-              suggestions={suggestions[page]}
-              onSend={(text, images) => {
-                if (!isMultiplayer) return run(agent.prompt(text, images));
-                sendRoomInput(text, { forceAgent: composerTarget === "agent" });
-                return Promise.resolve(true);
-              }}
-              onStop={() => {
-                if (mpMode !== "guest") void run(agent.abort());
-              }}
-              acceptImages={!isMultiplayer}
-            />
-          </div>
+            }
+            modelPicker={
+              mp.mode === "guest" ? undefined : (
+                <ModelPicker
+                  engines={engines}
+                  settings={settings}
+                  onChange={(next) => void run(agent.configure(next))}
+                />
+              )
+            }
+            error={failure ?? state.error}
+            placeholder={placeholder}
+            emptyTitle={page === "levels" ? "Explore a level" : "Talk about the story"}
+            emptyDescription="Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them."
+            suggestions={suggestions[page]}
+            onSend={(text, images) => {
+              if (!isMultiplayer) return run(agent.prompt(text, images));
+              sendRoomInput(text, { forceAgent: composerTarget === "agent" });
+              return Promise.resolve(true);
+            }}
+            onStop={() => {
+              if (mpMode !== "guest") void run(agent.abort());
+            }}
+            acceptImages={!isMultiplayer}
+          />
         </div>
       }
     >

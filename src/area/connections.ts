@@ -205,6 +205,17 @@ export function parseKitSummary(value: unknown) {
     .object({
       version: z.literal(1),
       default: id.optional(),
+      looks: z
+        .record(
+          id,
+          z.object({
+            tint: z
+              .string()
+              .regex(/^#[\da-fA-F]{6}$/)
+              .optional(),
+          }),
+        )
+        .optional(),
       kits: z.record(
         id,
         z.object({

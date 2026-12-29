@@ -222,3 +222,7 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+.ld-kit-swatch {
+  background-color: var(--kit-tint);
+}

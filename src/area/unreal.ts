@@ -152,6 +152,16 @@ interface UnrealManifest {
   ladders: UnrealLadder[];
   stairs: UnrealParametricStairs[];
   lights: UnrealLight[];
+  entryExit?: string;
+  exits?: {
+    id: string;
+    at: Vec3;
+    yaw: number;
+    widthCm: number;
+    heightCm: number;
+    to?: string;
+    note?: string;
+  }[];
 }
 
 const PLAYER_START_Z_OFFSET_CM = 96;
@@ -514,6 +524,20 @@ export function buildUnrealManifest(
     ladders,
     stairs,
     lights,
+    ...(area.entryExit ? { entryExit: area.entryExit } : {}),
+    ...(area.exits
+      ? {
+          exits: area.exits.map(({ id, at, out, width, height, to, note }) => ({
+            id,
+            at: roundVec(toUnrealCoords(at)),
+            yaw: round2((Math.atan2(out[1], out[0]) * 180) / Math.PI),
+            widthCm: round2(width * 100),
+            heightCm: round2(height * 100),
+            to,
+            note,
+          })),
+        }
+      : {}),
   };
 }
 

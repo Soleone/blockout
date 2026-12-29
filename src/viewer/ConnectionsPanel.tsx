@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import {
   connectionOverlay,
   parseKitSummary,
@@ -149,12 +149,24 @@ export function ConnectionsEditor({
           <p role="status">Kit {area.kit} is unavailable in this catalog.</p>
         )}
         {kit && (
-          <p>
-            {kit.description ??
-              Object.entries(kit.surfaces)
-                .map(([slot, look]) => slot + " " + look.value)
-                .join(" · ")}
-          </p>
+          <div className="space-y-1">
+            {kit.description && <p>{kit.description}</p>}
+            <ul>
+              {Object.entries(kit.surfaces).map(([slot, look]) => (
+                <li key={slot} className="flex items-center gap-1.5">
+                  {catalog?.looks?.[look.value]?.tint && (
+                    <span
+                      aria-hidden
+                      className="ld-kit-swatch size-3 rounded-sm border"
+                      style={{ "--kit-tint": catalog.looks[look.value].tint } as CSSProperties}
+                    />
+                  )}
+                  {slot} · {look.value}
+                  {look.via ? " from " + look.via : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
         )}
         {area.places && (
           <label>
@@ -169,6 +181,15 @@ export function ConnectionsEditor({
         )}
         {selectedStyle && (
           <ul>
+            {selectedStyle.kit && <li>Base kit · {selectedStyle.kit}</li>}
+            {Object.entries(selectedStyle.surfaces ?? {}).map(([slot, value]) => (
+              <li key={slot}>
+                {slot} · {value}
+              </li>
+            ))}
+            {selectedStyle.clearPools?.length ? (
+              <li>Cleared pools · {selectedStyle.clearPools.join(", ")}</li>
+            ) : null}
             {selectedStyle.mix?.map((item, i) => (
               <li key={i}>
                 {item.from} ·{" "}

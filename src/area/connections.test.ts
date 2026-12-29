@@ -3,6 +3,7 @@ import { expect, test } from "vite-plus/test";
 import { checkArea } from "./checks.ts";
 import { connectionErrors, connectionOverlay } from "./connections.ts";
 import { exportAreaHtml } from "./exportHtml.ts";
+import { buildUnrealManifest } from "./unreal.ts";
 import type { Area } from "./types.ts";
 
 function corridor(): Area {
@@ -25,6 +26,15 @@ test("area.connections: a sealed aperture fails while a route that starts inside
     "exit.west is obstructed",
   );
   expect(exportAreaHtml(area)).toContain("exit.west · Planned");
+  const manifest = buildUnrealManifest(area);
+  expect(manifest.entryExit).toBe("exit.west");
+  expect(manifest.exits?.[1]).toMatchObject({
+    id: "exit.east",
+    at: [600, 0, 0],
+    yaw: 0,
+    widthCm: 300,
+    heightCm: 300,
+  });
 });
 
 test("area.connections: secondary exits use the same entry transform and mark a 20 cm mismatch", () => {

@@ -30,6 +30,7 @@ import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
+import { ReviewPanel } from "./ReviewPanel.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import { stopPoseFromWalkCamera } from "@/viewer/cameraMath.ts";
 import {
@@ -1402,6 +1403,16 @@ export function LevelsPage({
                 </div>
               ))}
             </dl>
+            <ReviewPanel
+              game={game.id}
+              area={area}
+              report={report}
+              openNotes={notes.filter((n) => n.status !== "done").length}
+              visit={(id) => {
+                viewerRef.current?.selectStop(area.stops.findIndex((s) => s.id === id));
+                stageRef.current?.scrollIntoView({ block: "center" });
+              }}
+            />
           </section>
         </>
       ) : (

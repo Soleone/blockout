@@ -127,6 +127,7 @@ function GlobalNavHotkeys({
 
 export function App() {
   const [games, setGames] = useState<Game[]>(() => listBundledGames());
+  const [workspaceReady, setWorkspaceReady] = useState(false);
   const [stories, setStories] = useState<StorySummary[]>([]);
   const [route, setRoute] = useState<AppRoute>(() =>
     parseRoute(window.location.pathname, window.location.search, listBundledGames()),
@@ -153,11 +154,8 @@ export function App() {
     void loadGames().then((loaded) => {
       if (!active || loaded.length === 0) return;
       setGames(loaded);
-      setRoute((prev) =>
-        loaded.some((g) => g.id === prev.game)
-          ? prev
-          : parseRoute(window.location.pathname, window.location.search, loaded),
-      );
+      setRoute(parseRoute(window.location.pathname, window.location.search, loaded));
+      setWorkspaceReady(true);
     });
     return () => {
       active = false;
@@ -199,6 +197,9 @@ export function App() {
   }, [games]);
 
   useEffect(() => {
+    // The bundled fallback doesn't know the user's game IDs. Keep the original
+    // deep link intact until the workspace can resolve its owner.
+    if (!workspaceReady) return;
     tabRoutesRef.current[sectionMemoryKey(route.game, route.section)] = route;
     const expected = formatRoute(route);
     const current = `${window.location.pathname}${window.location.search}`;
@@ -206,7 +207,7 @@ export function App() {
       window.history.replaceState(null, "", `${expected}${window.location.hash}`);
     }
     reportView(toAgentView(route, games)).catch(() => {});
-  }, [route, games]);
+  }, [route, games, workspaceReady]);
 
   const activeGame = useMemo(
     () => games.find((g) => g.id === route.game) ?? games[0],
@@ -342,6 +343,8 @@ export function App() {
     setIsRemoteSession(false);
     setChanges((count) => count + 1);
   }, []);
+
+  if (!workspaceReady) return <p role="status">Loading workspace…</p>;
 
   return (
     <TooltipProvider delay={250}>

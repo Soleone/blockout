@@ -1,5 +1,9 @@
 # Notes
 
+## Review pilot, 2026-12-29
+
+Soleone wants a temporary QA phase to find what makes drafts better before tightening the design rules and lint checks. Review speed and the handoff between Blockout, the game and Supplydrop matter. The [pilot](review.md) records evidence and leaves promotion of each rule to the director.
+
 Started 2026-12-26.
 
 ## What it is for

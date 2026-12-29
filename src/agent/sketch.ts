@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { areaConnections, connectionErrors } from "../area/connections.ts";
 import { checkArea } from "../area/checks.ts";
+import { reviewItems } from "../area/review.ts";
 import type { Area, PlayerSpec } from "../area/types.ts";
 
 const name = z.string().trim().min(1);
@@ -203,6 +204,7 @@ export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
   const { profile } = report;
   return {
     issues: report.checks.filter((c) => !c.ok),
+    advisory: reviewItems(area, report).filter((item) => item.source === "candidate"),
     summary: profile && {
       secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
       verticalSpan: profile.heightSpan,

@@ -10,6 +10,7 @@ import {
   MAX_ORBIT_DIST,
   MIN_ORBIT_DIST,
   clampWalkPitch,
+  lookWalkDelta,
   moveOrbitTarget,
   moveWalkPosition,
   panOrbitTarget,
@@ -1460,12 +1461,14 @@ export function createAreaViewer(
     if (tapStart) tapStart.moved += Math.hypot(dx, dy);
     if (dragMode === "look") {
       if (walkFreePos) {
-        freeYaw += dx * 0.005;
-        freePitch = clampWalkPitch(freePitch + dy * 0.005);
+        const next = lookWalkDelta(freeYaw, freePitch, dx, dy);
+        freeYaw = next.yaw;
+        freePitch = next.pitch;
       } else {
         const { basePitch } = getRailLook();
-        lookYaw += dx * 0.005;
-        lookPitch = clampWalkPitch(basePitch + lookPitch + dy * 0.005) - basePitch;
+        const next = lookWalkDelta(lookYaw, basePitch + lookPitch, dx, dy);
+        lookYaw = next.yaw;
+        lookPitch = next.pitch - basePitch;
       }
     } else if (dragMode === "pan") {
       const next = panOrbitTarget(

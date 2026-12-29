@@ -3,9 +3,24 @@ import type { Vec3 } from "@/area/types.ts";
 export const MIN_ORBIT_DIST = 2;
 export const MAX_ORBIT_DIST = 160;
 export const WALK_PITCH_LIMIT = 1.5;
+const WALK_LOOK_SENSITIVITY = 0.005;
 
 export function clampWalkPitch(pitch: number): number {
   return Math.max(-WALK_PITCH_LIMIT, Math.min(WALK_PITCH_LIMIT, pitch));
+}
+
+/** First-person mouse look: dragging right turns right (-yaw), dragging up looks up (+pitch). */
+export function lookWalkDelta(
+  yaw: number,
+  pitch: number,
+  dx: number,
+  dy: number,
+  sensitivity = WALK_LOOK_SENSITIVITY,
+): { yaw: number; pitch: number } {
+  return {
+    yaw: yaw - dx * sensitivity,
+    pitch: clampWalkPitch(pitch - dy * sensitivity),
+  };
 }
 
 export function zoomOrbitDist(dist: number, deltaY: number): number {

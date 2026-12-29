@@ -324,7 +324,7 @@ $('light').onclick = () => { isLit = !isLit; $('light').setAttribute('aria-press
 $('xray').onclick = () => { secrets = !secrets; $('xray').setAttribute('aria-pressed', secrets); draw(); };
 $('s').oninput = e => { offWay = null; pos = e.target.value / 1000 * total; ly = lp = 0; let n = 0; stops.forEach((x, i) => { if (x.s !== null && x.s <= pos + 0.5) n = i; }); mark(n); mode === 'walk' ? draw() : setMode('walk'); };
 el.onpointerdown = e => { if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; tap = { m: 0, b: e.button }; el.setPointerCapture(e.pointerId); };
-el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'walk') { ly += dx*0.005; lp += dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
+el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'walk') { ly -= dx*0.005; lp -= dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
 el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') pickSpot(e.clientX, e.clientY); };
 el.addEventListener('wheel', e => { if (mode === 'walk') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
 

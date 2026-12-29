@@ -5,6 +5,7 @@ import {
   MIN_ORBIT_DIST,
   WALK_PITCH_LIMIT,
   clampWalkPitch,
+  lookWalkDelta,
   moveOrbitTarget,
   moveWalkPosition,
   panOrbitTarget,
@@ -67,6 +68,19 @@ describe("cameraMath", () => {
 
     expect(clampWalkPitch(3)).toBe(WALK_PITCH_LIMIT);
     expect(clampWalkPitch(-3)).toBe(-WALK_PITCH_LIMIT);
+  });
+
+  test("viewer.camera: walk mode mouse look turns right on +dx and looks up on -dy", () => {
+    // At yaw = 0 camera faces +Z, right is -X (negative sin(yaw)), up is +Y (positive sin(pitch)).
+    const right = lookWalkDelta(0, 0, 100, 0);
+    expect(right.yaw).toBeLessThan(0);
+    expect(Math.sin(right.yaw)).toBeLessThan(0);
+
+    const up = lookWalkDelta(0, 0, 0, -100);
+    expect(up.pitch).toBeGreaterThan(0);
+
+    const clamped = lookWalkDelta(0, 0, 0, -10000);
+    expect(clamped.pitch).toBe(WALK_PITCH_LIMIT);
   });
 });
 

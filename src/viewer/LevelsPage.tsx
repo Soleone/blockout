@@ -1,14 +1,4 @@
-import {
-  BookOpen,
-  Box,
-  Download,
-  FolderOpen,
-  GitFork,
-  Lock,
-  Pause,
-  Play,
-  Plus,
-} from "lucide-react";
+import { BookOpen, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
@@ -50,7 +40,9 @@ import {
   updateLevel,
 } from "@/workspace/api.ts";
 import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspace/types.ts";
+import { IndexCard, IndexGrid, IndexHeader, type IndexCardState } from "@/workspace/IndexCard.tsx";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
+import { LevelPreview, useLevelPreview } from "./LevelPreview.tsx";
 import { CameraModeToggle, LightToggleButton } from "./ViewerControls.tsx";
 
 type LevelRoute = Extract<AppRoute, { section: "levels" }>;
@@ -60,6 +52,62 @@ function nextNoteId(notes: AreaNote[]): string {
   let i = notes.length + 1;
   while (used.has(`n-${i}`)) i++;
   return `n-${i}`;
+}
+
+function LevelIndexCard({
+  level,
+  linkedStoryTitle,
+  onOpen,
+}: {
+  level: LevelGroup;
+  linkedStoryTitle?: string;
+  onOpen: () => void;
+}) {
+  const pickedVariant = level.variants.find((v) => v.id === level.picked);
+  const previewVariantId = pickedVariant?.id ?? level.variants[0]?.id;
+  const area = useLevelPreview(previewVariantId);
+
+  const state: IndexCardState = pickedVariant
+    ? { kind: "locked", label: pickedVariant.label }
+    : level.variants.length > 1
+      ? { kind: "exploring", count: level.variants.length }
+      : { kind: "draft" };
+
+  const stopCount = area?.stops.length ?? 0;
+  const pieceCount = area?.pieces.length ?? 0;
+  const hasMeta = stopCount > 0 || pieceCount > 0 || Boolean(linkedStoryTitle);
+
+  return (
+    <IndexCard
+      title={level.title}
+      brief={level.brief}
+      state={state}
+      preview={<LevelPreview area={area} />}
+      meta={
+        hasMeta ? (
+          <>
+            {stopCount > 0 ? (
+              <span>
+                {stopCount} {stopCount === 1 ? "stop" : "stops"}
+              </span>
+            ) : null}
+            {pieceCount > 0 ? (
+              <span>
+                {pieceCount} {pieceCount === 1 ? "piece" : "pieces"}
+              </span>
+            ) : null}
+            {linkedStoryTitle ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <BookOpen className="size-3.5 shrink-0" />
+                <span className="truncate">{linkedStoryTitle}</span>
+              </span>
+            ) : null}
+          </>
+        ) : undefined
+      }
+      onClick={onOpen}
+    />
+  );
 }
 
 function LevelOverview({
@@ -119,23 +167,20 @@ function LevelOverview({
 
   return (
     <main className="flex flex-col gap-6 pb-20">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-heading text-3xl font-bold tracking-tight">Levels</h1>
-          <p className="text-muted-foreground">
-            3D area sketches for {game.name}. Compare competing variants side by side, then lock one
-            in to iterate in full screen with spot notes.
-          </p>
-        </div>
-        {mpMode !== "guest" ? (
-          <HotkeyTooltip label="New level" shortcut="n">
-            <Button size="sm" onClick={() => setCreating((v) => !v)}>
-              <Plus data-icon="inline-start" />
-              New level
-            </Button>
-          </HotkeyTooltip>
-        ) : null}
-      </header>
+      <IndexHeader
+        title="Levels"
+        subtitle={`3D area sketches and variant studies for ${game.name}.`}
+        action={
+          mpMode !== "guest" ? (
+            <HotkeyTooltip label="New level" shortcut="n">
+              <Button size="sm" onClick={() => setCreating((v) => !v)}>
+                <Plus data-icon="inline-start" />
+                New level
+              </Button>
+            </HotkeyTooltip>
+          ) : undefined
+        }
+      />
 
       {creating ? (
         <form
@@ -146,7 +191,7 @@ function LevelOverview({
               setError(undefined);
             }
           }}
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          className="flex flex-col gap-3 rounded-2xl bg-card p-5 shadow-sm"
         >
           <label className="flex items-center gap-2 text-sm">
             Start from
@@ -206,57 +251,18 @@ function LevelOverview({
           No levels in {game.name} yet. Click New level to start a 3D blockout.
         </p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
-          {game.levels.map((level) => {
-            const pickedVariant = level.variants.find((v) => v.id === level.picked);
-            return (
-              <li key={level.id}>
-                <button
-                  type="button"
-                  className="flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-4 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onOpenLevel(level)}
-                >
-                  <div className="flex items-center gap-2">
-                    {pickedVariant ? (
-                      <Lock className="size-4 shrink-0 text-primary" />
-                    ) : level.variants.length > 1 ? (
-                      <GitFork className="size-4 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <Box className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate font-heading text-lg font-semibold">
-                      {level.title}
-                    </span>
-                  </div>
-                  {level.brief ? (
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{level.brief}</p>
-                  ) : null}
-                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
-                    {pickedVariant ? (
-                      <Badge variant="secondary">
-                        <Lock data-icon="inline-start" />
-                        Locked: {pickedVariant.label}
-                      </Badge>
-                    ) : level.variants.length > 1 ? (
-                      <Badge variant="outline">
-                        <GitFork data-icon="inline-start" />
-                        Exploring · {level.variants.length} variants
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline">Draft · 1 variant</Badge>
-                    )}
-                    {level.storyId ? (
-                      <Badge variant="outline">
-                        <BookOpen data-icon="inline-start" />
-                        {storiesById.get(level.storyId)?.title ?? level.storyId}
-                      </Badge>
-                    ) : null}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <IndexGrid>
+          {game.levels.map((level) => (
+            <LevelIndexCard
+              key={level.id}
+              level={level}
+              linkedStoryTitle={
+                level.storyId ? (storiesById.get(level.storyId)?.title ?? level.storyId) : undefined
+              }
+              onOpen={() => onOpenLevel(level)}
+            />
+          ))}
+        </IndexGrid>
       )}
     </main>
   );

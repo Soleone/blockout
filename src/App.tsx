@@ -385,7 +385,7 @@ export function App() {
                 onStoriesChange={bumpChanges}
               />
 
-              <div className="min-w-0 flex-1 overflow-y-auto">
+              <div className="ld-scroll-pane min-w-0 flex-1 overflow-y-auto">
                 <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
                   {previews.length > 0 && (
                     <Suspense fallback={<p>Loading sketches…</p>}>

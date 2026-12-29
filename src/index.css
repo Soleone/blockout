@@ -71,6 +71,33 @@
   }
 }
 
+.ld-scroll-pane {
+  scrollbar-gutter: stable;
+}
+
+.ld-preview-backdrop {
+  background:
+    radial-gradient(
+      85% 75% at 50% 35%,
+      color-mix(in oklch, var(--primary) 10%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in oklch, var(--muted) 80%, transparent),
+      color-mix(in oklch, var(--background) 70%, var(--muted))
+    );
+}
+
+.ld-card-vignette {
+  background: linear-gradient(
+    to top,
+    var(--card) 0%,
+    color-mix(in oklch, var(--card) 45%, transparent) 48%,
+    transparent 100%
+  );
+}
+
 .ld-stage {
   position: relative;
   overflow: hidden;

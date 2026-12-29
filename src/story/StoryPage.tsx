@@ -1,4 +1,4 @@
-import { BookOpen, Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
+import { Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { Badge } from "@/components/ui/badge";
@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
+import { IndexCard, IndexGrid, IndexHeader, type IndexCardState } from "@/workspace/IndexCard.tsx";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 import {
@@ -24,9 +25,68 @@ import {
 } from "./api.ts";
 import { DraftView } from "./DraftView.tsx";
 import { Pacing, StoryMap } from "./StoryMap.tsx";
+import { activeStoryDraft, StoryPreview, useStoryPreview } from "./StoryPreview.tsx";
 import type { Draft, Storyboard, StorySummary } from "./types.ts";
 
 type StoryRoute = Extract<AppRoute, { section: "stories" }>;
+
+function StoryIndexCard({
+  story,
+  subCount,
+  linkedLevels,
+  onOpen,
+}: {
+  story: StorySummary;
+  subCount: number;
+  linkedLevels: { id: string; title: string }[];
+  onOpen: () => void;
+}) {
+  const fullStory = useStoryPreview(story.id);
+  const draft = activeStoryDraft(fullStory);
+  const beatCount = draft?.moments.length ?? 0;
+  const totalMinutes = draft?.moments.reduce((sum, m) => sum + (m.minutes || 0), 0) ?? 0;
+
+  const state: IndexCardState = story.picked
+    ? { kind: "locked", label: story.pickedTitle ?? story.picked }
+    : story.draftCount > 1
+      ? { kind: "exploring", count: story.draftCount }
+      : { kind: "draft", empty: story.draftCount === 0 };
+
+  const hasMeta = beatCount > 0 || subCount > 0 || linkedLevels.length > 0;
+
+  return (
+    <IndexCard
+      title={story.title}
+      brief={story.brief}
+      state={state}
+      preview={<StoryPreview story={fullStory} />}
+      meta={
+        hasMeta ? (
+          <>
+            {beatCount > 0 ? (
+              <span>
+                {beatCount} {beatCount === 1 ? "beat" : "beats"}
+                {totalMinutes > 0 ? ` · ${totalMinutes}m` : ""}
+              </span>
+            ) : null}
+            {subCount > 0 ? <span>{subCount} nested</span> : null}
+            {linkedLevels.length > 0 ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Box className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  {linkedLevels.length === 1
+                    ? linkedLevels[0].title
+                    : `${linkedLevels.length} levels`}
+                </span>
+              </span>
+            ) : null}
+          </>
+        ) : undefined
+      }
+      onClick={onOpen}
+    />
+  );
+}
 
 function StoryOverview({
   game,
@@ -98,23 +158,20 @@ function StoryOverview({
 
   return (
     <main className="flex flex-col gap-6 pb-20">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-heading text-3xl font-bold tracking-tight">Storyboards</h1>
-          <p className="text-muted-foreground">
-            Player journeys for {game.name}. Explore competing variants side by side, then lock one
-            in to work on in full screen.
-          </p>
-        </div>
-        {mpMode !== "guest" ? (
-          <HotkeyTooltip label="New storyboard" shortcut="n">
-            <Button size="sm" onClick={() => setCreating((v) => !v)}>
-              <Plus data-icon="inline-start" />
-              New storyboard
-            </Button>
-          </HotkeyTooltip>
-        ) : null}
-      </header>
+      <IndexHeader
+        title="Storyboards"
+        subtitle={`Player journeys and pacing drafts for ${game.name}.`}
+        action={
+          mpMode !== "guest" ? (
+            <HotkeyTooltip label="New storyboard" shortcut="n">
+              <Button size="sm" onClick={() => setCreating((v) => !v)}>
+                <Plus data-icon="inline-start" />
+                New storyboard
+              </Button>
+            </HotkeyTooltip>
+          ) : undefined
+        }
+      />
 
       {creating ? (
         <form
@@ -125,7 +182,7 @@ function StoryOverview({
               setError(undefined);
             }
           }}
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          className="flex flex-col gap-3 rounded-2xl bg-card p-5 shadow-sm"
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
@@ -165,67 +222,17 @@ function StoryOverview({
           No storyboards in {game.name} yet. Click New storyboard or ask the agent to draft one.
         </p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
-          {topLevel.map((story) => {
-            const subCount = childCounts.get(story.id) ?? 0;
-            const linkedLevels = game.levels.filter((l) => l.storyId === story.id);
-            return (
-              <li key={story.id}>
-                <button
-                  type="button"
-                  className="flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-4 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onOpenStory(story.id)}
-                >
-                  <div className="flex items-center gap-2">
-                    {story.picked ? (
-                      <Lock className="size-4 shrink-0 text-primary" />
-                    ) : story.draftCount > 1 ? (
-                      <GitFork className="size-4 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <BookOpen className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate font-heading text-lg font-semibold">
-                      {story.title}
-                    </span>
-                  </div>
-                  {story.brief ? (
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{story.brief}</p>
-                  ) : null}
-                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
-                    {story.picked ? (
-                      <Badge variant="secondary">
-                        <Lock data-icon="inline-start" />
-                        Locked: {story.pickedTitle ?? story.picked}
-                      </Badge>
-                    ) : story.draftCount > 1 ? (
-                      <Badge variant="outline">
-                        <GitFork data-icon="inline-start" />
-                        Exploring · {story.draftCount} variants
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline">
-                        {story.draftCount === 1 ? "Draft · 1 variant" : "Empty draft"}
-                      </Badge>
-                    )}
-                    {subCount > 0 ? (
-                      <Badge variant="outline">
-                        {subCount} {subCount === 1 ? "sub-storyboard" : "sub-storyboards"}
-                      </Badge>
-                    ) : null}
-                    {linkedLevels.length > 0 ? (
-                      <Badge variant="outline">
-                        <Box data-icon="inline-start" />
-                        {linkedLevels.length === 1
-                          ? linkedLevels[0].title
-                          : `${linkedLevels.length} levels`}
-                      </Badge>
-                    ) : null}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <IndexGrid>
+          {topLevel.map((story) => (
+            <StoryIndexCard
+              key={story.id}
+              story={story}
+              subCount={childCounts.get(story.id) ?? 0}
+              linkedLevels={game.levels.filter((l) => l.storyId === story.id)}
+              onOpen={() => onOpenStory(story.id)}
+            />
+          ))}
+        </IndexGrid>
       )}
     </main>
   );

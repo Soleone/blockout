@@ -27,8 +27,22 @@ import {
   validateGuestNotesUpdate,
 } from "./protocol.ts";
 import { connectRoom, type RoomTransport } from "./transport.ts";
-
-export type SessionMode = "solo" | "host" | "guest";
+import {
+  applyPermissions,
+  type CapabilityAccess,
+  type ConnectionEvent,
+  type ConnectionState,
+  connectionMode,
+  type FollowState,
+  FULL_ACCESS,
+  hostPeerIdOf,
+  isGuestConnection,
+  isHostConnection,
+  markRequested,
+  reduceConnection,
+  REVIEW_ACCESS,
+  type SessionMode,
+} from "./state.ts";
 
 export type RoomFeedItem =
   | {
@@ -190,22 +204,14 @@ export function MultiplayerProvider({
   onBumpChanges,
   children,
 }: ProviderProps) {
-  const [mode, setMode] = useState<SessionMode>("solo");
-  const [connecting, setConnecting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [connection, setConnection] = useState<ConnectionState>({ status: "solo" });
+  const [followState, setFollowState] = useState<FollowState>({ mode: "free" });
+  const [access, setAccess] = useState<CapabilityAccess>(FULL_ACCESS);
   const [displayName, setDisplayNameState] = useState(() => loadDisplayName() || "Director");
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
   const [roomAgentHandle, setRoomAgentHandle] = useState(agentHandle);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [presences, setPresences] = useState<Record<string, PeerPresence>>({});
-  const [followingPeerId, setFollowingPeerId] = useState<string | null>(null);
-  const [followingHostRoute, setFollowingHostRoute] = useState(false);
   const [allowAllEdit, setAllowAllEditState] = useState(false);
-  const [myPermissions, setMyPermissions] = useState<PeerPermissions>({
-    canEdit: true,
-    canPromptAgent: true,
-  });
-  const [pendingMyRequests, setPendingMyRequests] = useState({ edit: false, agent: false });
   const [roomFeed, setRoomFeed] = useState<RoomFeedItem[]>([]);
   const [remoteAgentState, setRemoteAgentState] = useState<unknown>(null);
   const [syncVersion, setSyncVersion] = useState(0);
@@ -215,8 +221,8 @@ export function MultiplayerProvider({
   } | null>(null);
 
   const transportRef = useRef<RoomTransport | null>(null);
-  const modeRef = useRef<SessionMode>(mode);
-  const hostPeerIdRef = useRef<string | null>(null);
+  const connectionRef = useRef<ConnectionState>(connection);
+  const followRef = useRef<FollowState>(followState);
   const peersRef = useRef<PeerInfo[]>(peers);
   const allowAllEditRef = useRef(allowAllEdit);
   const latestAgentStateRef = useRef<unknown>(null);
@@ -234,13 +240,49 @@ export function MultiplayerProvider({
   const hostReadyWaiters = useRef<
     Array<{ resolve: (peerId: string) => void; reject: (e: Error) => void }>
   >([]);
-  const followingPeerIdRef = useRef(followingPeerId);
-  const followingHostRouteRef = useRef(followingHostRoute);
   const lastSyncedRouteRef = useRef<AppRoute | null>(null);
   const latestLocalCameraRef = useRef<CameraPose | null>(null);
 
+  const dispatchConnection = useCallback((event: ConnectionEvent) => {
+    const next = reduceConnection(connectionRef.current, event);
+    connectionRef.current = next;
+    setConnection(next);
+  }, []);
+
+  const updateFollow = useCallback((next: FollowState) => {
+    followRef.current = next;
+    setFollowState(next);
+  }, []);
+
+  const mode = connectionMode(connection);
+  const connecting = connection.status === "starting_host" || connection.status === "joining_guest";
+  const inviteUrl = "inviteUrl" in connection ? connection.inviteUrl : null;
+  const error = "error" in connection && connection.error ? connection.error : null;
+  const followingPeerId = followState.mode === "peer_camera" ? followState.peerId : null;
+  const followingHostRoute = followState.mode === "host_route";
+  const myPermissions = useMemo<PeerPermissions>(
+    () => ({
+      canEdit: access.edit === "granted",
+      canPromptAgent: access.agent === "granted",
+    }),
+    [access],
+  );
+  const pendingMyRequests = useMemo(
+    () => ({
+      edit: access.edit === "requested",
+      agent: access.agent === "requested",
+    }),
+    [access],
+  );
+
+  const setFollowingPeerId = useCallback(
+    (peerId: string | null) => {
+      updateFollow(peerId ? { mode: "peer_camera", peerId } : { mode: "free" });
+    },
+    [updateFollow],
+  );
+
   useEffect(() => {
-    modeRef.current = mode;
     peersRef.current = peers;
     allowAllEditRef.current = allowAllEdit;
     routeRef.current = route;
@@ -250,19 +292,16 @@ export function MultiplayerProvider({
     agentHandleRef.current = agentHandle;
     nameRef.current = displayName;
     feedRef.current = roomFeed;
-    followingPeerIdRef.current = followingPeerId;
-    followingHostRouteRef.current = followingHostRoute;
   });
 
   const handleRemotePresence = useCallback(
     (presence: PeerPresence, peerId: string) => {
       setPresences((prev) => ({ ...prev, [peerId]: presence }));
-      const followCamera = followingPeerIdRef.current === peerId;
+      const follow = followRef.current;
+      const followCamera = follow.mode === "peer_camera" && follow.peerId === peerId;
       const followRoute =
         followCamera ||
-        (modeRef.current === "guest" &&
-          followingHostRouteRef.current &&
-          peerId === hostPeerIdRef.current);
+        (follow.mode === "host_route" && hostPeerIdOf(connectionRef.current) === peerId);
       if (!followRoute) return;
       if (presence.route) {
         const nextRoute = presence.route as AppRoute;
@@ -434,9 +473,8 @@ export function MultiplayerProvider({
         if (sender && sender.role !== "host" && !sender.permissions.canEdit) return;
         const nextRoute = msg.route as AppRoute;
         lastSyncedRouteRef.current = nextRoute;
-        if (modeRef.current === "guest" && peerId === hostPeerIdRef.current) {
-          followingHostRouteRef.current = true;
-          setFollowingHostRoute(true);
+        if (hostPeerIdOf(connectionRef.current) === peerId) {
+          updateFollow({ mode: "host_route" });
         }
         onNavigate(nextRoute);
         if (msg.camera) {
@@ -453,7 +491,7 @@ export function MultiplayerProvider({
         return;
       }
 
-      if (modeRef.current === "host") {
+      if (isHostConnection(connectionRef.current)) {
         switch (msg.type) {
           case "hello": {
             const guestPermissions: PeerPermissions = {
@@ -631,14 +669,13 @@ export function MultiplayerProvider({
         return;
       }
 
-      if (modeRef.current === "guest") {
+      if (isGuestConnection(connectionRef.current)) {
         switch (msg.type) {
           case "welcome": {
-            hostPeerIdRef.current = peerId;
+            dispatchConnection({ type: "guest_welcome", hostPeerId: peerId });
             const waiters = hostReadyWaiters.current.splice(0);
             for (const waiter of waiters) waiter.resolve(peerId);
-            setConnecting(false);
-            setMyPermissions(msg.permissions);
+            setAccess((prev) => applyPermissions(prev, msg.permissions));
             setAllowAllEditState(msg.allowAllEdit);
             setPeers(msg.peers);
             setRoomAgentHandle(msg.agentHandle);
@@ -649,8 +686,7 @@ export function MultiplayerProvider({
               msg.globalPalette,
               msg.agentHandle,
             );
-            followingHostRouteRef.current = true;
-            setFollowingHostRoute(true);
+            updateFollow({ mode: "host_route" });
             if (msg.hostRoute) {
               const targetRoute = msg.hostRoute as AppRoute;
               lastSyncedRouteRef.current = targetRoute;
@@ -664,13 +700,7 @@ export function MultiplayerProvider({
             setAllowAllEditState(msg.allowAllEdit);
             setRoomAgentHandle(msg.agentHandle);
             const me = msg.peers.find((p) => p.peerId === transport.selfId);
-            if (me) {
-              setMyPermissions(me.permissions);
-              setPendingMyRequests((prev) => ({
-                edit: me.permissions.canEdit ? false : prev.edit,
-                agent: me.permissions.canPromptAgent ? false : prev.agent,
-              }));
-            }
+            if (me) setAccess((prev) => applyPermissions(prev, me.permissions));
             return;
           }
           case "chat": {
@@ -741,20 +771,21 @@ export function MultiplayerProvider({
     [
       appendFeed,
       broadcastPeers,
+      dispatchConnection,
       executeHostMutation,
       onBumpChanges,
       onNavigate,
       onRemoteAgentEvent,
       onRemoteGame,
+      updateFollow,
     ],
   );
 
   const leaveSession = useCallback(() => {
-    const wasGuest = modeRef.current === "guest";
-    modeRef.current = "solo";
+    const wasGuest = isGuestConnection(connectionRef.current);
+    dispatchConnection({ type: "leave" });
     transportRef.current?.leave();
     transportRef.current = null;
-    hostPeerIdRef.current = null;
     for (const waiter of hostReadyWaiters.current.splice(0)) {
       waiter.reject(new Error("Left multiplayer session"));
     }
@@ -762,35 +793,26 @@ export function MultiplayerProvider({
       pending.reject(new Error("Left multiplayer session"));
     }
     pendingRequests.current.clear();
-    setMode("solo");
-    setConnecting(false);
-    setError(null);
-    setInviteUrl(null);
     setPeers([]);
     setPresences({});
-    setFollowingPeerId(null);
-    followingHostRouteRef.current = false;
-    setFollowingHostRoute(false);
+    updateFollow({ mode: "free" });
     lastSyncedRouteRef.current = null;
     latestLocalCameraRef.current = null;
     setRoomFeed([]);
     setRemoteAgentState(null);
-    setMyPermissions({ canEdit: true, canPromptAgent: true });
-    setPendingMyRequests({ edit: false, agent: false });
+    setAccess(FULL_ACCESS);
     setRoomAgentHandle(agentHandleRef.current);
     if (window.location.hash.includes("room=")) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
     }
     if (wasGuest) onLeaveRemoteGame();
-  }, [onLeaveRemoteGame]);
+  }, [dispatchConnection, onLeaveRemoteGame, updateFollow]);
 
   const startHosting = useCallback(async () => {
     if (transportRef.current) leaveSession();
-    setConnecting(true);
-    setError(null);
     const roomId = randomToken(10);
     const key = randomToken(24);
-    modeRef.current = "host";
+    dispatchConnection({ type: "start_host" });
     try {
       const transport = await connectRoom({
         roomId,
@@ -820,7 +842,7 @@ export function MultiplayerProvider({
         },
         onMessage: (msg, peerId) => void handleMessage(msg, peerId),
         onPresence: handleRemotePresence,
-        onError: (msg) => setError(msg),
+        onError: (msg) => dispatchConnection({ type: "error", message: msg }),
       });
       transportRef.current = transport;
       const hostInfo: PeerInfo = {
@@ -830,17 +852,26 @@ export function MultiplayerProvider({
         role: "host",
         permissions: { canEdit: true, canPromptAgent: true },
       };
-      setMode("host");
       setPeers([hostInfo]);
-      setMyPermissions({ canEdit: true, canPromptAgent: true });
-      setInviteUrl(formatInviteUrl(window.location.href, roomId, key));
+      setAccess(FULL_ACCESS);
+      dispatchConnection({
+        type: "host_ready",
+        inviteUrl: formatInviteUrl(window.location.href, roomId, key),
+      });
     } catch (err) {
-      modeRef.current = "solo";
-      setError(err instanceof Error ? err.message : "Could not start room");
-    } finally {
-      setConnecting(false);
+      dispatchConnection({
+        type: "error",
+        message: err instanceof Error ? err.message : "Could not start room",
+      });
     }
-  }, [appendFeed, broadcastPeers, handleMessage, handleRemotePresence, leaveSession]);
+  }, [
+    appendFeed,
+    broadcastPeers,
+    dispatchConnection,
+    handleMessage,
+    handleRemotePresence,
+    leaveSession,
+  ]);
 
   const joinRoomByUrl = useCallback(
     async (urlOrHash: string) => {
@@ -849,15 +880,18 @@ export function MultiplayerProvider({
         : urlOrHash;
       const invite = parseInviteHash(hashPart);
       if (!invite) {
-        setError("Invalid invite link (expected #room=...&key=...)");
+        dispatchConnection({
+          type: "error",
+          message: "Invalid invite link (expected #room=...&key=...)",
+        });
         return;
       }
       if (transportRef.current) leaveSession();
-      setConnecting(true);
-      setError(null);
       const guestName = loadDisplayName() || "Guest";
       if (nameRef.current === "Director") setDisplayName(guestName);
-      modeRef.current = "guest";
+      const nextInviteUrl = formatInviteUrl(window.location.href, invite.roomId, invite.key);
+      dispatchConnection({ type: "start_guest", inviteUrl: nextInviteUrl });
+      setAccess(REVIEW_ACCESS);
       try {
         const transport = await connectRoom({
           roomId: invite.roomId,
@@ -874,25 +908,23 @@ export function MultiplayerProvider({
               delete copy[peerId];
               return copy;
             });
-            if (peerId === hostPeerIdRef.current) {
-              setError("Host ended the session");
+            if (peerId === hostPeerIdOf(connectionRef.current)) {
+              dispatchConnection({ type: "error", message: "Host ended the session" });
             }
           },
           onMessage: (msg, peerId) => void handleMessage(msg, peerId),
           onPresence: handleRemotePresence,
-          onError: (msg) => setError(msg),
+          onError: (msg) => dispatchConnection({ type: "error", message: msg }),
         });
         transportRef.current = transport;
-        setMode("guest");
-        setMyPermissions({ canEdit: false, canPromptAgent: false });
-        setInviteUrl(formatInviteUrl(window.location.href, invite.roomId, invite.key));
       } catch (err) {
-        modeRef.current = "solo";
-        setConnecting(false);
-        setError(err instanceof Error ? err.message : "Could not join room");
+        dispatchConnection({
+          type: "error",
+          message: err instanceof Error ? err.message : "Could not join room",
+        });
       }
     },
-    [handleMessage, handleRemotePresence, leaveSession, setDisplayName],
+    [dispatchConnection, handleMessage, handleRemotePresence, leaveSession, setDisplayName],
   );
 
   const joinRoomByUrlRef = useRef(joinRoomByUrl);
@@ -917,7 +949,7 @@ export function MultiplayerProvider({
 
   const setPeerPermission = useCallback(
     (peerId: string, patch: Partial<PeerPermissions>) => {
-      if (modeRef.current !== "host") return;
+      if (!isHostConnection(connectionRef.current)) return;
       const nextPeers = peersRef.current.map((p) =>
         p.peerId === peerId ? { ...p, permissions: { ...p.permissions, ...patch } } : p,
       );
@@ -947,7 +979,7 @@ export function MultiplayerProvider({
 
   const setAllowAllEdit = useCallback(
     (allow: boolean) => {
-      if (modeRef.current !== "host") return;
+      if (!isHostConnection(connectionRef.current)) return;
       setAllowAllEditState(allow);
       const nextPeers = peersRef.current.map((p) =>
         p.role === "guest" ? { ...p, permissions: { ...p.permissions, canEdit: allow } } : p,
@@ -968,8 +1000,11 @@ export function MultiplayerProvider({
   );
 
   const waitForHost = useCallback((): Promise<string> => {
-    if (hostPeerIdRef.current) return Promise.resolve(hostPeerIdRef.current);
-    if (modeRef.current !== "guest") return Promise.reject(new Error("Not connected to host"));
+    const existing = hostPeerIdOf(connectionRef.current);
+    if (existing) return Promise.resolve(existing);
+    if (!isGuestConnection(connectionRef.current)) {
+      return Promise.reject(new Error("Not connected to host"));
+    }
     return new Promise<string>((resolve, reject) => {
       const waiter = {
         resolve: (peerId: string) => {
@@ -992,9 +1027,9 @@ export function MultiplayerProvider({
 
   const requestAccess = useCallback(
     (kind: "edit" | "agent") => {
-      if (modeRef.current !== "guest") return;
+      if (!isGuestConnection(connectionRef.current)) return;
       const author = nameRef.current.trim() || "Guest";
-      setPendingMyRequests((prev) => ({ ...prev, [kind]: true }));
+      setAccess((prev) => markRequested(prev, kind));
       appendFeed({
         kind: "activity",
         id: randomToken(8),
@@ -1005,8 +1040,9 @@ export function MultiplayerProvider({
       const sendTo = (hostId: string) => {
         transportRef.current?.sendMessage({ type: "request_access", kind, author }, hostId);
       };
-      if (hostPeerIdRef.current) {
-        sendTo(hostPeerIdRef.current);
+      const hostId = hostPeerIdOf(connectionRef.current);
+      if (hostId) {
+        sendTo(hostId);
       } else {
         void waitForHost()
           .then(sendTo)
@@ -1020,7 +1056,8 @@ export function MultiplayerProvider({
     (raw: string, options?: { forceAgent?: boolean; pin?: ChatPin }) => {
       const trimmed = raw.trim();
       if (!trimmed || !transportRef.current) return;
-      const author = nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest");
+      const isHost = isHostConnection(connectionRef.current);
+      const author = nameRef.current.trim() || (isHost ? "Director" : "Guest");
       const parsed = options?.forceAgent
         ? { target: "agent" as const, prompt: trimmed, matchedHandle: roomAgentHandle }
         : parseRoomInput(trimmed, roomAgentHandle);
@@ -1041,7 +1078,7 @@ export function MultiplayerProvider({
 
       const id = randomToken(8);
       const timestamp = new Date().toISOString();
-      if (modeRef.current === "host") {
+      if (isHost) {
         const recentChat = feedRef.current
           .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
           .map(({ author: a, text }) => ({ author: a, text }));
@@ -1051,10 +1088,11 @@ export function MultiplayerProvider({
         return;
       }
 
-      if (hostPeerIdRef.current) {
+      const hostId = hostPeerIdOf(connectionRef.current);
+      if (hostId) {
         transportRef.current.sendMessage(
           { type: "agent_prompt", id, author, prompt: parsed.prompt, timestamp },
-          hostPeerIdRef.current,
+          hostId,
         );
       }
     },
@@ -1062,7 +1100,7 @@ export function MultiplayerProvider({
   );
 
   const approvePromptRequest = useCallback((id: string) => {
-    if (modeRef.current !== "host") return;
+    if (!isHostConnection(connectionRef.current)) return;
     const target = feedRef.current.find(
       (i): i is Extract<RoomFeedItem, { kind: "prompt_request" }> =>
         i.kind === "prompt_request" && i.id === id,
@@ -1091,7 +1129,7 @@ export function MultiplayerProvider({
   }, []);
 
   const dismissPromptRequest = useCallback((id: string) => {
-    if (modeRef.current !== "host") return;
+    if (!isHostConnection(connectionRef.current)) return;
     const target = feedRef.current.find(
       (i): i is Extract<RoomFeedItem, { kind: "prompt_request" }> =>
         i.kind === "prompt_request" && i.id === id,
@@ -1118,7 +1156,8 @@ export function MultiplayerProvider({
     if (!transport) return;
     if (camera) latestLocalCameraRef.current = camera;
     transport.sendPresence({
-      name: nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest"),
+      name:
+        nameRef.current.trim() || (isHostConnection(connectionRef.current) ? "Director" : "Guest"),
       color: colorFor(transport.selfId),
       route: routeRef.current,
       camera,
@@ -1130,32 +1169,32 @@ export function MultiplayerProvider({
     if (mode !== "solo") publishPresence();
     if (
       mode === "guest" &&
-      followingHostRouteRef.current &&
+      followRef.current.mode === "host_route" &&
       lastSyncedRouteRef.current &&
       !sameRoute(route, lastSyncedRouteRef.current)
     ) {
-      followingHostRouteRef.current = false;
-      const timer = window.setTimeout(() => setFollowingHostRoute(false), 0);
+      followRef.current = { mode: "free" };
+      const timer = window.setTimeout(() => setFollowState({ mode: "free" }), 0);
       return () => window.clearTimeout(timer);
     }
   }, [mode, route, publishPresence]);
 
   const rejoinHostRoute = useCallback(() => {
-    if (modeRef.current !== "guest") return;
-    followingHostRouteRef.current = true;
-    setFollowingHostRoute(true);
-    const hostId = hostPeerIdRef.current;
+    if (!isGuestConnection(connectionRef.current)) return;
+    updateFollow({ mode: "host_route" });
+    const hostId = hostPeerIdOf(connectionRef.current);
     const hostRoute = hostId ? (presences[hostId]?.route as AppRoute | undefined) : undefined;
     if (hostRoute && !sameRoute(hostRoute, routeRef.current)) {
       lastSyncedRouteRef.current = hostRoute;
       onNavigate(hostRoute);
     }
-  }, [onNavigate, presences]);
+  }, [onNavigate, presences, updateFollow]);
 
   const bringEveryoneHere = useCallback(() => {
     const transport = transportRef.current;
-    if (!transport || modeRef.current === "solo") return;
-    const author = nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest");
+    if (!transport || connectionRef.current.status === "solo") return;
+    const author =
+      nameRef.current.trim() || (isHostConnection(connectionRef.current) ? "Director" : "Guest");
     const cam =
       routeRef.current.section === "levels" &&
       latestLocalCameraRef.current?.areaId ===
@@ -1194,7 +1233,7 @@ export function MultiplayerProvider({
 
   const publishAgentState = useCallback((state: unknown, event?: StoryEvent) => {
     latestAgentStateRef.current = state;
-    if (modeRef.current !== "host") return;
+    if (!isHostConnection(connectionRef.current)) return;
     transportRef.current?.sendMessage({ type: "agent_state", state, event });
   }, []);
 
@@ -1252,7 +1291,7 @@ export function MultiplayerProvider({
 
   const undoActivity = useCallback(
     async (kind: "area" | "notes" | "story", targetId: string) => {
-      if (modeRef.current === "guest") {
+      if (isGuestConnection(connectionRef.current)) {
         await sendMutation(
           kind === "story" ? "story_undo" : "history_undo",
           targetId,
@@ -1344,6 +1383,7 @@ export function MultiplayerProvider({
       peers,
       presences,
       followingPeerId,
+      setFollowingPeerId,
       followingHostRoute,
       rejoinHostRoute,
       bringEveryoneHere,

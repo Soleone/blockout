@@ -13,6 +13,14 @@ import {
   randomToken,
   validateGuestNotesUpdate,
 } from "./protocol.ts";
+import {
+  applyPermissions,
+  connectionMode,
+  hostPeerIdOf,
+  markRequested,
+  reduceConnection,
+  REVIEW_ACCESS,
+} from "./state.ts";
 
 describe("multiplayer and history", () => {
   test("multiplayer.mention: routes plain chat to room and @agent, @a, or custom handle to agent", () => {
@@ -61,6 +69,25 @@ describe("multiplayer and history", () => {
     expect(parsed).toEqual({ roomId, key });
     expect(parseInviteHash("#room=short&key=tiny")).toBeNull();
     expect(parseInviteHash("")).toBeNull();
+
+    // Explicit connection state machine transitions.
+    let conn = reduceConnection({ status: "solo" }, { type: "start_guest", inviteUrl: url });
+    expect(conn.status).toBe("joining_guest");
+    expect(hostPeerIdOf(conn)).toBeNull();
+    expect(connectionMode(conn)).toBe("guest");
+
+    conn = reduceConnection(conn, { type: "guest_welcome", hostPeerId: "host-1" });
+    expect(conn.status).toBe("connected_guest");
+    expect(hostPeerIdOf(conn)).toBe("host-1");
+
+    conn = reduceConnection(conn, { type: "leave" });
+    expect(conn).toEqual({ status: "solo" });
+
+    // Capability access transitions clear requested state on grant.
+    const requested = markRequested(REVIEW_ACCESS, "edit");
+    expect(requested.edit).toBe("requested");
+    const granted = applyPermissions(requested, { canEdit: true, canPromptAgent: false });
+    expect(granted).toEqual({ edit: "granted", agent: "none" });
   });
 
   test("multiplayer.permissions: review guests can save notes while edits require host approval", () => {

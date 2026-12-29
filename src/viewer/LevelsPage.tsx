@@ -1409,8 +1409,17 @@ export function LevelsPage({
               area={area}
               report={report}
               openNotes={notes.filter((n) => n.status !== "done").length}
-              visit={(id) => {
-                viewerRef.current?.selectStop(area.stops.findIndex((s) => s.id === id));
+              visit={({ stopId, look, point }) => {
+                const viewer = viewerRef.current;
+                if (stopId)
+                  viewer?.selectStop(
+                    area.stops.findIndex((s) => s.id === stopId),
+                    look,
+                  );
+                else if (point) {
+                  viewer?.setMode("above");
+                  viewer?.setOrbit({ target: point, dist: 12, pitch: 0.65 });
+                }
                 stageRef.current?.scrollIntoView({ block: "center" });
               }}
             />

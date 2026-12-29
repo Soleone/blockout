@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { CheckReport } from "@/area/checks.ts";
-import { reviewItems } from "@/area/review.ts";
+import { DesignReadout, type Visit } from "./DesignReadout.tsx";
+import { reviewArea } from "@/area/review.ts";
 import type { Area } from "@/area/types.ts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,7 +14,7 @@ interface Props {
   area: Area;
   report: CheckReport;
   openNotes: number;
-  visit: (stopId: string) => void;
+  visit: Visit;
 }
 
 export function ReviewPanel(props: Props) {
@@ -33,7 +34,8 @@ function ReviewForm({
   visit,
   revision,
 }: Props & { revision: string }) {
-  const items = useMemo(() => reviewItems(area, report), [area, report]);
+  const review = useMemo(() => reviewArea(area, report), [area, report]);
+  const { items, branches, landmarks } = review;
   const storageKey = "blockout.review.v2:" + game + ":" + area.id;
   const [answers, setAnswers] = useState<Answers>(() => {
     try {
@@ -72,6 +74,8 @@ function ReviewForm({
       openNotes,
       pending,
       rows,
+      branches,
+      landmarks,
       sketch: area,
     };
     const link = document.createElement("a");
@@ -91,6 +95,7 @@ function ReviewForm({
         Pilot · Record a verdict and evidence for each item. This stays in this browser for the
         current draft and never changes the picked variant. Export before revising.
       </p>
+      <DesignReadout area={area} review={review} visit={visit} />
       {rows.map((row, i) => (
         <div
           key={keys[i]}
@@ -101,13 +106,13 @@ function ReviewForm({
               {row.source} · {row.rule} · {row.subject}
             </p>
             {row.prompt}{" "}
-            {row.stopId && (
+            {(row.stopId || row.point) && (
               <button
                 type="button"
                 className="underline underline-offset-4"
-                onClick={() => visit(row.stopId!)}
+                onClick={() => visit(row)}
               >
-                Visit stop ↗
+                {row.stopId ? "Visit stop" : "Show location"} ↗
               </button>
             )}
           </div>

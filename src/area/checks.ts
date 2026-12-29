@@ -13,7 +13,15 @@ import {
 
 interface CheckResult {
   id: string;
-  category: "sightline" | "pacing" | "steps" | "gaps" | "headroom" | "obstruction" | "summary";
+  category:
+    | "sightline"
+    | "pacing"
+    | "steps"
+    | "gaps"
+    | "headroom"
+    | "obstruction"
+    | "overlap"
+    | "summary";
   label: string;
   focus?: { stopId: string; look?: Vec3 } | { point: Vec3 };
   detail: string;
@@ -549,6 +557,63 @@ function checkRoutesAndGeometry(
   return checks.map((c) => ({ ...c, focus: focus[c.category] }));
 }
 
+function checkCoplanarOverlaps(expanded: ExpandedArea): CheckResult {
+  const EPS = 1e-3;
+  const solid = activeBoxes(expanded, new Set());
+  const issues: string[] = [];
+  const seen = new Set<string>();
+  let focus: CheckResult["focus"];
+
+  for (let i = 0; i < solid.length; i++) {
+    const a = solid[i];
+    const A = a.bounds;
+    for (let j = i + 1; j < solid.length; j++) {
+      const b = solid[j];
+      if (a.pieceId === b.pieceId) continue;
+      const B = b.bounds;
+
+      const ox = Math.min(A[1], B[1]) - Math.max(A[0], B[0]);
+      const oy = Math.min(A[3], B[3]) - Math.max(A[2], B[2]);
+      const oz = Math.min(A[5], B[5]) - Math.max(A[4], B[4]);
+      if (ox <= EPS || oy <= EPS || oz <= EPS) continue;
+
+      const faces: string[] = [];
+      if (Math.abs(A[0] - B[0]) < EPS || Math.abs(A[1] - B[1]) < EPS) faces.push("X");
+      if (Math.abs(A[2] - B[2]) < EPS || Math.abs(A[3] - B[3]) < EPS) faces.push("Y");
+      if (Math.abs(A[4] - B[4]) < EPS || Math.abs(A[5] - B[5]) < EPS) faces.push("Z");
+      if (faces.length === 0) continue;
+
+      const key =
+        a.pieceId < b.pieceId ? `${a.pieceId}\0${b.pieceId}` : `${b.pieceId}\0${a.pieceId}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+
+      focus ??= {
+        point: [
+          (Math.max(A[0], B[0]) + Math.min(A[1], B[1])) / 2,
+          (Math.max(A[2], B[2]) + Math.min(A[3], B[3])) / 2,
+          (Math.max(A[4], B[4]) + Math.min(A[5], B[5])) / 2,
+        ],
+      };
+      issues.push(`${a.pieceId} overlaps ${b.pieceId} on coplanar ${faces.join("/")} face`);
+    }
+  }
+
+  return {
+    id: "geo:overlap",
+    category: "overlap",
+    label: "Coplanar overlaps",
+    focus,
+    detail:
+      issues.length === 0
+        ? "No overlapping coplanar faces"
+        : issues.length === 1
+          ? issues[0]
+          : `${issues[0]} (+${issues.length - 1} more)`,
+    ok: issues.length === 0,
+  };
+}
+
 export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): CheckReport {
   const player: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
   const expanded = expandArea(area);
@@ -557,6 +622,7 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
     ...checkSightlines(area, expanded, player),
     ...pacing.checks,
     ...checkRoutesAndGeometry(area, expanded, player),
+    checkCoplanarOverlaps(expanded),
   ];
   return {
     areaId: area.id,

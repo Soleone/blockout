@@ -36,12 +36,12 @@ describe("Unreal greybox manifest", () => {
     const drawbridge = manifest.doors.find((d) => d.pieceId === "drawbridge");
     expect(drawbridge?.kind).toBe("drawbridge");
     expect(drawbridge?.mode).toBe("hinge");
-    // Closed drawbridge: x [-1.5, 1.5], y [18, 24], z [4, 4.4] -> UE center (0, 420, 2100), size (300, 40, 600)
-    expect(drawbridge?.closedCenter).toEqual([0, 420, 2100]);
-    expect(drawbridge?.closedSize).toEqual([300, 40, 600]);
-    expect(drawbridge?.openCenter).toEqual([0, 700, 1780]);
-    expect(drawbridge?.openSize).toEqual([300, 600, 40]);
-    expect(drawbridge?.hingePivot).toEqual([0, 400, 1800]);
+    // Closed drawbridge: x [-1.5, 1.5], y [18, 23.6], z [4.4, 4.8] -> UE center (0, 460, 2080), size (300, 40, 560)
+    expect(drawbridge?.closedCenter).toEqual([0, 460, 2080]);
+    expect(drawbridge?.closedSize).toEqual([300, 40, 560]);
+    expect(drawbridge?.openCenter).toEqual([0, 720, 1780]);
+    expect(drawbridge?.openSize).toEqual([300, 560, 40]);
+    expect(drawbridge?.hingePivot).toEqual([0, 440, 1800]);
     expect(drawbridge?.hingeAxis).toEqual([1, 0, 0]);
     expect(drawbridge?.hingeAngleDeg).toBe(-90);
 

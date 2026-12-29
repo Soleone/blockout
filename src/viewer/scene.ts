@@ -156,21 +156,34 @@ export function createAreaViewer(
     depthTest: false,
     transparent: true,
   });
-  const plainMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-  });
+  const MATERIAL_DEPTH_BASE: Record<string, number> = {
+    floor: 24,
+    stone: 16,
+    step: 12,
+    wood: 8,
+    iron: 4,
+    bone: 4,
+    silver: 4,
+    chest: 4,
+    secret: 4,
+  };
 
-  const makeLitMat = (mat: string) =>
+  const makePlainMat = (offsetUnits: number) =>
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: offsetUnits,
+    });
+
+  const makeLitMat = (mat: string, offsetUnits: number) =>
     new THREE.MeshStandardMaterial({
       color: LIT_COLORS[mat] ?? "#7d817c",
       roughness: mat === "silver" ? 0.3 : 0.95,
       polygonOffset: true,
       polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
+      polygonOffsetUnits: offsetUnits,
     });
 
   const pencil = (geom: THREE.BufferGeometry, mat: THREE.Material, mesh: THREE.Mesh) => {
@@ -210,6 +223,7 @@ export function createAreaViewer(
     group: THREE.Group;
     mesh: THREE.Mesh;
     materialKey: string;
+    plainMat: THREE.MeshBasicMaterial;
     litMat: THREE.MeshStandardMaterial;
   }[] = [];
   let highlighted: string | undefined;
@@ -225,6 +239,8 @@ export function createAreaViewer(
     state?: "closed" | "open",
     pieceId?: string,
   ) => {
+    const offsetUnits = (MATERIAL_DEPTH_BASE[materialKey] ?? 12) + (shapes.length % 4);
+    const plainMat = makePlainMat(offsetUnits);
     const mesh = new THREE.Mesh(geom, plainMat);
     mesh.position.set(pos[0], pos[1], pos[2]);
     if (pieceId) mesh.userData.pieceId = pieceId;
@@ -238,7 +254,13 @@ export function createAreaViewer(
     const group = new THREE.Group();
     group.add(mesh, edges);
     scene.add(group);
-    shapes.push({ group, mesh, materialKey, litMat: makeLitMat(materialKey) });
+    shapes.push({
+      group,
+      mesh,
+      materialKey,
+      plainMat,
+      litMat: makeLitMat(materialKey, offsetUnits),
+    });
 
     if (tag === "near") nearObjects.push(group);
     if (tag === "hidden" || tag === "secret") {
@@ -620,6 +642,7 @@ export function createAreaViewer(
     for (const xr of xrayObjects) xr.visible = showSecrets && !eyeMode;
 
     if (eyeMode) {
+      camera.near = 0.1;
       camera.fov = w < h ? 86 : 70;
       let eye: THREE.Vector3;
       let y: number;
@@ -643,6 +666,7 @@ export function createAreaViewer(
     } else {
       camera.fov = 38;
       const d = dist * Math.max(1.23, (1.32 * h) / w);
+      camera.near = Math.max(0.25, Math.min(1, d * 0.01));
       camera.position.set(
         targetVec.x + Math.sin(yaw) * Math.cos(pitch) * d,
         targetVec.y + Math.sin(pitch) * d,
@@ -752,7 +776,7 @@ export function createAreaViewer(
     const paper = dark ? bg.clone().lerp(new THREE.Color("#a2b3cb"), 0.19) : bg;
     const highlightTarget = new THREE.Color("#ffffff");
     for (const s of shapes) {
-      s.mesh.material = isLit ? s.litMat : plainMat;
+      s.mesh.material = isLit ? s.litMat : s.plainMat;
       const colorAttr = s.mesh.geometry.attributes.color;
       const normAttr = s.mesh.geometry.attributes.normal;
       for (let i = 0; i < colorAttr.count; i++) {
@@ -1676,8 +1700,10 @@ export function createAreaViewer(
         obj.material.dispose();
       }
     });
-    for (const shape of shapes) shape.litMat.dispose();
-    plainMat.dispose();
+    for (const shape of shapes) {
+      shape.litMat.dispose();
+      shape.plainMat.dispose();
+    }
     renderer.dispose();
     renderer.domElement.remove();
   };

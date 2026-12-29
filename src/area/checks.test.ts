@@ -183,6 +183,41 @@ describe("area format and headless checks", () => {
     expect(checkArea(headGraze).checks.find((c) => c.id === "geo:headroom")?.ok).toBe(false);
   });
 
+  test("area.expand: stairs omit floor-level treads and stay above their lower elevation", () => {
+    const area = loadSunkenBell();
+    const expanded = expandArea(area);
+    const waterSteps = expanded.boxes.filter((b) => b.pieceId === "water-stairs");
+    expect(waterSteps.length).toBe(9);
+    for (const step of waterSteps) {
+      expect(step.bounds[2]).toBeGreaterThanOrEqual(0);
+      expect(step.bounds[3]).toBeGreaterThan(0);
+      expect(step.bounds[3]).toBeLessThan(4);
+    }
+  });
+
+  test("area.traversal: detects coplanar overlapping faces and ignores clean touches or crossings", () => {
+    const overlapping = loadSunkenBell();
+    overlapping.pieces.push({
+      id: "z-fight-slab",
+      type: "box",
+      bounds: [-2, 2, -0.5, 0, -2, 2],
+    });
+    const overlapCheck = checkArea(overlapping).checks.find((c) => c.id === "geo:overlap");
+    expect(overlapCheck?.ok).toBe(false);
+    expect(overlapCheck?.detail).toContain("cistern-floor");
+    expect(overlapCheck?.detail).toContain("z-fight-slab");
+    expect(overlapCheck?.focus).toMatchObject({ point: expect.any(Array) });
+
+    // A box merely resting on top of the floor (touching at y=0, no volume intersection) passes
+    const touching = loadSunkenBell();
+    touching.pieces.push({
+      id: "resting-crate",
+      type: "box",
+      bounds: [-2, 2, 0, 1, -2, 2],
+    });
+    expect(checkArea(touching).checks.find((c) => c.id === "geo:overlap")?.ok).toBe(true);
+  });
+
   test("area.export: generates a self-contained single-file HTML sketch with embedded checks", () => {
     const html = exportAreaHtml(loadSunkenBell());
     expect(html).toContain("<!DOCTYPE html>");

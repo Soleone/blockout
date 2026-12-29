@@ -186,26 +186,30 @@ export function stairMeasurements(p: StairsPiece) {
 
 function expandStairs(p: StairsPiece): ExpandedBox[] {
   const { n, dx, dy, dz } = stairMeasurements(p);
+  const yLow = Math.min(p.from[1], p.to[1]);
   const alongZ = Math.abs(dz) >= Math.abs(dx);
   const halfW = p.width / 2;
   const material = p.material ?? "step";
 
   const out: ExpandedBox[] = [];
   for (let i = 0; i < n; i++) {
+    const topY = dy < 0 ? p.from[1] + dy * ((i + 1) / n) : p.from[1] + dy * (i / n);
+    // Skip the step whose tread is flush with the bottom floor (it z-fights with the floor below).
+    if (n > 1 && Math.abs(topY - yLow) < 1e-6) continue;
     const t0 = i / n;
     const t1 = (i + 1) / n;
-    const topY = dy < 0 ? p.from[1] + dy * ((i + 1) / n) : p.from[1] + dy * (i / n);
+    const botY = Math.abs(dy) < 1e-6 ? topY - 0.7 : Math.max(yLow, topY - 0.7);
     let bounds: Bounds;
     if (alongZ) {
       const z0 = p.from[2] + dz * t0;
       const z1 = p.from[2] + dz * t1;
       const xMid = (p.from[0] + p.to[0]) / 2;
-      bounds = [xMid - halfW, xMid + halfW, topY - 0.7, topY, Math.min(z0, z1), Math.max(z0, z1)];
+      bounds = [xMid - halfW, xMid + halfW, botY, topY, Math.min(z0, z1), Math.max(z0, z1)];
     } else {
       const x0 = p.from[0] + dx * t0;
       const x1 = p.from[0] + dx * t1;
       const zMid = (p.from[2] + p.to[2]) / 2;
-      bounds = [Math.min(x0, x1), Math.max(x0, x1), topY - 0.7, topY, zMid - halfW, zMid + halfW];
+      bounds = [Math.min(x0, x1), Math.max(x0, x1), botY, topY, zMid - halfW, zMid + halfW];
     }
     out.push({ pieceId: p.id, bounds, material, tag: p.tag, solid: true });
   }

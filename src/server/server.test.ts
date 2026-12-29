@@ -1,9 +1,17 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
-import { pruneBackendNodeModules } from "../../scripts/prepare-desktop.ts";
+import { copyBackendSource, pruneBackendNodeModules } from "../../scripts/prepare-desktop.ts";
 import { resolveAppPaths } from "../workspace/paths.ts";
 import { startServer } from "./index.ts";
 
@@ -130,6 +138,23 @@ describe("desktop server", () => {
     expect(existsSync(join(nm, "@soleone", "agent-host", "tests"))).toBe(false);
     expect(existsSync(join(nm, "helper", "index.js"))).toBe(true);
     expect(existsSync(join(nm, "react"))).toBe(false);
+  });
+
+  it("copyBackendSource includes every module required by the backend CLI", () => {
+    const backend = makeTempDir("ld-backend-src-");
+    copyFileSync(join(repoRoot, "package.json"), join(backend, "package.json"));
+    symlinkSync(join(repoRoot, "node_modules"), join(backend, "node_modules"), "junction");
+    copyBackendSource(repoRoot, backend);
+
+    const output = execFileSync(
+      process.execPath,
+      ["--no-warnings", "src/server/cli.ts", "--help"],
+      {
+        cwd: backend,
+        encoding: "utf8",
+      },
+    );
+    expect(output).toContain("serve");
   });
 
   it("exposes Factory blueprint provider endpoints with live games and areas", async () => {

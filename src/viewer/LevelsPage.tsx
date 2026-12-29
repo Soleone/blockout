@@ -1,41 +1,37 @@
+import { BookOpen, Camera, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+
 import { ConnectionList } from "./ConnectionsPanel.tsx";
-import {
-  BookOpen,
-  Box,
-  Download,
-  FolderOpen,
-  GitFork,
-  Lock,
-  Pause,
-  Play,
-  Plus,
-  X,
-} from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
   loadNotes,
   revertNoteOnDisk,
+  saveAreaToDisk,
   saveNoteImage,
   saveNotes,
   type StorageMode,
 } from "@/annotations/api.ts";
 import { NotesPanel } from "@/annotations/NotesPanel.tsx";
-import type { AreaNote } from "@/annotations/types.ts";
+import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { checkArea } from "@/area/checks.ts";
 import { exportAreaHtml } from "@/area/exportHtml.ts";
-import type { Area } from "@/area/types.ts";
+import { DEFAULT_PLAYER, type Area, type Stop } from "@/area/types.ts";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
+import { BeatDot } from "@/story/BeatDot.tsx";
+import { stopSlot } from "@/story/palette.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
+import { stopPoseFromWalkCamera } from "@/viewer/cameraMath.ts";
 import {
   createAreaViewer,
   type AreaViewer,
@@ -51,7 +47,10 @@ import {
   updateLevel,
 } from "@/workspace/api.ts";
 import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspace/types.ts";
+import { IndexCard, IndexGrid, IndexHeader, type IndexCardState } from "@/workspace/IndexCard.tsx";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
+import { LevelPreview, useLevelPreview } from "./LevelPreview.tsx";
+import { CameraModeToggle, LightToggleButton } from "./ViewerControls.tsx";
 
 type LevelRoute = Extract<AppRoute, { section: "levels" }>;
 
@@ -60,6 +59,62 @@ function nextNoteId(notes: AreaNote[]): string {
   let i = notes.length + 1;
   while (used.has(`n-${i}`)) i++;
   return `n-${i}`;
+}
+
+function LevelIndexCard({
+  level,
+  linkedStoryTitle,
+  onOpen,
+}: {
+  level: LevelGroup;
+  linkedStoryTitle?: string;
+  onOpen: () => void;
+}) {
+  const pickedVariant = level.variants.find((v) => v.id === level.picked);
+  const previewVariantId = pickedVariant?.id ?? level.variants[0]?.id;
+  const area = useLevelPreview(previewVariantId);
+
+  const state: IndexCardState = pickedVariant
+    ? { kind: "locked", label: pickedVariant.label }
+    : level.variants.length > 1
+      ? { kind: "exploring", count: level.variants.length }
+      : { kind: "draft" };
+
+  const stopCount = area?.stops.length ?? 0;
+  const pieceCount = area?.pieces.length ?? 0;
+  const hasMeta = stopCount > 0 || pieceCount > 0 || Boolean(linkedStoryTitle);
+
+  return (
+    <IndexCard
+      title={level.title}
+      brief={level.brief}
+      state={state}
+      preview={<LevelPreview area={area} />}
+      meta={
+        hasMeta ? (
+          <>
+            {stopCount > 0 ? (
+              <span>
+                {stopCount} {stopCount === 1 ? "stop" : "stops"}
+              </span>
+            ) : null}
+            {pieceCount > 0 ? (
+              <span>
+                {pieceCount} {pieceCount === 1 ? "piece" : "pieces"}
+              </span>
+            ) : null}
+            {linkedStoryTitle ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <BookOpen className="size-3.5 shrink-0" />
+                <span className="truncate">{linkedStoryTitle}</span>
+              </span>
+            ) : null}
+          </>
+        ) : undefined
+      }
+      onClick={onOpen}
+    />
+  );
 }
 
 function LevelOverview({
@@ -79,6 +134,7 @@ function LevelOverview({
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const { mode: mpMode } = useMultiplayer();
   const storiesById = new Map(stories.map((s) => [s.id, s]));
 
   useHotkey({
@@ -86,6 +142,7 @@ function LevelOverview({
     shortcut: "n",
     label: "New level",
     group: "3D Viewer",
+    enabled: mpMode !== "guest",
     handler: () => setCreating((v) => !v),
   });
 
@@ -117,21 +174,20 @@ function LevelOverview({
 
   return (
     <main className="flex flex-col gap-6 pb-20">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-heading text-3xl font-bold tracking-tight">Levels</h1>
-          <p className="text-muted-foreground">
-            3D area sketches for {game.name}. Compare competing variants side by side, then lock one
-            in to iterate in full screen with spot notes.
-          </p>
-        </div>
-        <HotkeyTooltip label="New level" shortcut="n">
-          <Button size="sm" onClick={() => setCreating((v) => !v)}>
-            <Plus data-icon="inline-start" />
-            New level
-          </Button>
-        </HotkeyTooltip>
-      </header>
+      <IndexHeader
+        title="Levels"
+        subtitle={`3D area sketches and variant studies for ${game.name}.`}
+        action={
+          mpMode !== "guest" ? (
+            <HotkeyTooltip label="New level" shortcut="n">
+              <Button size="sm" onClick={() => setCreating((v) => !v)}>
+                <Plus data-icon="inline-start" />
+                New level
+              </Button>
+            </HotkeyTooltip>
+          ) : undefined
+        }
+      />
 
       {creating ? (
         <form
@@ -142,7 +198,7 @@ function LevelOverview({
               setError(undefined);
             }
           }}
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          className="flex flex-col gap-3 rounded-2xl bg-card p-5 shadow-sm"
         >
           <label className="flex items-center gap-2 text-sm">
             Start from
@@ -202,57 +258,18 @@ function LevelOverview({
           No levels in {game.name} yet. Click New level to start a 3D blockout.
         </p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
-          {game.levels.map((level) => {
-            const pickedVariant = level.variants.find((v) => v.id === level.picked);
-            return (
-              <li key={level.id}>
-                <button
-                  type="button"
-                  className="flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-4 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onOpenLevel(level)}
-                >
-                  <div className="flex items-center gap-2">
-                    {pickedVariant ? (
-                      <Lock className="size-4 shrink-0 text-primary" />
-                    ) : level.variants.length > 1 ? (
-                      <GitFork className="size-4 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <Box className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate font-heading text-lg font-semibold">
-                      {level.title}
-                    </span>
-                  </div>
-                  {level.brief ? (
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{level.brief}</p>
-                  ) : null}
-                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
-                    {pickedVariant ? (
-                      <Badge variant="secondary">
-                        <Lock data-icon="inline-start" />
-                        Locked: {pickedVariant.label}
-                      </Badge>
-                    ) : level.variants.length > 1 ? (
-                      <Badge variant="outline">
-                        <GitFork data-icon="inline-start" />
-                        Exploring · {level.variants.length} variants
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline">Draft · 1 variant</Badge>
-                    )}
-                    {level.storyId ? (
-                      <Badge variant="outline">
-                        <BookOpen data-icon="inline-start" />
-                        {storiesById.get(level.storyId)?.title ?? level.storyId}
-                      </Badge>
-                    ) : null}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <IndexGrid>
+          {game.levels.map((level) => (
+            <LevelIndexCard
+              key={level.id}
+              level={level}
+              linkedStoryTitle={
+                level.storyId ? (storiesById.get(level.storyId)?.title ?? level.storyId) : undefined
+              }
+              onOpen={() => onOpenLevel(level)}
+            />
+          ))}
+        </IndexGrid>
       )}
     </main>
   );
@@ -263,12 +280,14 @@ export function LevelsPage({
   game,
   stories,
   route,
+  changes = 0,
   onNavigate,
   onGamesChange,
 }: {
   game: Game;
   stories: StorySummary[];
   route: LevelRoute;
+  changes?: number;
   onNavigate: (route: AppRoute) => void;
   onGamesChange: (games: Game[]) => void;
 }) {
@@ -304,17 +323,42 @@ export function LevelsPage({
   const [busyAction, setBusyAction] = useState(false);
   const [viewerState, setViewerState] = useState<ViewerState>({
     mode: "above",
-    lit: false,
+    lit: true,
     secrets: true,
     playing: false,
     selectedStop: 0,
     progress: 0,
   });
 
+  const mp = useMultiplayer();
+  const {
+    mode: mpMode,
+    displayName,
+    myPermissions,
+    pendingMyRequests,
+    requestAccess,
+    fetchRemoteResource,
+    publishPresence,
+    syncVersion,
+    presences,
+    latestJumpCamera,
+    sendPing,
+    latestPing,
+    sendMutation,
+  } = mp;
+  const canEdit = mpMode !== "guest" || myPermissions.canEdit;
   const [notes, setNotes] = useState<AreaNote[]>([]);
   const [storageMode, setStorageMode] = useState<StorageMode>("browser");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<"stops" | "notes">("stops");
+  const sidebarTabRef = useRef(sidebarTab);
+  const mpModeRef = useRef(mpMode);
+  const sendPingRef = useRef(sendPing);
+  useEffect(() => {
+    sidebarTabRef.current = sidebarTab;
+    mpModeRef.current = mpMode;
+    sendPingRef.current = sendPing;
+  });
   const [draftPick, setDraftPick] = useState<SpotPick | null>(null);
   const [draftText, setDraftText] = useState("");
   const [busyNoteId, setBusyNoteId] = useState<string | null>(null);
@@ -323,13 +367,25 @@ export function LevelsPage({
   const viewerRef = useRef<AreaViewer | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingViewRef = useRef<{
+    camera?: NoteCamera;
+    selectStopIndex?: number;
+    selectedStop: number;
+    lit: boolean;
+    secrets: boolean;
+  } | null>(null);
 
   // The stage must never accept a note before its variant's existing notes have arrived.
   const showArea = useCallback(
-    (next: Area, { notesFile, mode }: Awaited<ReturnType<typeof loadNotes>>) => {
+    (
+      next: Area,
+      { notesFile, mode }: Awaited<ReturnType<typeof loadNotes>>,
+      focusNoteId?: string,
+    ) => {
       setDraftPick(null);
       setDraftText("");
-      setSelectedNoteId(null);
+      const focused = focusNoteId ? notesFile.notes.find((n) => n.id === focusNoteId) : undefined;
+      setSelectedNoteId(focused?.id ?? null);
       setNotes(notesFile.notes);
       setStorageMode(mode);
       setSidebarTab(notesFile.notes.length ? "notes" : "stops");
@@ -342,17 +398,45 @@ export function LevelsPage({
   useEffect(() => {
     if (compareMode || !activeVariantId) return;
     let cancelled = false;
-    void Promise.all([loadAreaById(activeVariantId), loadNotes(activeVariantId)]).then(
-      ([loaded, annotations]) => {
-        if (cancelled) return;
-        if (loaded) showArea(loaded, annotations);
-        else setLoadError(`Could not load variant "${activeVariantId}"`);
-      },
-    );
+    const loadPair =
+      mpMode === "guest"
+        ? Promise.all([
+            fetchRemoteResource<Area>("area", activeVariantId).catch(() =>
+              loadAreaById(activeVariantId),
+            ),
+            fetchRemoteResource<{ areaId: string; notes: AreaNote[] }>("notes", activeVariantId)
+              .then((notesFile) => ({ notesFile, mode: "local" as StorageMode }))
+              .catch(() => ({
+                notesFile: { areaId: activeVariantId, notes: [] },
+                mode: "browser" as StorageMode,
+              })),
+          ])
+        : Promise.all([loadAreaById(activeVariantId), loadNotes(activeVariantId)]);
+    void loadPair.then(([loaded, annotations]) => {
+      if (cancelled) return;
+      if (loaded) showArea(loaded, annotations, route.noteId);
+      else setLoadError(`Could not load variant "${activeVariantId}"`);
+    });
     return () => {
       cancelled = true;
     };
-  }, [activeVariantId, compareMode, showArea]);
+  }, [
+    activeVariantId,
+    changes,
+    compareMode,
+    fetchRemoteResource,
+    mpMode,
+    route.noteId,
+    syncVersion,
+    showArea,
+  ]);
+
+  useEffect(() => {
+    if (!route.noteId || !area) return;
+    const target = notes.find((n) => n.id === route.noteId);
+    if (!target) return;
+    viewerRef.current?.applyCamera(target.camera);
+  }, [area, notes, route.noteId]);
 
   const report = useMemo(
     () => (area ? checkArea(area, gamePlayer(game.player)) : null),
@@ -376,19 +460,48 @@ export function LevelsPage({
     setSidebarTab("notes");
   }, []);
 
+  const handleClickDraft = useEffectEvent(() => {
+    if (draftText.trim()) {
+      draftInputRef.current?.focus();
+      return;
+    }
+    setDraftPick(null);
+    setDraftText("");
+  });
+
   useEffect(() => {
     if (editing || compareMode || !area) return;
     const el = stageRef.current;
     if (!el) return;
+    const restore = pendingViewRef.current;
+    pendingViewRef.current = null;
     const viewer = createAreaViewer(el, area, {
       eyeHeight: game.player?.eyeHeight,
+      initialStop: restore?.selectedStop,
       onStateChange: (next) => setViewerState(next),
+      onPing: (point, altKey) => {
+        if (mpModeRef.current === "solo") return false;
+        if (sidebarTabRef.current === "notes" && !altKey) return false;
+        sendPingRef.current(area.id, point);
+        return true;
+      },
       onPickSpot: (pick) => {
+        setSidebarTab("notes");
         setDraftPick(pick);
         setDraftText("");
       },
+      onClickDraft: handleClickDraft,
       onSelectNote: handleSelectNoteById,
     });
+    if (restore) {
+      viewer.setLit(restore.lit);
+      viewer.setSecrets(restore.secrets);
+      if (restore.selectStopIndex !== undefined) {
+        viewer.selectStop(restore.selectStopIndex);
+      } else if (restore.camera) {
+        viewer.applyCamera(restore.camera);
+      }
+    }
     viewerRef.current = viewer;
     return () => {
       viewer.dispose();
@@ -401,6 +514,55 @@ export function LevelsPage({
     viewerRef.current?.setNotes(notes, selectedNoteId);
     viewerRef.current?.setDraftPoint(draftPick?.point ?? null);
   }, [editing, area, notes, selectedNoteId, draftPick]);
+
+  // Sync remote peer 3D camera markers and broadcast local camera pose while in a room.
+  useEffect(() => {
+    if (!area || mpMode === "solo") {
+      viewerRef.current?.setPeers([]);
+      return;
+    }
+    const markers = Object.entries(presences).flatMap(([peerId, p]) =>
+      p.camera && p.camera.areaId === area.id
+        ? [{ id: peerId, name: p.name, color: p.color, eye: p.camera.eye, target: p.camera.target }]
+        : [],
+    );
+    viewerRef.current?.setPeers(markers);
+  }, [area, mpMode, presences]);
+
+  useEffect(() => {
+    if (!area || editing || compareMode || mpMode === "solo") return;
+    let lastKey = "";
+    let lastSentAt = 0;
+    const timer = window.setInterval(() => {
+      const cam = viewerRef.current?.getCurrentCamera();
+      if (!cam) return;
+      const key = `${cam.mode}:${cam.position.join(",")}:${cam.lookAt.join(",")}`;
+      const now = performance.now();
+      if (key === lastKey && now - lastSentAt < 1000) return;
+      lastKey = key;
+      lastSentAt = now;
+      publishPresence({
+        areaId: area.id,
+        eye: cam.position,
+        target: cam.lookAt,
+        mode: cam.mode,
+      });
+    }, 50);
+    return () => window.clearInterval(timer);
+  }, [area, compareMode, editing, mpMode, publishPresence]);
+
+  useEffect(() => {
+    if (!area || !latestJumpCamera) return;
+    if (latestJumpCamera.pose.areaId !== area.id) return;
+    const { eye, target, mode } = latestJumpCamera.pose;
+    viewerRef.current?.applyCamera({ position: eye, lookAt: target, mode }, { smooth: true });
+  }, [area, latestJumpCamera]);
+
+  useEffect(() => {
+    if (!area || !latestPing) return;
+    if (latestPing.areaId !== area.id) return;
+    viewerRef.current?.addPing(latestPing);
+  }, [area, latestPing]);
 
   useEffect(
     () => viewerRef.current?.setConnections(showConnections),
@@ -559,7 +721,11 @@ export function LevelsPage({
     if (!area) return;
     setNotes(nextNotes);
     try {
-      await saveNotes({ areaId: area.id, notes: nextNotes }, storageMode);
+      if (mpMode === "guest") {
+        await sendMutation("save_notes", area.id, { areaId: area.id, notes: nextNotes });
+      } else {
+        await saveNotes({ areaId: area.id, notes: nextNotes }, storageMode);
+      }
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not save notes");
@@ -573,20 +739,25 @@ export function LevelsPage({
 
     const id = nextNoteId(notes);
     let beforeImage: string | undefined;
-    try {
-      beforeImage = await saveNoteImage(
-        area.id,
-        `${id}-before.png`,
-        draftPick.beforeImage,
-        storageMode,
-      );
-    } catch {
+    if (mpMode === "guest") {
       beforeImage = draftPick.beforeImage;
+    } else {
+      try {
+        beforeImage = await saveNoteImage(
+          area.id,
+          `${id}-before.png`,
+          draftPick.beforeImage,
+          storageMode,
+        );
+      } catch {
+        beforeImage = draftPick.beforeImage;
+      }
     }
 
     const created: AreaNote = {
       id,
       createdAt: new Date().toISOString(),
+      ...(mpMode === "guest" ? { author: displayName.trim() || "Guest" } : {}),
       text,
       status: "open",
       point: draftPick.point,
@@ -641,6 +812,49 @@ export function LevelsPage({
     const nextNotes = notes.filter((n) => n.id !== noteId);
     if (selectedNoteId === noteId) setSelectedNoteId(null);
     void persistNotes(nextNotes);
+  };
+
+  const canEditStops = Boolean(canEdit && area && (mpMode === "guest" || storageMode === "local"));
+
+  const handleUpdateStop = async (
+    stopId: string,
+    patch: Partial<Pick<Stop, "name" | "text" | "at" | "look">>,
+    summary: string,
+    selectAfter = false,
+  ) => {
+    if (!area || !canEditStops) return;
+    const stopIdx = area.stops.findIndex((s) => s.id === stopId);
+    if (stopIdx < 0) return;
+    const nextArea: Area = {
+      ...area,
+      stops: area.stops.map((s) => (s.id === stopId ? { ...s, ...patch } : s)),
+    };
+    pendingViewRef.current = {
+      camera: viewerRef.current?.getCurrentCamera(),
+      selectStopIndex: selectAfter ? stopIdx : undefined,
+      selectedStop: stopIdx,
+      lit: viewerState.lit,
+      secrets: viewerState.secrets,
+    };
+    setArea(nextArea);
+    try {
+      if (mpMode === "guest") {
+        await sendMutation("save_area", area.id, nextArea);
+      } else {
+        await saveAreaToDisk(nextArea, { summary });
+      }
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not save stop");
+    }
+  };
+
+  const handleSetStopFromView = (stopId: string) => {
+    const cam = viewerRef.current?.getCurrentCamera();
+    if (!cam) return;
+    const pose = stopPoseFromWalkCamera(cam, game.player?.eyeHeight ?? DEFAULT_PLAYER.eyeHeight);
+    if (!pose) return;
+    void handleUpdateStop(stopId, pose, "Updated stop view", true);
   };
 
   const handleOpenFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -702,7 +916,14 @@ export function LevelsPage({
     if (!level || !targetId || busyAction) return;
     setBusyAction(true);
     try {
-      const result = await duplicateLevelVariant(game.id, level.id, targetId);
+      const result =
+        mpMode === "guest"
+          ? await sendMutation<{ games: Game[]; variantId: string }>(
+              "level_duplicate_variant",
+              targetId,
+              { gameId: game.id, levelId: level.id, sourceVariantId: targetId },
+            )
+          : await duplicateLevelVariant(game.id, level.id, targetId);
       onGamesChange(result.games);
       setLoadError(null);
       onNavigate({
@@ -768,7 +989,7 @@ export function LevelsPage({
                   <InlineEdit
                     value={level.title}
                     required
-                    disabled={busyAction}
+                    disabled={busyAction || !canEdit}
                     ariaLabel="Edit level title"
                     onSave={(title) => void handleUpdateLevel({ title })}
                   />
@@ -783,7 +1004,7 @@ export function LevelsPage({
                 <InlineEdit
                   value={level.brief ?? ""}
                   multiline
-                  disabled={busyAction}
+                  disabled={busyAction || !canEdit}
                   placeholder="Add a description..."
                   ariaLabel="Edit level description"
                   onSave={(brief) => void handleUpdateLevel({ brief })}
@@ -812,11 +1033,25 @@ export function LevelsPage({
               void handleOpenFile(e);
             }}
           />
-          {level && !compareMode && area && area.id === activeVariantId && (
-            <Button size="sm" disabled={!!draftPick} onClick={() => setEditing(true)}>
-              Edit pieces
-            </Button>
-          )}
+          {level &&
+            !compareMode &&
+            area &&
+            area.id === activeVariantId &&
+            (canEdit ? (
+              <Button size="sm" disabled={!!draftPick} onClick={() => setEditing(true)}>
+                Edit pieces
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pendingMyRequests.edit}
+                onClick={() => requestAccess("edit")}
+              >
+                <Lock data-icon="inline-start" />
+                {pendingMyRequests.edit ? "Edit access requested…" : "Request edit access"}
+              </Button>
+            ))}
           {level ? (
             <VariantMenu
               variants={level.variants}
@@ -889,26 +1124,11 @@ export function LevelsPage({
                 aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
               />
               <div className="flex flex-wrap items-center gap-2">
-                <HotkeyTooltip label="Overview camera" shortcut="v" side="top">
-                  <Button
-                    variant={viewerState.mode === "above" ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.mode === "above"}
-                    onClick={() => viewerRef.current?.setMode("above")}
-                  >
-                    From above
-                  </Button>
-                </HotkeyTooltip>
-                <HotkeyTooltip label="Walk through route" shortcut="v" side="top">
-                  <Button
-                    variant={viewerState.mode === "walk" ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.mode === "walk"}
-                    onClick={() => viewerRef.current?.setMode("walk")}
-                  >
-                    Walk it
-                  </Button>
-                </HotkeyTooltip>
+                <CameraModeToggle
+                  mode={viewerState.mode}
+                  onChange={(mode) => viewerRef.current?.setMode(mode)}
+                  tooltipSide="top"
+                />
                 <HotkeyTooltip
                   label={
                     viewerState.playing ? "Pause tour" : "Play main route with a pause at each stop"
@@ -951,16 +1171,12 @@ export function LevelsPage({
                     onChange={(t) => viewerRef.current?.setProgress(t)}
                   />
                 )}
-                <HotkeyTooltip label="Toggle lighting" shortcut="l" side="top">
-                  <Button
-                    variant={viewerState.lit ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.lit}
-                    onClick={() => viewerRef.current?.setLit(!viewerState.lit)}
-                  >
-                    Light
-                  </Button>
-                </HotkeyTooltip>
+                <LightToggleButton
+                  lit={viewerState.lit}
+                  onToggle={() => viewerRef.current?.setLit(!viewerState.lit)}
+                  shortcut="l"
+                  tooltipSide="top"
+                />
                 <HotkeyTooltip label="Show or hide secrets" shortcut="h" side="top">
                   <Button
                     variant={viewerState.secrets ? "default" : "outline"}
@@ -976,59 +1192,22 @@ export function LevelsPage({
                 {viewerState.mode === "walk"
                   ? "Drag to look · WASD / Q,E to move freely (Shift faster) · Scroll to step along route · Slider or stops snap back"
                   : "Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move"}{" "}
-                · Click a spot to leave a note
+                ·{" "}
+                {mpMode !== "solo"
+                  ? sidebarTab === "notes"
+                    ? "Click a spot to leave a note · Alt+click to ping"
+                    : "Click a spot to ping · Switch to Notes to annotate"
+                  : "Click a spot to leave a note"}
               </p>
-
-              {draftPick ? (
-                <form
-                  className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2.5"
-                  onSubmit={(e) => {
-                    void handleSaveDraft(e);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setDraftPick(null);
-                  }}
-                >
-                  <img
-                    src={draftPick.beforeImage}
-                    alt="Captured view"
-                    className="h-10 w-16 shrink-0 rounded border border-border object-cover"
-                  />
-                  <div className="min-w-[180px] flex-1 space-y-1">
-                    <div className="text-xs text-muted-foreground">
-                      {draftPick.pieceId ?? "Spot"} · [{draftPick.point.join(", ")}]
-                    </div>
-                    <input
-                      ref={draftInputRef}
-                      type="text"
-                      value={draftText}
-                      onChange={(e) => setDraftText(e.target.value)}
-                      placeholder="Type a note for this spot (Enter to save, Esc to cancel)"
-                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                    />
-                  </div>
-                  <Button type="submit" size="sm" disabled={!draftText.trim()}>
-                    Save note
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Cancel note"
-                    onClick={() => setDraftPick(null)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </form>
-              ) : null}
             </div>
 
             <aside className="flex flex-col gap-3">
-              <div className="flex items-center gap-2">
+              <ButtonGroup aria-label="Sidebar panel">
                 <HotkeyTooltip label="Stops list (J/K or 1-9)" shortcut="n">
                   <Button
                     variant={sidebarTab === "stops" ? "default" : "outline"}
                     size="sm"
+                    aria-pressed={sidebarTab === "stops"}
                     onClick={() => setSidebarTab("stops")}
                   >
                     Stops ({area.stops.length})
@@ -1038,12 +1217,14 @@ export function LevelsPage({
                   <Button
                     variant={sidebarTab === "notes" ? "default" : "outline"}
                     size="sm"
+                    aria-pressed={sidebarTab === "notes"}
                     onClick={() => setSidebarTab("notes")}
                   >
+                    <span className="size-1.5 rounded-full bg-chart-2" />
                     Notes ({openNoteCount > 0 ? `${openNoteCount} open` : notes.length})
                   </Button>
                 </HotkeyTooltip>
-              </div>
+              </ButtonGroup>
 
               {sidebarTab === "notes" ? (
                 <NotesPanel
@@ -1052,6 +1233,14 @@ export function LevelsPage({
                   selectedNoteId={selectedNoteId}
                   storageMode={storageMode}
                   busyNoteId={busyNoteId}
+                  draftPick={draftPick}
+                  draftText={draftText}
+                  draftInputRef={draftInputRef}
+                  onDraftTextChange={setDraftText}
+                  onSaveDraft={(e) => {
+                    void handleSaveDraft(e);
+                  }}
+                  onCancelDraft={() => setDraftPick(null)}
                   onSelectNote={handleSelectNote}
                   onAnswerQuestion={handleAnswerQuestion}
                   onRevertNote={(id) => {
@@ -1064,31 +1253,84 @@ export function LevelsPage({
                 />
               ) : (
                 <>
-                  <ol className="divide-y divide-border border-t border-border">
+                  <ol className="divide-y divide-border border-y border-border">
                     {area.stops.map((stop, idx) => {
                       const active = idx === viewerState.selectedStop;
-                      const titleColor =
-                        stop.kind === "secret"
-                          ? "text-destructive"
-                          : stop.kind === "shortcut"
-                            ? "text-foreground"
-                            : "text-primary";
                       return (
-                        <li key={stop.id}>
-                          <button
-                            type="button"
-                            className="block w-full py-2.5 text-left"
-                            onClick={() => viewerRef.current?.selectStop(idx)}
-                          >
-                            <span className={`font-medium ${titleColor}`}>
-                              {idx + 1}. {stop.name}
-                            </span>
-                            {active ? (
-                              <span className="mt-1 block text-sm text-muted-foreground">
-                                {stop.text}
+                        <li key={stop.id} className={active ? "bg-muted/50" : undefined}>
+                          {active ? (
+                            <div
+                              aria-current="step"
+                              className="flex w-full items-start gap-3 px-2 py-2.5 text-left"
+                            >
+                              <button
+                                type="button"
+                                aria-label={`Jump to stop ${idx + 1}`}
+                                title="Jump to this stop"
+                                className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => viewerRef.current?.selectStop(idx)}
+                              >
+                                <BeatDot slot={stopSlot(stop.kind)} label={idx + 1} />
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <InlineEdit
+                                  value={stop.name}
+                                  required
+                                  disabled={!canEditStops}
+                                  ariaLabel={`Edit stop ${idx + 1} name`}
+                                  className="font-medium text-foreground"
+                                  onSave={(name) =>
+                                    void handleUpdateStop(stop.id, { name }, "Renamed stop")
+                                  }
+                                />
+                                <InlineEdit
+                                  value={stop.text}
+                                  multiline
+                                  disabled={!canEditStops}
+                                  placeholder="Add stop notes..."
+                                  ariaLabel={`Edit stop ${idx + 1} description`}
+                                  className="mt-1 text-sm text-muted-foreground"
+                                  onSave={(text) =>
+                                    void handleUpdateStop(stop.id, { text }, "Edited stop notes")
+                                  }
+                                />
+                                {canEditStops ? (
+                                  <div className="mt-2">
+                                    <HotkeyTooltip
+                                      label={
+                                        viewerState.mode === "walk"
+                                          ? "Set this stop's position and look direction from the current Walk it view"
+                                          : "Switch to Walk it to set this stop's view"
+                                      }
+                                    >
+                                      <Button
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={viewerState.mode !== "walk"}
+                                        onClick={() => handleSetStopFromView(stop.id)}
+                                      >
+                                        <Camera className="size-3.5" />
+                                        Use current view
+                                      </Button>
+                                    </HotkeyTooltip>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="flex w-full items-start gap-3 px-2 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => viewerRef.current?.selectStop(idx)}
+                            >
+                              <BeatDot slot={stopSlot(stop.kind)} label={idx + 1} />
+                              <span className="min-w-0 flex-1">
+                                <span className="block font-medium text-foreground">
+                                  {stop.name}
+                                </span>
                               </span>
-                            ) : null}
-                          </button>
+                            </button>
+                          )}
                         </li>
                       );
                     })}

@@ -103,7 +103,7 @@ body.shot #stage{height:100vh;border:0}
 <header><h1>${escapeHtml(area.title)}</h1><p>${escapeHtml(area.brief)}</p></header>
 <main><div>
 <div id="stage" aria-label="3D sketch. Drag to turn or look around."></div>
-<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="false">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
+<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
 <form class="draft" id="draft"><span class="note-meta" id="draftMeta"></span><input id="draftText" type="text" placeholder="Type a note for this spot"><button class="b" type="submit">Save note</button><button class="b" type="button" id="draftCancel">Cancel</button></form>
 </div><aside><ol id="list"></ol>${exits ? `<div class="inter"><h2>Connections</h2><ul>${exits}</ul></div>` : ""}<div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
 <section><h2>Checked against the geometry</h2><dl id="checks"></dl></section>
@@ -197,7 +197,7 @@ for (let i = 1; i < pts.length; i++) acc.push(acc[i-1] + pts[i].distanceTo(pts[i
 const total = Math.max(0.01, acc.at(-1)), EYE = report.player.eyeHeight;
 const spot = s => { s = Math.max(0, Math.min(total, s)); let i = 1; while (i < acc.length-1 && acc[i] < s) i++; return pts[i-1].clone().lerp(pts[i], (s-acc[i-1])/Math.max(1e-5, acc[i]-acc[i-1])); };
 const stops=area.stops.map((st,i)=>({st,s:DATA.stopPositions[i]}));
-let mode = 'above', isLit = params.get('light') === '1', secrets = true, hidePins = params.get('pins') === '0', sel = 0;
+let mode = 'above', isLit = params.get('light') !== '0', secrets = true, hidePins = params.get('pins') === '0', sel = 0;
 let pos = stops[0]?.s ?? 0, offWay = stops[0]?.s === null ? stops[0].st : null;
 let yaw = area.overview?.yaw ?? 0.62, pitch = area.overview?.pitch ?? 0.62, dist = area.overview?.dist ?? radius*3;
 let target = area.overview?V(area.overview.target):center.clone(), ly = 0, lp = 0, drag = null, tap = null;
@@ -331,7 +331,7 @@ $('light').onclick = () => { isLit = !isLit; $('light').setAttribute('aria-press
 $('xray').onclick = () => { secrets = !secrets; $('xray').setAttribute('aria-pressed', secrets); draw(); };
 $('s').oninput = e => { offWay = null; pos = e.target.value / 1000 * total; ly = lp = 0; let n = 0; stops.forEach((x, i) => { if (x.s !== null && x.s <= pos + 0.5) n = i; }); mark(n); mode === 'walk' ? draw() : setMode('walk'); };
 el.onpointerdown = e => { if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; tap = { m: 0, b: e.button }; el.setPointerCapture(e.pointerId); };
-el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'walk') { ly += dx*0.005; lp += dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
+el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'walk') { ly -= dx*0.005; lp -= dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
 el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') pickSpot(e.clientX, e.clientY); };
 el.addEventListener('wheel', e => { if (mode === 'walk') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
 

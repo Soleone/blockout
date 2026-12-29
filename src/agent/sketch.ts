@@ -198,6 +198,22 @@ const sketch = z.strictObject({
     .optional(),
 });
 
+export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
+  const report = checkArea(area, player);
+  const { profile } = report;
+  return {
+    issues: report.checks.filter((c) => !c.ok),
+    summary: profile && {
+      secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
+      verticalSpan: profile.heightSpan,
+      longestWalk: report.checks.find((c) => c.category === "pacing")?.detail,
+      sideRoutes: area.routes.filter((r) => r.kind === "side").length,
+      secrets: area.stops.filter((s) => s.kind === "secret").map((s) => s.name),
+      shortcuts: area.stops.filter((s) => s.kind === "shortcut").map((s) => s.name),
+    },
+  };
+}
+
 export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
   const parsed = sketch.safeParse(input);
   if (!parsed.success)
@@ -222,20 +238,7 @@ export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
   }
   const errors = connectionErrors(area);
   if (errors.length) throw new Error(errors.join(". "));
-  const report = checkArea(area, player);
-  const { profile } = report;
-  return {
-    area,
-    issues: report.checks.filter((c) => !c.ok),
-    summary: profile && {
-      secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
-      verticalSpan: profile.heightSpan,
-      longestWalk: report.checks.find((c) => c.category === "pacing")?.detail,
-      sideRoutes: area.routes.filter((r) => r.kind === "side").length,
-      secrets: area.stops.filter((s) => s.kind === "secret").map((s) => s.name),
-      shortcuts: area.stops.filter((s) => s.kind === "shortcut").map((s) => s.name),
-    },
-  };
+  return { area, ...summarizeAreaChecks(area, player) };
 }
 
 // Keep the model's output proportional to the change. Validate the assembled result below.

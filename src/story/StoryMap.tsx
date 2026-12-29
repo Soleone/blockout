@@ -1,28 +1,36 @@
-import { isPaletteSlot, type PaletteSlot, slotFill, slotInk } from "./palette.ts";
+import {
+  isPaletteSlot,
+  type Palette,
+  type PaletteSlot,
+  resolveSlotName,
+  slotFill,
+  slotInk,
+} from "./palette.ts";
 import type { BeatTag, Draft, Moment, Way } from "./types.ts";
 import { MAP } from "./types.ts";
 
 /** Drawn at 7 units a step, so text and circles have whole sizes. */
 const SCALE = 7;
 
-const legacyMoodLabel = new Map([
-  ["quiet", "Quiet"],
-  ["look", "Look and figure out"],
-  ["fight", "Fight"],
-  ["wonder", "Wow"],
+const legacyMoodSlot = new Map<string, PaletteSlot>([
+  ["quiet", "neutral"],
+  ["fight", "danger"],
 ]);
 
 export function resolveBeatSlot(mood?: string, tags?: BeatTag[]): PaletteSlot {
   if (!mood) return "neutral";
   const custom = tags?.find((t) => t.id === mood)?.color;
   if (custom && isPaletteSlot(custom)) return custom;
-  if (mood === "fight") return "danger";
+  const legacy = legacyMoodSlot.get(mood);
+  if (legacy) return legacy;
   return isPaletteSlot(mood) ? mood : "neutral";
 }
 
 export function collectUsedTags(
   draft: Draft,
   tags?: BeatTag[],
+  globalPalette?: Palette,
+  gamePalette?: Palette,
 ): { id: string; label: string; slot: PaletteSlot }[] {
   const seen = new Set<string>();
   const result: { id: string; label: string; slot: PaletteSlot }[] = [];
@@ -30,20 +38,30 @@ export function collectUsedTags(
     if (!moment.mood || seen.has(moment.mood)) continue;
     seen.add(moment.mood);
     const custom = tags?.find((t) => t.id === moment.mood);
+    const slot = resolveBeatSlot(moment.mood, tags);
+    const isNamedSlot = isPaletteSlot(moment.mood) || legacyMoodSlot.has(moment.mood);
     result.push({
       id: moment.mood,
-      label: custom?.label ?? legacyMoodLabel.get(moment.mood) ?? moment.mood,
-      slot: resolveBeatSlot(moment.mood, tags),
+      label:
+        custom?.label ??
+        (isNamedSlot ? resolveSlotName(slot, globalPalette, gamePalette) : moment.mood),
+      slot,
     });
   }
   return result;
 }
 
-const wayStroke: Record<Way["kind"], string> = {
-  secret: "stroke-foreground [stroke-dasharray:3_7] [stroke-width:2.5]",
+const wayStrokeClass: Record<Way["kind"], string> = {
+  secret: "[stroke-dasharray:3_7] [stroke-width:2.5]",
   branch: "stroke-muted-foreground [stroke-width:2.5]",
-  shortcut: "stroke-success [stroke-width:8]",
+  shortcut: "[stroke-width:8]",
 };
+
+function wayStrokeColor(kind: Way["kind"]): string | undefined {
+  if (kind === "secret") return slotFill("secret");
+  if (kind === "shortcut") return slotFill("success");
+  return undefined;
+}
 
 const line = (points: number[][]) => points.map(([x, y]) => `${x * SCALE},${y * SCALE}`).join(" ");
 
@@ -97,7 +115,8 @@ export function StoryMap({
         <polyline
           key={`${kind}-${from}-${to}-${label}`}
           points={line(points)}
-          className={`fill-none [stroke-linecap:round] [stroke-linejoin:round] ${wayStroke[kind]}`}
+          stroke={wayStrokeColor(kind)}
+          className={`fill-none [stroke-linecap:round] [stroke-linejoin:round] ${wayStrokeClass[kind]}`}
         />
       ))}
       <polyline

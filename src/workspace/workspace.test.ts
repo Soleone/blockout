@@ -290,26 +290,29 @@ describe("workspace", () => {
     }
   });
 
-  test("workspace.palette: saves scoped patches and rejects invalid edits atomically", () => {
+  test("workspace.palette: saves scoped token and name patches and rejects invalid edits atomically", () => {
     const dir = makeWorkspace();
     const store = workspaceStore(dir);
     store.saveGame({ name: "Beta" });
-    store.updatePalette(null, { secret: "#A78BFA", look: "#112233" });
-    store.updatePalette("alpha", { secret: "#AABBCC" });
-    expect(() => store.updatePalette("alpha", { look: "#FFFFFF", secret: "purple" })).toThrow(
-      /#RRGGBB/,
+    store.updatePalette(null, { secret: { token: "cyan", name: "Hidden" }, look: "green" });
+    store.updatePalette("alpha", { secret: { token: "accent", name: "Lore" } });
+    expect(() => store.updatePalette("alpha", { look: "blue", secret: "#a78bfa" })).toThrow(
+      /theme token/,
     );
-    expect(() => store.updatePalette("alpha", { prototype: "#123456" })).toThrow(
+    expect(() => store.updatePalette("alpha", { prototype: "blue" })).toThrow(
       /Unknown palette slot/,
     );
-    expect(() => store.updatePalette(undefined, { secret: "#123456" })).toThrow(/game ID/);
-    expect(() => store.updatePalette("missing", { secret: "#123456" })).toThrow(/No game/);
+    expect(() => store.updatePalette(undefined, { secret: "blue" })).toThrow(/game ID/);
+    expect(() => store.updatePalette("missing", { secret: "blue" })).toThrow(/No game/);
     const reopened = workspaceStore(dir);
-    expect(reopened.readPalette("alpha")).toEqual({ secret: "#aabbcc" });
+    expect(reopened.readPalette("alpha")).toEqual({ secret: { token: "accent", name: "Lore" } });
     expect(reopened.readPalette("beta")).toEqual({});
+    expect(reopened.updatePalette("alpha", { secret: { name: null } })).toEqual({
+      secret: { token: "accent" },
+    });
     expect(reopened.updatePalette("alpha", { secret: null })).toEqual({});
     reopened.deleteGame("beta");
-    expect(reopened.updatePalette(null, { secret: null })).toEqual({ look: "#112233" });
+    expect(reopened.updatePalette(null, { secret: null })).toEqual({ look: { token: "green" } });
   });
 
   test("workspace.palette: the agent can read and edit both scopes and notifies open pages", async () => {
@@ -322,11 +325,14 @@ describe("workspace", () => {
     };
     const change = tools.find((tool) => tool.name === "change_beat_palette")!;
     const get = tools.find((tool) => tool.name === "get_beat_palette")!;
-    await change.run({ gameId: null, changes: { secret: "#443388" } }, context);
-    await change.run({ gameId: "alpha", changes: { secret: "#667799" } }, context);
+    await change.run(
+      { gameId: null, changes: { secret: { token: "cyan", name: "Clue" } } },
+      context,
+    );
+    await change.run({ gameId: "alpha", changes: { secret: "orange" } }, context);
     expect(await get.run({}, context)).toMatchObject({
-      global: { secret: "#443388" },
-      game: { secret: "#667799" },
+      global: { secret: { token: "cyan", name: "Clue" } },
+      game: { secret: { token: "orange" } },
       gameId: "alpha",
     });
     expect(heard).toEqual([{ type: "palette-changed" }, { type: "palette-changed" }]);

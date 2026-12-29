@@ -71,6 +71,33 @@
   }
 }
 
+.ld-scroll-pane {
+  scrollbar-gutter: stable;
+}
+
+.ld-preview-backdrop {
+  background:
+    radial-gradient(
+      85% 75% at 50% 35%,
+      color-mix(in oklch, var(--primary) 10%, transparent),
+      transparent 72%
+    ),
+    linear-gradient(
+      145deg,
+      color-mix(in oklch, var(--muted) 80%, transparent),
+      color-mix(in oklch, var(--background) 70%, var(--muted))
+    );
+}
+
+.ld-card-vignette {
+  background: linear-gradient(
+    to top,
+    var(--card) 0%,
+    color-mix(in oklch, var(--card) 45%, transparent) 48%,
+    transparent 100%
+  );
+}
+
 .ld-stage {
   position: relative;
   overflow: hidden;
@@ -95,8 +122,8 @@
   margin: -14px 0 0 -14px;
   border-radius: 9999px;
   border: 2px solid var(--background);
-  background: var(--primary);
-  color: var(--primary-foreground);
+  background: var(--beat-fill-neutral, var(--foreground));
+  color: var(--beat-ink-neutral, var(--background));
   font-size: 13px;
   font-weight: 700;
   line-height: 1;
@@ -104,13 +131,13 @@
 }
 
 .ld-pin-secret {
-  background: var(--destructive);
-  color: var(--destructive-foreground);
+  background: var(--beat-fill-secret, var(--om-magenta));
+  color: var(--beat-ink-secret, var(--background));
 }
 
 .ld-pin-cut {
-  background: var(--chart-1);
-  color: var(--foreground);
+  background: var(--beat-fill-success, var(--success));
+  color: var(--beat-ink-success, var(--background));
 }
 
 .ld-pin-on {
@@ -135,8 +162,8 @@
 }
 
 .ld-badge-secret {
-  border-color: var(--destructive);
-  color: var(--destructive);
+  border-color: var(--beat-fill-secret, var(--om-magenta));
+  color: var(--beat-fill-secret, var(--om-magenta));
 }
 
 .ld-note-pin {
@@ -172,9 +199,26 @@
 .ld-note-pin-draft {
   background: var(--foreground);
   color: var(--background);
-  pointer-events: none;
 }
 
 .ld-note-pin-on {
   outline: 3px solid var(--foreground);
+}
+
+.ld-ping-pin {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: center bottom;
+  margin: -26px 0 0 0;
+  padding: 2px 7px;
+  border-radius: 9999px;
+  border: 2px solid var(--background);
+  background: var(--ping-color, var(--primary));
+  color: var(--background);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
 }

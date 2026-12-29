@@ -5,10 +5,12 @@ import {
   MIN_ORBIT_DIST,
   WALK_PITCH_LIMIT,
   clampWalkPitch,
+  lookWalkDelta,
   moveOrbitTarget,
   moveWalkPosition,
   panOrbitTarget,
   scrubRoutePos,
+  stopPoseFromWalkCamera,
   zoomOrbitDist,
 } from "./cameraMath.ts";
 
@@ -68,6 +70,19 @@ describe("cameraMath", () => {
     expect(clampWalkPitch(3)).toBe(WALK_PITCH_LIMIT);
     expect(clampWalkPitch(-3)).toBe(-WALK_PITCH_LIMIT);
   });
+
+  test("viewer.camera: walk mode mouse look turns right on +dx and looks up on -dy", () => {
+    // At yaw = 0 camera faces +Z, right is -X (negative sin(yaw)), up is +Y (positive sin(pitch)).
+    const right = lookWalkDelta(0, 0, 100, 0);
+    expect(right.yaw).toBeLessThan(0);
+    expect(Math.sin(right.yaw)).toBeLessThan(0);
+
+    const up = lookWalkDelta(0, 0, 0, -100);
+    expect(up.pitch).toBeGreaterThan(0);
+
+    const clamped = lookWalkDelta(0, 0, 0, -10000);
+    expect(clamped.pitch).toBe(WALK_PITCH_LIMIT);
+  });
 });
 
 test("viewer.tour: route playback lands on each stop once and ends at the route boundary", () => {
@@ -76,4 +91,19 @@ test("viewer.tour: route playback lands on each stop once and ends at the route 
   expect(advanceTour(2, 0.5, 10, stops)).toEqual({ distance: 2.5, hold: false });
   expect(advanceTour(2.5, 2, 10, stops)).toEqual({ distance: 4.25, hold: true });
   expect(advanceTour(9, 3, 10, [])).toEqual({ distance: 10, hold: false });
+});
+
+test("area.edit-stop: derives floor-level stop pose only from Walk-it camera", () => {
+  expect(
+    stopPoseFromWalkCamera({ mode: "above", position: [30, 35, 40], lookAt: [0, 10, 0] }, 1.65),
+  ).toBeNull();
+  expect(
+    stopPoseFromWalkCamera(
+      { mode: "walk", position: [2.345, 5.65, -4.123], lookAt: [2.345, 5.65, -12.123] },
+      1.65,
+    ),
+  ).toEqual({
+    at: [2.35, 4, -4.12],
+    look: [2.35, 5.65, -12.12],
+  });
 });

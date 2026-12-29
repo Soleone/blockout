@@ -1,9 +1,17 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  writeFileSync,
+} from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { join, resolve } from "node:path";
 import { agentHost } from "@soleone/agent-host";
-import type { NotesFile } from "../annotations/types.ts";
+import type { AreaNote, NotesFile } from "../annotations/types.ts";
 import type { Area } from "../area/types.ts";
+import { historyStore } from "../history/store.ts";
 import { checkSlug } from "../story/checkDraft.ts";
 import { type DraftChange, storyStore } from "../story/store.ts";
 import type { View } from "../story/types.ts";
@@ -16,7 +24,7 @@ import {
 import { workspaceStore } from "../workspace/store.ts";
 import { gamePlayer } from "../workspace/types.ts";
 import { reviewSketch } from "./sketch.ts";
-import { instructions, paletteTools, storyTools } from "./tools.ts";
+import { instructions, type NoteAction, paletteTools, storyTools } from "./tools.ts";
 
 const defaultRoot = resolve(import.meta.dirname, "../..");
 
@@ -32,19 +40,61 @@ function readAppVersion(repoRoot: string): string {
 }
 
 function levelsIn(folder: string) {
+  const history = historyStore(folder);
   const read = (id: string) => {
     checkSlug(id, "A level");
     return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8")) as Area;
   };
+  const readNotesFile = (id: string): NotesFile => {
+    checkSlug(id, "A level");
+    const path = join(folder, `${id}.notes.json`);
+    if (!existsSync(path)) return { areaId: id, notes: [] };
+    return JSON.parse(readFileSync(path, "utf8")) as NotesFile;
+  };
   return {
     read,
-    notes(id: string) {
-      checkSlug(id, "A level");
-      const path = join(folder, `${id}.notes.json`);
-      if (!existsSync(path)) return [];
-      return (JSON.parse(readFileSync(path, "utf8")) as NotesFile).notes
-        .filter((n) => n.status !== "done")
-        .map(({ text, pieceId, point, camera }) => ({ text, pieceId, point, camera }));
+    notes(id: string, options?: { includeDone?: boolean }): AreaNote[] {
+      const file = readNotesFile(id);
+      return options?.includeDone
+        ? file.notes
+        : file.notes.filter((note) => note.status !== "done");
+    },
+    updateNote(id: string, noteId: string, action: NoteAction, reply?: string): AreaNote {
+      const file = readNotesFile(id);
+      const before = structuredClone(file);
+      const note = file.notes.find((n) => n.id === noteId);
+      if (!note) throw new Error(`No note ${noteId} on ${id}`);
+      const cleanReply = reply?.trim();
+      if (action === "question" && !cleanReply) {
+        throw new Error("A question requires a reply");
+      }
+      if (action === "resolve") {
+        note.status = "done";
+        note.resolvedAt = new Date().toISOString();
+        if (cleanReply) note.reply = cleanReply;
+      } else if (action === "question") {
+        note.status = "question";
+        note.reply = cleanReply;
+        delete note.resolvedAt;
+      } else {
+        note.status = "open";
+        delete note.resolvedAt;
+        if (cleanReply) note.reply = cleanReply;
+        else delete note.reply;
+      }
+      history.record({
+        kind: "notes",
+        targetId: id,
+        author: "agent",
+        summary: `${action} note ${noteId}`,
+        before,
+      });
+      mkdirSync(folder, { recursive: true });
+      const notesPath = join(folder, `${id}.notes.json`);
+      const tmp = `${notesPath}.tmp-${process.pid}-${Date.now()}`;
+      writeFileSync(tmp, `${JSON.stringify(file, null, 2)}\n`);
+      renameSync(tmp, notesPath);
+      return note;
     },
     list: () =>
       existsSync(folder)
@@ -97,6 +147,11 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
       ...storyTools({
         stories,
         levels: levelsIn(paths.areasDir),
+        games: () => workspace.listGames(),
+        onCreateStoryboard: (gameId, storyId) => {
+          const targetGame = gameId ?? workspace.listGames()[0]?.id;
+          if (targetGame) workspace.addStoryToGame(targetGame, storyId);
+        },
         view: () => ({
           ...view,
           player: gamePlayer(workspace.listGames().find((g) => g.id === view.game)?.player),
@@ -130,6 +185,11 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
     "POST /api/palette": (_id, body) => {
       const { gameId, changes } = body as { gameId: unknown; changes: unknown };
       return workspace.updatePalette(gameId, changes);
+    },
+    "GET /api/settings": () => ({ agentHandle: workspace.readAgentHandle() }),
+    "POST /api/settings": (_id, body) => {
+      const { agentHandle } = (body ?? {}) as { agentHandle?: unknown };
+      return { agentHandle: workspace.updateAgentHandle(agentHandle) };
     },
     "POST /api/games/save": (_id, body) =>
       workspace.saveGame(body as Parameters<typeof workspace.saveGame>[0]),

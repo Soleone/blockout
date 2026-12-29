@@ -10,7 +10,14 @@ import {
 import { dirname, join } from "node:path";
 import type { Area } from "../area/types.ts";
 import { checkSlug } from "../story/checkDraft.ts";
-import { HEX_COLOR, isPaletteSlot, type Palette } from "../story/palette.ts";
+import {
+  isPaletteSlot,
+  isThemeToken,
+  normalizePalette,
+  type Palette,
+  type PaletteEntry,
+  THEME_TOKEN_IDS,
+} from "../story/palette.ts";
 import type { Game, GamesFile, LevelGroup } from "./types.ts";
 
 function writeJson(path: string, value: unknown): void {
@@ -25,6 +32,18 @@ function slugify(text: string): string {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+const AGENT_HANDLE = /^[a-z][a-z0-9_-]{0,23}$/;
+
+function normalizeAgentHandle(raw: unknown): string {
+  if (typeof raw !== "string") throw new Error("Agent name must be text");
+  const clean = raw.trim().replace(/^@+/, "").toLowerCase();
+  if (!clean) return "agent";
+  if (!AGENT_HANDLE.test(clean)) {
+    throw new Error("Agent name must start with a letter and use only letters, numbers, - or _");
+  }
+  return clean;
 }
 
 /** Manages games.json alongside storyboards/ and areas/ without moving existing files. */
@@ -59,7 +78,7 @@ export function workspaceStore(root: string) {
   }
 
   function readPalette(gameId: string | null): Palette {
-    return paletteOwner(readRaw(), gameId).palette ?? {};
+    return normalizePalette(paletteOwner(readRaw(), gameId).palette);
   }
 
   function updatePalette(gameId: unknown, changes: unknown): Palette {
@@ -68,13 +87,47 @@ export function workspaceStore(root: string) {
     }
     const file = readRaw();
     const owner = paletteOwner(file, gameId);
-    const palette = { ...owner.palette };
-    for (const [slot, color] of Object.entries(changes)) {
+    const palette: Palette = normalizePalette(owner.palette);
+    for (const [slot, patch] of Object.entries(changes)) {
       if (!isPaletteSlot(slot)) throw new Error(`Unknown palette slot: ${slot}`);
-      if (color === null) delete palette[slot];
-      else if (typeof color === "string" && HEX_COLOR.test(color))
-        palette[slot] = color.toLowerCase();
-      else throw new Error(`${slot} needs a #RRGGBB color or null to reset it`);
+      if (patch === null) {
+        delete palette[slot];
+        continue;
+      }
+      if (typeof patch === "string") {
+        if (!isThemeToken(patch)) {
+          throw new Error(`${slot} needs a theme token (${THEME_TOKEN_IDS.join(", ")}) or null`);
+        }
+        palette[slot] = { ...palette[slot], token: patch };
+        continue;
+      }
+      if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+        throw new Error(`${slot} needs a theme token, { token, name }, or null to reset it`);
+      }
+      const next: PaletteEntry = { ...palette[slot] };
+      for (const [key, value] of Object.entries(patch)) {
+        if (key === "token") {
+          if (value === null) delete next.token;
+          else if (typeof value === "string" && isThemeToken(value)) next.token = value;
+          else
+            throw new Error(`${slot} needs a theme token (${THEME_TOKEN_IDS.join(", ")}) or null`);
+        } else if (key === "name") {
+          if (value === null) delete next.name;
+          else if (typeof value === "string") {
+            const trimmed = value.trim();
+            if (!trimmed) delete next.name;
+            else if (trimmed.length > 40)
+              throw new Error(`${slot} name must be 40 characters or fewer`);
+            else next.name = trimmed;
+          } else {
+            throw new Error(`${slot} name must be text or null`);
+          }
+        } else {
+          throw new Error(`Unknown palette field on ${slot}: ${key}`);
+        }
+      }
+      if (next.token || next.name) palette[slot] = next;
+      else delete palette[slot];
     }
     owner.palette = palette;
     writeJson(gamesPath, file);
@@ -86,6 +139,7 @@ export function workspaceStore(root: string) {
     const file = readRaw();
     const games = file.games.map((g) => ({
       ...g,
+      palette: g.palette ? normalizePalette(g.palette) : undefined,
       stories: [...g.stories],
       levels: g.levels.map((l) => ({ ...l, variants: [...l.variants] })),
     }));
@@ -427,10 +481,25 @@ export function workspaceStore(root: string) {
     return { games: listGames(), variantId: nextId };
   }
 
+  function readAgentHandle(): string {
+    return readRaw().agentHandle ?? "agent";
+  }
+
+  function updateAgentHandle(raw: unknown): string {
+    const handle = normalizeAgentHandle(raw);
+    const file = readRaw();
+    if (handle === "agent") delete file.agentHandle;
+    else file.agentHandle = handle;
+    writeJson(gamesPath, file);
+    return handle;
+  }
+
   return {
     listGames,
     readPalette,
     updatePalette,
+    readAgentHandle,
+    updateAgentHandle,
     saveGame,
     readLastUnrealProjectPath,
     saveLastUnrealProjectPath,

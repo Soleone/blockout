@@ -3,6 +3,7 @@ import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { locateOnRoute } from "@/area/checks.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "@/area/palette.ts";
+import { slotFill } from "@/story/palette.ts";
 import { expandArea } from "@/area/expand.ts";
 import { DEFAULT_PLAYER } from "@/area/types.ts";
 import type { Area, Bounds, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
@@ -11,6 +12,7 @@ import {
   MAX_ORBIT_DIST,
   MIN_ORBIT_DIST,
   clampWalkPitch,
+  lookWalkDelta,
   moveOrbitTarget,
   moveWalkPosition,
   panOrbitTarget,
@@ -43,6 +45,21 @@ interface OrbitParams {
   target?: Vec3;
 }
 
+interface PeerMarker {
+  id: string;
+  name: string;
+  color: string;
+  eye: Vec3;
+  target: Vec3;
+}
+
+interface PingMarker {
+  id: string;
+  point: Vec3;
+  author: string;
+  color: string;
+}
+
 export interface AreaViewer {
   getCurrentCamera: () => NoteCamera;
   highlight: (id?: string) => void;
@@ -60,7 +77,9 @@ export interface AreaViewer {
   setHidePins: (hide: boolean) => void;
   setNotes: (notes: AreaNote[], selectedNoteId: string | null) => void;
   setDraftPoint: (point: Vec3 | null) => void;
-  applyCamera: (cam: NoteCamera) => void;
+  setPeers: (peers: PeerMarker[]) => void;
+  addPing: (ping: PingMarker) => void;
+  applyCamera: (cam: NoteCamera, options?: { smooth?: boolean }) => void;
   repaint: () => void;
   dispose: () => void;
 }
@@ -69,8 +88,11 @@ interface ViewerCallbacks {
   canvas?: HTMLCanvasElement;
   onPiece?: (id: string | undefined, point: Vec3, bounds?: Bounds) => void;
   eyeHeight?: number;
+  initialStop?: number;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
+  onClickDraft?: () => void;
+  onPing?: (point: Vec3, altKey: boolean) => boolean;
   onStop?: (stop: Stop) => void;
   onSelectNote?: (noteId: string) => void;
 }
@@ -89,10 +111,10 @@ function round(n: number, digits = 2): number {
   return Math.round(n * f) / f;
 }
 
-function readCssColor(varName: string, fallback: string): THREE.Color {
+function readCssColor(value: string, host: HTMLElement = document.body): THREE.Color {
   const probe = document.createElement("span");
-  probe.style.color = `var(${varName}, ${fallback})`;
-  document.body.append(probe);
+  probe.style.color = value;
+  host.append(probe);
   const raw = getComputedStyle(probe).color;
   probe.remove();
   // Resolve modern CSS colors (including OKLCH) to sRGB before handing them to Three.
@@ -191,21 +213,34 @@ export function createAreaViewer(
     depthTest: false,
     transparent: true,
   });
-  const plainMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: 1,
-    polygonOffsetUnits: 1,
-  });
+  const MATERIAL_DEPTH_BASE: Record<string, number> = {
+    floor: 24,
+    stone: 16,
+    step: 12,
+    wood: 8,
+    iron: 4,
+    bone: 4,
+    silver: 4,
+    chest: 4,
+    secret: 4,
+  };
 
-  const makeLitMat = (mat: string) =>
+  const makePlainMat = (offsetUnits: number) =>
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      toneMapped: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: offsetUnits,
+    });
+
+  const makeLitMat = (mat: string, offsetUnits: number) =>
     new THREE.MeshStandardMaterial({
       color: LIT_COLORS[mat] ?? "#7d817c",
       roughness: mat === "silver" ? 0.3 : 0.95,
       polygonOffset: true,
       polygonOffsetFactor: 1,
-      polygonOffsetUnits: 1,
+      polygonOffsetUnits: offsetUnits,
     });
 
   const pencil = (geom: THREE.BufferGeometry, mat: THREE.Material, mesh: THREE.Mesh) => {
@@ -245,6 +280,7 @@ export function createAreaViewer(
     group: THREE.Group;
     mesh: THREE.Mesh;
     materialKey: string;
+    plainMat: THREE.MeshBasicMaterial;
     litMat: THREE.MeshStandardMaterial;
   }[] = [];
   let highlighted: string | undefined;
@@ -260,6 +296,8 @@ export function createAreaViewer(
     state?: "closed" | "open",
     pieceId?: string,
   ) => {
+    const offsetUnits = (MATERIAL_DEPTH_BASE[materialKey] ?? 12) + (shapes.length % 4);
+    const plainMat = makePlainMat(offsetUnits);
     const mesh = new THREE.Mesh(geom, plainMat);
     mesh.position.set(pos[0], pos[1], pos[2]);
     if (pieceId) mesh.userData.pieceId = pieceId;
@@ -273,7 +311,13 @@ export function createAreaViewer(
     const group = new THREE.Group();
     group.add(mesh, edges);
     scene.add(group);
-    shapes.push({ group, mesh, materialKey, litMat: makeLitMat(materialKey) });
+    shapes.push({
+      group,
+      mesh,
+      materialKey,
+      plainMat,
+      litMat: makeLitMat(materialKey, offsetUnits),
+    });
 
     if (tag === "near") nearObjects.push(group);
     if (tag === "hidden" || tag === "secret") {
@@ -488,12 +532,18 @@ export function createAreaViewer(
 
   // Camera & viewer state
   let mode: ViewerMode = "above";
-  let isLit = false;
+  let isLit = true;
   let showSecrets = true;
   let hidePins = false;
-  let selectedStop = 0;
-  let routePos = indexedStops[0]?.routeDist ?? 0;
-  let offRouteStop: Stop | null = indexedStops[0]?.routeDist === null ? indexedStops[0].stop : null;
+  let selectedStop =
+    callbacks.initialStop !== undefined &&
+    callbacks.initialStop >= 0 &&
+    callbacks.initialStop < indexedStops.length
+      ? callbacks.initialStop
+      : 0;
+  let routePos = indexedStops[selectedStop]?.routeDist ?? 0;
+  let offRouteStop: Stop | null =
+    indexedStops[selectedStop]?.routeDist === null ? indexedStops[selectedStop].stop : null;
   let yaw = area.overview?.yaw ?? 0.62;
   let pitch = area.overview?.pitch ?? 0.62;
   let dist = area.overview?.dist ?? radius * 3;
@@ -513,10 +563,16 @@ export function createAreaViewer(
   let selectedNoteId: string | null = null;
   let draftPoint: Vec3 | null = null;
   let notePinEls: { note: AreaNote; el: HTMLButtonElement }[] = [];
-  const draftPinEl = document.createElement("div");
+  const draftPinEl = document.createElement("button");
+  draftPinEl.type = "button";
   draftPinEl.className = "ld-note-pin ld-note-pin-draft";
   draftPinEl.textContent = "+";
+  draftPinEl.title = "Draft note";
   draftPinEl.style.display = "none";
+  draftPinEl.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    callbacks.onClickDraft?.();
+  });
   container.append(draftPinEl);
 
   let tourFrame: number | null = null;
@@ -603,6 +659,23 @@ export function createAreaViewer(
     selectedStop = nearest;
   };
 
+  const peerGroup = new THREE.Group();
+  scene.add(peerGroup);
+  const pingGroup = new THREE.Group();
+  scene.add(pingGroup);
+
+  type ActivePing = {
+    group: THREE.Group;
+    ring: THREE.Mesh;
+    ringMat: THREE.MeshBasicMaterial;
+    dotMat: THREE.MeshBasicMaterial;
+    beamMat: THREE.MeshBasicMaterial;
+    point: THREE.Vector3;
+    el: HTMLDivElement;
+    startedAt: number;
+  };
+  const activePings: ActivePing[] = [];
+
   const draw = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -638,6 +711,7 @@ export function createAreaViewer(
     for (const xr of xrayObjects) xr.visible = showSecrets && !eyeMode;
 
     if (eyeMode) {
+      camera.near = 0.1;
       camera.fov = w < h ? 86 : 70;
       let eye: THREE.Vector3;
       let y: number;
@@ -661,6 +735,7 @@ export function createAreaViewer(
     } else {
       camera.fov = 38;
       const d = dist * Math.max(1.23, (1.32 * h) / w);
+      camera.near = Math.max(0.25, Math.min(1, d * 0.01));
       camera.position.set(
         targetVec.x + Math.sin(yaw) * Math.cos(pitch) * d,
         targetVec.y + Math.sin(pitch) * d,
@@ -670,6 +745,10 @@ export function createAreaViewer(
     }
 
     camera.updateProjectionMatrix();
+    for (const marker of peerGroup.children) {
+      // Hide peer markers near our own lens (e.g. shared start pose or follow mode) so they don't fill the screen.
+      marker.visible = marker.position.distanceToSquared(camera.position) > 2.25;
+    }
     renderer.render(scene, camera);
 
     for (const { el, exit } of exitLabels) {
@@ -732,13 +811,26 @@ export function createAreaViewer(
     } else {
       draftPinEl.style.display = "none";
     }
+
+    // Project active multiplayer ping labels
+    for (const ping of activePings) {
+      const projected = ping.point
+        .clone()
+        .add(new THREE.Vector3(0, 0.7, 0))
+        .project(camera);
+      const visible = projected.z >= -1 && projected.z < 1;
+      ping.el.style.display = visible ? "" : "none";
+      if (visible) {
+        ping.el.style.transform = `translate(-50%, 0) translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      }
+    }
   };
 
   const repaint = () => {
-    const bg = readCssColor("--background", "#dfe1dc");
-    const ink = readCssColor("--foreground", "#1b2226");
-    const wayColor = readCssColor("--primary", "#0b6b78");
-    const secretColor = readCssColor("--destructive", "#b0186a");
+    const bg = readCssColor("var(--background, #dfe1dc)", container);
+    const ink = readCssColor("var(--foreground, #1b2226)", container);
+    const wayColor = readCssColor(slotFill("accent"), container);
+    const secretColor = readCssColor(slotFill("secret"), container);
     const dark = bg.r * 0.299 + bg.g * 0.587 + bg.b * 0.114 < 0.35;
 
     scene.background = isLit ? new THREE.Color("#253344") : bg;
@@ -763,7 +855,7 @@ export function createAreaViewer(
     const paper = dark ? bg.clone().lerp(new THREE.Color("#a2b3cb"), 0.19) : bg;
     const highlightTarget = new THREE.Color("#ffffff");
     for (const s of shapes) {
-      s.mesh.material = isLit ? s.litMat : plainMat;
+      s.mesh.material = isLit ? s.litMat : s.plainMat;
       const colorAttr = s.mesh.geometry.attributes.color;
       const normAttr = s.mesh.geometry.attributes.normal;
       for (let i = 0; i < colorAttr.count; i++) {
@@ -1032,8 +1124,332 @@ export function createAreaViewer(
     };
   };
 
-  const applyCamera = (cam: NoteCamera) => {
+  type PeerMarkerState = {
+    group: THREE.Group;
+    cone: THREE.Mesh;
+    color: string;
+    currentEye: THREE.Vector3;
+    targetEye: THREE.Vector3;
+    currentDir: THREE.Vector3;
+    targetDir: THREE.Vector3;
+  };
+  type SmoothCameraGoal =
+    | { mode: "above"; yaw: number; pitch: number; dist: number; target: THREE.Vector3 }
+    | { mode: "walk"; eye: THREE.Vector3; lookAt: THREE.Vector3 };
+
+  const UP = new THREE.Vector3(0, 1, 0);
+  const peerMarkers = new Map<string, PeerMarkerState>();
+  let smoothCameraGoal: SmoothCameraGoal | null = null;
+  let smoothRaf: number | null = null;
+  let lastSmoothTick = 0;
+
+  const syncPeerTransform = (entry: PeerMarkerState) => {
+    entry.group.position.copy(entry.currentEye);
+    entry.cone.position.copy(entry.currentDir).multiplyScalar(0.45);
+    entry.cone.quaternion.setFromUnitVectors(UP, entry.currentDir);
+  };
+
+  const disposePeerMarker = (entry: PeerMarkerState) => {
+    peerGroup.remove(entry.group);
+    entry.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+  };
+
+  const PING_DURATION_MS = 3200;
+
+  const disposePing = (ping: ActivePing) => {
+    pingGroup.remove(ping.group);
+    ping.el.remove();
+    ping.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+  };
+
+  const stepSmooth = (now: number) => {
+    const dt = Math.min(0.1, Math.max(0.001, (now - lastSmoothTick) / 1000));
+    lastSmoothTick = now;
+    // Exponential damping gives smooth motion across 50-120ms network intervals without overshooting.
+    const alpha = 1 - Math.exp(-14 * dt);
+    let active = false;
+
+    for (let i = activePings.length - 1; i >= 0; i--) {
+      const ping = activePings[i];
+      const t = (now - ping.startedAt) / PING_DURATION_MS;
+      if (t >= 1) {
+        disposePing(ping);
+        activePings.splice(i, 1);
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t);
+      const scale = 0.5 + 3.2 * easeOut;
+      ping.ring.scale.set(scale, scale, 1);
+      ping.ringMat.opacity = Math.max(0, 0.9 * (1 - t * 1.1));
+      const fade = t < 0.6 ? 1 : (1 - t) / 0.4;
+      ping.dotMat.opacity = fade;
+      ping.beamMat.opacity = 0.45 * fade;
+      ping.el.style.opacity = String(fade);
+      active = true;
+    }
+
+    for (const entry of peerMarkers.values()) {
+      const eyeDistSq = entry.currentEye.distanceToSquared(entry.targetEye);
+      const dirDistSq = entry.currentDir.distanceToSquared(entry.targetDir);
+      if (eyeDistSq > 1e-5 || dirDistSq > 1e-5) {
+        entry.currentEye.lerp(entry.targetEye, alpha);
+        entry.currentDir.lerp(entry.targetDir, alpha);
+        if (entry.currentDir.lengthSq() > 1e-6) entry.currentDir.normalize();
+        else entry.currentDir.copy(entry.targetDir);
+        syncPeerTransform(entry);
+        active = true;
+      } else if (eyeDistSq > 0 || dirDistSq > 0) {
+        entry.currentEye.copy(entry.targetEye);
+        entry.currentDir.copy(entry.targetDir);
+        syncPeerTransform(entry);
+      }
+    }
+
+    if (smoothCameraGoal) {
+      if (smoothCameraGoal.mode === "above" && mode === "above") {
+        const dy = Math.atan2(
+          Math.sin(smoothCameraGoal.yaw - yaw),
+          Math.cos(smoothCameraGoal.yaw - yaw),
+        );
+        const dp = smoothCameraGoal.pitch - pitch;
+        const dd = smoothCameraGoal.dist - dist;
+        const targetDistSq = targetVec.distanceToSquared(smoothCameraGoal.target);
+        if (
+          Math.abs(dy) > 1e-4 ||
+          Math.abs(dp) > 1e-4 ||
+          Math.abs(dd) > 1e-3 ||
+          targetDistSq > 1e-4
+        ) {
+          yaw += dy * alpha;
+          pitch += dp * alpha;
+          dist += dd * alpha;
+          targetVec.lerp(smoothCameraGoal.target, alpha);
+          active = true;
+        } else {
+          yaw = smoothCameraGoal.yaw;
+          pitch = smoothCameraGoal.pitch;
+          dist = smoothCameraGoal.dist;
+          targetVec.copy(smoothCameraGoal.target);
+          smoothCameraGoal = null;
+        }
+      } else if (smoothCameraGoal.mode === "walk" && mode === "walk" && captured) {
+        const curEye = v3(captured.position);
+        const curLook = v3(captured.lookAt);
+        const eyeDistSq = curEye.distanceToSquared(smoothCameraGoal.eye);
+        const lookDistSq = curLook.distanceToSquared(smoothCameraGoal.lookAt);
+        if (eyeDistSq > 1e-4 || lookDistSq > 1e-4) {
+          curEye.lerp(smoothCameraGoal.eye, alpha);
+          curLook.lerp(smoothCameraGoal.lookAt, alpha);
+          captured = {
+            mode: "walk",
+            position: [curEye.x, curEye.y, curEye.z],
+            lookAt: [curLook.x, curLook.y, curLook.z],
+          };
+          active = true;
+        } else {
+          captured = {
+            mode: "walk",
+            position: [smoothCameraGoal.eye.x, smoothCameraGoal.eye.y, smoothCameraGoal.eye.z],
+            lookAt: [
+              smoothCameraGoal.lookAt.x,
+              smoothCameraGoal.lookAt.y,
+              smoothCameraGoal.lookAt.z,
+            ],
+          };
+          smoothCameraGoal = null;
+        }
+      } else {
+        smoothCameraGoal = null;
+      }
+    }
+
+    draw();
+    if (active) {
+      smoothRaf = requestAnimationFrame(stepSmooth);
+    } else {
+      smoothRaf = null;
+    }
+  };
+
+  const ensureSmoothLoop = () => {
+    if (smoothRaf === null) {
+      lastSmoothTick = performance.now();
+      smoothRaf = requestAnimationFrame(stepSmooth);
+    }
+  };
+
+  const setPeers = (peers: PeerMarker[]) => {
+    const nextIds = new Set(peers.map((p) => p.id));
+    let changed = false;
+    for (const [id, entry] of peerMarkers) {
+      if (!nextIds.has(id)) {
+        disposePeerMarker(entry);
+        peerMarkers.delete(id);
+        changed = true;
+      }
+    }
+    let needsSmooth = false;
+    for (const peer of peers) {
+      const eye = v3(peer.eye);
+      const dir = v3(peer.target).sub(eye);
+      if (dir.lengthSq() > 1e-4) dir.normalize();
+      else dir.set(0, 0, -1);
+
+      const existing = peerMarkers.get(peer.id);
+      if (existing && existing.color === peer.color) {
+        existing.targetEye.copy(eye);
+        existing.targetDir.copy(dir);
+        needsSmooth = true;
+        continue;
+      }
+      if (existing) {
+        disposePeerMarker(existing);
+        peerMarkers.delete(peer.id);
+      }
+      const group = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: peer.color, toneMapped: false });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), mat);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.55, 8), mat.clone());
+      group.add(head, cone);
+      peerGroup.add(group);
+      const entry: PeerMarkerState = {
+        group,
+        cone,
+        color: peer.color,
+        currentEye: eye.clone(),
+        targetEye: eye.clone(),
+        currentDir: dir.clone(),
+        targetDir: dir.clone(),
+      };
+      syncPeerTransform(entry);
+      peerMarkers.set(peer.id, entry);
+      changed = true;
+    }
+    if (needsSmooth) ensureSmoothLoop();
+    else if (changed) draw();
+  };
+
+  const addPing = (ping: PingMarker) => {
+    const point = v3(ping.point);
+    const group = new THREE.Group();
+    group.position.copy(point);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ping.color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.44, 32), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    ring.renderOrder = 95;
+
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: ping.color,
+      transparent: true,
+      opacity: 1,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), dotMat);
+    dot.renderOrder = 96;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: ping.color,
+      transparent: true,
+      opacity: 0.45,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 8), beamMat);
+    beam.position.y = 1.1;
+    beam.renderOrder = 94;
+
+    group.add(ring, dot, beam);
+    pingGroup.add(group);
+
+    const el = document.createElement("div");
+    el.className = "ld-ping-pin";
+    el.style.setProperty("--ping-color", ping.color);
+    el.textContent = ping.author;
+    container.append(el);
+
+    activePings.push({
+      group,
+      ring,
+      ringMat,
+      dotMat,
+      beamMat,
+      point,
+      el,
+      startedAt: performance.now(),
+    });
+    draw();
+    ensureSmoothLoop();
+  };
+
+  const applyCamera = (cam: NoteCamera, options?: { smooth?: boolean }) => {
     pauseTour();
+    if (options?.smooth && mode === cam.mode) {
+      if (cam.mode === "above") {
+        let nextYaw: number;
+        let nextPitch: number;
+        let nextDist: number;
+        let nextTarget: THREE.Vector3;
+        if (cam.orbit) {
+          nextYaw = cam.orbit.yaw;
+          nextPitch = cam.orbit.pitch;
+          nextDist = cam.orbit.dist;
+          nextTarget = v3(cam.orbit.target);
+        } else {
+          nextTarget = v3(cam.lookAt);
+          const offset = v3(cam.position).sub(nextTarget);
+          nextDist = Math.max(MIN_ORBIT_DIST, Math.min(MAX_ORBIT_DIST, offset.length()));
+          nextPitch = Math.max(
+            0.02,
+            Math.min(1.52, Math.asin(Math.max(-1, Math.min(1, offset.y / nextDist)))),
+          );
+          nextYaw = Math.atan2(offset.x, offset.z);
+        }
+        smoothCameraGoal = {
+          mode: "above",
+          yaw: nextYaw,
+          pitch: nextPitch,
+          dist: nextDist,
+          target: nextTarget,
+        };
+        ensureSmoothLoop();
+        return;
+      }
+      walkFreePos = null;
+      if (!captured) {
+        const cur = getCurrentCamera();
+        captured = { mode: "walk", position: [...cur.position], lookAt: [...cur.lookAt] };
+      }
+      smoothCameraGoal = {
+        mode: "walk",
+        eye: v3(cam.position),
+        lookAt: v3(cam.lookAt),
+      };
+      ensureSmoothLoop();
+      return;
+    }
+    smoothCameraGoal = null;
     mode = cam.mode;
     walkFreePos = null;
     captured = cam.mode === "walk" ? cam : null;
@@ -1104,8 +1520,8 @@ export function createAreaViewer(
     draw();
   }
 
-  const pickSpot = (clientX: number, clientY: number) => {
-    if (!callbacks.onPickSpot && !callbacks.onPiece) return;
+  const pickSpot = (clientX: number, clientY: number, altKey = false) => {
+    if (!callbacks.onPickSpot && !callbacks.onPiece && !callbacks.onPing) return;
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1130,6 +1546,7 @@ export function createAreaViewer(
       callbacks.onPiece(pieceId, point, hit.object.userData.bounds);
       return;
     }
+    if (callbacks.onPing?.(point, altKey)) return;
     if (!callbacks.onPickSpot) return;
     renderer.render(scene, camera);
     const beforeImage = renderer.domElement.toDataURL("image/png");
@@ -1147,6 +1564,7 @@ export function createAreaViewer(
 
   const onPointerDown = (e: PointerEvent) => {
     pauseTour();
+    smoothCameraGoal = null;
     if ((e.target as HTMLElement).closest(".ld-pin, .ld-note-pin")) return;
     activePointers.add(e.pointerId);
     if (activePointers.size > 1) {
@@ -1173,12 +1591,14 @@ export function createAreaViewer(
     if (tapStart) tapStart.moved += Math.hypot(dx, dy);
     if (dragMode === "look") {
       if (walkFreePos) {
-        freeYaw += dx * 0.005;
-        freePitch = clampWalkPitch(freePitch + dy * 0.005);
+        const next = lookWalkDelta(freeYaw, freePitch, dx, dy);
+        freeYaw = next.yaw;
+        freePitch = next.pitch;
       } else {
         const { basePitch } = getRailLook();
-        lookYaw += dx * 0.005;
-        lookPitch = clampWalkPitch(basePitch + lookPitch + dy * 0.005) - basePitch;
+        const next = lookWalkDelta(lookYaw, basePitch + lookPitch, dx, dy);
+        lookYaw = next.yaw;
+        lookPitch = next.pitch - basePitch;
       }
     } else if (dragMode === "pan") {
       const next = panOrbitTarget(
@@ -1209,11 +1629,12 @@ export function createAreaViewer(
     drag = null;
     tapStart = null;
     if (wasTap) {
-      pickSpot(e.clientX, e.clientY);
+      pickSpot(e.clientX, e.clientY, e.altKey);
     }
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    smoothCameraGoal = null;
     if (mode === "walk") {
       pauseTour();
       if (walkFreePos) {
@@ -1307,6 +1728,7 @@ export function createAreaViewer(
     shiftHeld = e.shiftKey;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
     if (!MOVE_KEYS.has(e.code)) return;
+    smoothCameraGoal = null;
     if (mode === "walk") pauseTour();
     if (!heldKeys.has(e.code)) {
       heldKeys.add(e.code);
@@ -1344,6 +1766,13 @@ export function createAreaViewer(
     attributes: true,
     attributeFilter: ["class", "data-theme", "style"],
   });
+  const paletteHost = container.closest("[data-beat-palette]");
+  if (paletteHost) {
+    themeObserver.observe(paletteHost, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  }
 
   repaint();
   notify();
@@ -1351,6 +1780,7 @@ export function createAreaViewer(
   const dispose = () => {
     if (tourFrame !== null) cancelAnimationFrame(tourFrame);
     if (moveRaf !== null) cancelAnimationFrame(moveRaf);
+    if (smoothRaf !== null) cancelAnimationFrame(smoothRaf);
     container.removeEventListener("contextmenu", onContextMenu);
     container.removeEventListener("pointerdown", onPointerDown);
     container.removeEventListener("pointermove", onPointerMove);
@@ -1366,6 +1796,7 @@ export function createAreaViewer(
     for (const p of pinEls) p.remove();
     for (const { el } of interactiveEls) el.remove();
     for (const { el } of notePinEls) el.remove();
+    for (const ping of activePings.splice(0)) disposePing(ping);
     draftPinEl.remove();
     outline.dispose();
     sun.shadow.dispose();
@@ -1375,8 +1806,10 @@ export function createAreaViewer(
         obj.material.dispose();
       }
     });
-    for (const shape of shapes) shape.litMat.dispose();
-    plainMat.dispose();
+    for (const shape of shapes) {
+      shape.litMat.dispose();
+      shape.plainMat.dispose();
+    }
     renderer.dispose();
     renderer.domElement.remove();
   };
@@ -1398,6 +1831,8 @@ export function createAreaViewer(
     setHidePins,
     setNotes,
     setDraftPoint,
+    setPeers,
+    addPing,
     applyCamera,
     repaint,
     dispose,

@@ -117,5 +117,14 @@ export type StoryEvent =
       area: import("../area/types.ts").Area;
     }
   | { type: "changed"; storyboard: string }
+  | { type: "notes-changed"; level: string }
   | { type: "palette-changed" }
-  | { type: "show"; storyboard: string; draft?: string; moment?: string };
+  | {
+      type: "show";
+      storyboard?: string;
+      draft?: string;
+      moment?: string;
+      level?: string;
+      variant?: string;
+      note?: string;
+    };

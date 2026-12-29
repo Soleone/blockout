@@ -28,6 +28,7 @@ export interface NoteCamera {
 export interface AreaNote {
   id: string;
   createdAt: string;
+  author?: string;
   text: string;
   status: NoteStatus;
   /** World-space point [x, y, z] where the user clicked or tapped. */

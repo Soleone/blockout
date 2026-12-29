@@ -7,6 +7,7 @@ import type { Area, Bounds, Piece, Vec3 } from "@/area/types.ts";
 import { ConnectionsEditor } from "./ConnectionsPanel.tsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { keepSketch } from "@/workspace/api.ts";
 import { gamePlayer, type Game } from "@/workspace/types.ts";
 import {
@@ -19,6 +20,7 @@ import {
   turnPiece,
 } from "./pieceEdits.ts";
 import { createAreaViewer, type AreaViewer } from "./scene.ts";
+import { LightToggleButton } from "./ViewerControls.tsx";
 
 type Placement = (typeof presets)[number] | "landing";
 
@@ -121,6 +123,7 @@ export function PieceEditor({
   onClose: () => void;
   onSave: (games: Game[], variantId: string) => void;
 }) {
+  const { mode: mpMode, sendMutation } = useMultiplayer();
   const draftKey = JSON.stringify(["piece-editor", game.id, levelId, source.id]);
   const [draft] = useState(() => readDraft(draftKey, source));
   const [history, setHistory] = useState(() => (draft ? [source, draft.area] : [source]));
@@ -135,7 +138,7 @@ export function PieceEditor({
   const [placing, setPlacing] = useState<Placement>();
   const [hint, setHint] = useState("");
   const [step, setStep] = useState(0.5);
-  const [lit, setLit] = useState(false);
+  const [lit, setLit] = useState(true);
   const [title, setTitle] = useState(draft?.title ?? "Layout edit");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -282,7 +285,18 @@ export function PieceEditor({
     if (!index || saving || !title.trim()) return;
     setSaving(true);
     try {
-      const result = await keepSketch(game.id, levelId, { ...area, title: title.trim() });
+      const nextArea = { ...area, title: title.trim() };
+      const result =
+        mpMode === "guest"
+          ? await (async () => {
+              const { id: _id, ...sketch } = nextArea;
+              return sendMutation<{ games: Game[]; levelId: string; variantId: string }>(
+                "level_keep",
+                source.id,
+                { gameId: game.id, levelId, sketch },
+              );
+            })()
+          : await keepSketch(game.id, levelId, nextArea);
       clearDraft();
       onSave(result.games, result.variantId);
     } catch (e) {
@@ -415,14 +429,7 @@ export function PieceEditor({
             <Button size="sm" variant="outline" onClick={() => viewer.current?.resetOrbit()}>
               Reset view
             </Button>
-            <Button
-              size="sm"
-              aria-pressed={lit}
-              variant={lit ? "default" : "outline"}
-              onClick={() => setLit(!lit)}
-            >
-              Light
-            </Button>
+            <LightToggleButton lit={lit} onToggle={() => setLit(!lit)} tooltipSide="top" />
             <span className="ml-auto text-sm">
               {index} unsaved {index === 1 ? "edit" : "edits"}
             </span>

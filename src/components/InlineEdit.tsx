@@ -155,7 +155,9 @@ export function InlineEdit({
       title="Click to edit"
       onClick={startEditing}
       className={cn(
-        "group/inline -mx-1.5 inline-flex max-w-full items-baseline gap-1.5 rounded-md px-1.5 py-0.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60",
+        // Compensate for -mx-1.5 (0.75rem total) so border-box max-width matches
+        // the parent width instead of squeezing shrink-to-fit titles into wrapping.
+        "group/inline -mx-1.5 inline-flex max-w-[calc(100%+0.75rem)] items-baseline gap-1.5 rounded-md px-1.5 py-0.5 text-left outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60",
         multiline && "w-full whitespace-pre-wrap",
         className,
       )}

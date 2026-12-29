@@ -5,7 +5,10 @@ import { ModelPicker } from "@/agent/ModelPicker.tsx";
 import { AgentPanel } from "@/components/soleone/agent";
 import { AgentSessionSwitcher } from "@/components/soleone/agent/agent-sessions";
 import { AgentSidebar } from "@/components/soleone/agent/agent-sidebar";
+import { RoomTimelinePanel } from "@/multiplayer/RoomTimelinePanel.tsx";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StoryEvent, View } from "@/story/types.ts";
+import type { AppRoute } from "@/workspace/types.ts";
 
 const agent = agentClient("/api/agent/");
 
@@ -28,24 +31,59 @@ const suggestions: Record<View["page"], string[]> = {
 /** The app with an agent docked beside it that talks about the story and changes the storyboards. */
 export function AgentDock({
   page,
+  route,
   onEvent,
   children,
 }: {
   page: View["page"];
+  route: AppRoute;
   onEvent: (event: StoryEvent) => void;
   children: ReactNode;
 }) {
-  const [state, setState] = useState(emptyAgent);
+  const mp = useMultiplayer();
+  const {
+    mode: mpMode,
+    publishAgentState,
+    registerHostAgentPrompter,
+    remoteAgentState,
+    agentHandle,
+    sendRoomInput,
+  } = mp;
+  const [localState, setLocalState] = useState(emptyAgent);
   const [engines, setEngines] = useState<AgentEngine[]>([]);
   const [prompt, setPrompt] = useState("");
   const [failure, setFailure] = useState<string>();
+  const [composerTarget, setComposerTarget] = useState<"room" | "agent">("room");
 
-  const heard = useEffectEvent(onEvent);
-  useEffect(() => agent.watch(setState, (event: StoryEvent) => heard(event)), []);
+  const heard = useEffectEvent((event: StoryEvent) => {
+    onEvent(event);
+    publishAgentState(localState, event);
+  });
   useEffect(() => {
+    if (mpMode === "guest") return;
+    return agent.watch(
+      (next) => {
+        setLocalState(next);
+        publishAgentState(next);
+      },
+      (event: StoryEvent) => heard(event),
+    );
+  }, [mpMode, publishAgentState]);
+
+  useEffect(() => {
+    if (mpMode === "guest") return;
     // Without the list, the picker still shows what is in use.
     agent.models().then(setEngines, () => {});
-  }, []);
+  }, [mpMode]);
+
+  const sendToHostAgent = useEffectEvent((text: string) => run(agent.prompt(text, [])));
+  useEffect(() => {
+    if (mpMode === "host") {
+      registerHostAgentPrompter(sendToHostAgent);
+      return () => registerHostAgentPrompter(null);
+    }
+    return undefined;
+  }, [mpMode, registerHostAgentPrompter]);
 
   async function run(change: Promise<unknown>) {
     try {
@@ -58,54 +96,110 @@ export function AgentDock({
     }
   }
 
+  const state =
+    mpMode === "guest"
+      ? ((remoteAgentState as typeof emptyAgent | null) ?? emptyAgent)
+      : localState;
   const { settings, busy } = state;
   const label = (name: string) => engines.find((each) => each.agent === name)?.label ?? name;
+  const isMultiplayer = mpMode !== "solo";
+  const placeholder = isMultiplayer
+    ? composerTarget === "agent"
+      ? `Prompt @${agentHandle}…`
+      : `Message room, or @${agentHandle} / @a to ask the agent…`
+    : "Tell it what you have in mind…";
+
+  const modelInfo = state.model ?? {
+    name: `${label(settings.agent)} ${settings.model ?? ""}`.trim(),
+    thinking: settings.effort ?? "auto",
+  };
+  const modelPicker =
+    mp.mode === "guest" ? undefined : (
+      <ModelPicker
+        engines={engines}
+        settings={settings}
+        onChange={(next) => void run(agent.configure(next))}
+      />
+    );
+  const emptyTitle = page === "levels" ? "Explore a level" : "Talk about the story";
+  const emptyDescription =
+    "Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them.";
 
   return (
     <AgentSidebar
       busy={busy}
       header={
-        <AgentSessionSwitcher
-          sessions={state.chats.map(({ id, title, lastActive, settings }) => ({
-            id,
-            title,
-            lastActive,
-            detail: label(settings.agent),
-            busy: id === state.current && busy,
-          }))}
-          current={state.current ?? null}
-          onSelect={(id) => void run(agent.open(id))}
-          onNew={() => void run(agent.fresh())}
-        />
+        mpMode === "guest" ? (
+          <div className="px-2 py-1 text-xs font-medium text-muted-foreground">
+            Shared room · @{agentHandle}
+          </div>
+        ) : (
+          <AgentSessionSwitcher
+            sessions={state.chats.map(({ id, title, lastActive, settings }) => ({
+              id,
+              title,
+              lastActive,
+              detail: label(settings.agent),
+              busy: id === state.current && busy,
+            }))}
+            current={state.current ?? null}
+            onSelect={(id) => void run(agent.open(id))}
+            onNew={() => void run(agent.fresh())}
+          />
+        )
       }
       agent={
-        <AgentPanel
-          messages={panelMessages(state.messages, busy)}
-          prompt={prompt}
-          onPromptChange={setPrompt}
-          busy={busy}
-          model={
-            state.model ?? {
-              name: `${label(settings.agent)} ${settings.model ?? ""}`.trim(),
-              thinking: settings.effort ?? "auto",
+        isMultiplayer ? (
+          <RoomTimelinePanel
+            sessionId={state.current ?? "default"}
+            messages={panelMessages(state.messages, busy)}
+            prompt={prompt}
+            onPromptChange={setPrompt}
+            busy={busy}
+            error={failure ?? state.error}
+            placeholder={placeholder}
+            emptyTitle={emptyTitle}
+            emptyDescription={emptyDescription}
+            suggestions={suggestions[page]}
+            composerTarget={composerTarget}
+            onToggleTarget={() => setComposerTarget((prev) => (prev === "room" ? "agent" : "room"))}
+            onPinView={() =>
+              mp.sendRoomInput("Look here", {
+                pin: {
+                  label:
+                    route.section === "levels"
+                      ? (route.levelId ?? "Levels")
+                      : (route.storyId ?? "Storyboards"),
+                  route,
+                },
+              })
             }
-          }
-          modelPicker={
-            <ModelPicker
-              engines={engines}
-              settings={settings}
-              onChange={(next) => void run(agent.configure(next))}
-            />
-          }
-          error={failure ?? state.error}
-          placeholder="Tell it what you have in mind…"
-          emptyTitle={page === "levels" ? "Explore a level" : "Talk about the story"}
-          emptyDescription="Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them."
-          suggestions={suggestions[page]}
-          onSend={(text, images) => run(agent.prompt(text, images))}
-          onStop={() => void run(agent.abort())}
-          acceptImages
-        />
+            onSend={(text) => sendRoomInput(text, { forceAgent: composerTarget === "agent" })}
+            onAnswerQuestion={(text) => sendRoomInput(text, { forceAgent: true })}
+            onStop={() => {
+              if (mpMode !== "guest") void run(agent.abort());
+            }}
+            model={modelInfo}
+            modelPicker={modelPicker}
+          />
+        ) : (
+          <AgentPanel
+            messages={panelMessages(state.messages, busy)}
+            prompt={prompt}
+            onPromptChange={setPrompt}
+            busy={busy}
+            model={modelInfo}
+            modelPicker={modelPicker}
+            error={failure ?? state.error}
+            placeholder={placeholder}
+            emptyTitle={emptyTitle}
+            emptyDescription={emptyDescription}
+            suggestions={suggestions[page]}
+            onSend={(text, images) => run(agent.prompt(text, images))}
+            onStop={() => void run(agent.abort())}
+            acceptImages
+          />
+        )
       }
     >
       {children}

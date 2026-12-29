@@ -9,6 +9,7 @@ import {
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { basename, join } from "node:path";
 import type { Area } from "../area/types.ts";
+import { type HistoryKind, historyStore } from "../history/store.ts";
 import { resolveAppPaths } from "../workspace/paths.ts";
 import { revertAreaPatch } from "./patch.ts";
 import type { AreaPatch, NotesFile } from "./types.ts";
@@ -40,6 +41,8 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 }
 
 export function createAnnotationsHandler(areasDir = resolveAppPaths().areasDir) {
+  const history = historyStore(areasDir);
+
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const url = new URL(req.url ?? "/", "http://localhost");
     const pathname = url.pathname;
@@ -68,21 +71,43 @@ export function createAnnotationsHandler(areasDir = resolveAppPaths().areasDir) 
         return true;
       }
 
-      // GET /api/area/:id
+      // GET or PUT /api/area/:id
       const areaMatch = /^\/api\/area\/([^/]+)$/.exec(pathname);
-      if (areaMatch && req.method === "GET") {
+      if (areaMatch && (req.method === "GET" || req.method === "PUT")) {
         const id = decodeURIComponent(areaMatch[1]);
         if (!isSafe(id)) {
           sendJson(res, 400, { error: "Invalid area id" });
           return true;
         }
         const filePath = join(areasDir, `${id}.json`);
-        if (!existsSync(filePath)) {
-          sendJson(res, 404, { error: "Area not found" });
+        if (req.method === "GET") {
+          if (!existsSync(filePath)) {
+            sendJson(res, 404, { error: "Area not found" });
+            return true;
+          }
+          res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
+          res.end(readFileSync(filePath, "utf8"));
           return true;
         }
-        res.writeHead(200, { "content-type": "application/json; charset=utf-8" });
-        res.end(readFileSync(filePath, "utf8"));
+        const raw = await readBody(req);
+        const parsed = JSON.parse(raw) as Area;
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.pieces)) {
+          sendJson(res, 400, { error: "Invalid area payload" });
+          return true;
+        }
+        if (existsSync(filePath)) {
+          const before = JSON.parse(readFileSync(filePath, "utf8")) as Area;
+          history.record({
+            kind: "area",
+            targetId: id,
+            author: url.searchParams.get("author") ?? undefined,
+            summary: url.searchParams.get("summary") ?? "Edited level",
+            before,
+          });
+        }
+        mkdirSync(areasDir, { recursive: true });
+        writeAtomic(filePath, `${JSON.stringify({ ...parsed, id }, null, 2)}\n`);
+        sendJson(res, 200, { ok: true, canUndo: history.canUndo("area", id) });
         return true;
       }
 
@@ -113,9 +138,47 @@ export function createAnnotationsHandler(areasDir = resolveAppPaths().areasDir) 
             sendJson(res, 400, { error: "Invalid notes payload" });
             return true;
           }
+          const before: NotesFile = existsSync(notesPath)
+            ? (JSON.parse(readFileSync(notesPath, "utf8")) as NotesFile)
+            : { areaId: id, notes: [] };
+          history.record({
+            kind: "notes",
+            targetId: id,
+            author: url.searchParams.get("author") ?? undefined,
+            summary: url.searchParams.get("summary") ?? "Updated notes",
+            before,
+          });
           mkdirSync(areasDir, { recursive: true });
           writeAtomic(notesPath, `${JSON.stringify(parsed, null, 2)}\n`);
-          sendJson(res, 200, { ok: true });
+          sendJson(res, 200, { ok: true, canUndo: history.canUndo("notes", id) });
+          return true;
+        }
+      }
+
+      // GET /api/history/:kind/:id and POST /api/history/:kind/:id/undo
+      const historyMatch = /^\/api\/history\/(area|notes)\/([^/]+)(\/undo)?$/.exec(pathname);
+      if (historyMatch) {
+        const kind = historyMatch[1] as HistoryKind;
+        const id = decodeURIComponent(historyMatch[2]);
+        const isUndo = Boolean(historyMatch[3]);
+        if (!isSafe(id)) {
+          sendJson(res, 400, { error: "Invalid target id" });
+          return true;
+        }
+        if (!isUndo && req.method === "GET") {
+          sendJson(res, 200, { entries: history.list(kind, id) });
+          return true;
+        }
+        if (isUndo && req.method === "POST") {
+          if (!history.canUndo(kind, id)) {
+            sendJson(res, 404, { error: "Nothing to undo" });
+            return true;
+          }
+          const { entry, remaining } = history.pop(kind, id);
+          const targetPath = join(areasDir, kind === "area" ? `${id}.json` : `${id}.notes.json`);
+          mkdirSync(areasDir, { recursive: true });
+          writeAtomic(targetPath, `${JSON.stringify(entry.before, null, 2)}\n`);
+          sendJson(res, 200, { restored: entry.before, entry, remaining });
           return true;
         }
       }

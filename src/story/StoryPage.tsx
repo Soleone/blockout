@@ -1,4 +1,4 @@
-import { BookOpen, Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
+import { Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { Badge } from "@/components/ui/badge";
@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
+import { IndexCard, IndexGrid, IndexHeader, type IndexCardState } from "@/workspace/IndexCard.tsx";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 import {
@@ -21,11 +23,71 @@ import {
   updateDraft,
   updateStoryMeta,
 } from "./api.ts";
+import type { Palette } from "./palette.ts";
 import { DraftView } from "./DraftView.tsx";
 import { Pacing, StoryMap } from "./StoryMap.tsx";
+import { activeStoryDraft, StoryPreview, useStoryPreview } from "./StoryPreview.tsx";
 import type { Draft, Storyboard, StorySummary } from "./types.ts";
 
 type StoryRoute = Extract<AppRoute, { section: "stories" }>;
+
+function StoryIndexCard({
+  story,
+  subCount,
+  linkedLevels,
+  onOpen,
+}: {
+  story: StorySummary;
+  subCount: number;
+  linkedLevels: { id: string; title: string }[];
+  onOpen: () => void;
+}) {
+  const fullStory = useStoryPreview(story.id);
+  const draft = activeStoryDraft(fullStory);
+  const beatCount = draft?.moments.length ?? 0;
+  const totalMinutes = draft?.moments.reduce((sum, m) => sum + (m.minutes || 0), 0) ?? 0;
+
+  const state: IndexCardState = story.picked
+    ? { kind: "locked", label: story.pickedTitle ?? story.picked }
+    : story.draftCount > 1
+      ? { kind: "exploring", count: story.draftCount }
+      : { kind: "draft", empty: story.draftCount === 0 };
+
+  const hasMeta = beatCount > 0 || subCount > 0 || linkedLevels.length > 0;
+
+  return (
+    <IndexCard
+      title={story.title}
+      brief={story.brief}
+      state={state}
+      preview={<StoryPreview story={fullStory} />}
+      meta={
+        hasMeta ? (
+          <>
+            {beatCount > 0 ? (
+              <span>
+                {beatCount} {beatCount === 1 ? "beat" : "beats"}
+                {totalMinutes > 0 ? ` · ${totalMinutes}m` : ""}
+              </span>
+            ) : null}
+            {subCount > 0 ? <span>{subCount} nested</span> : null}
+            {linkedLevels.length > 0 ? (
+              <span className="inline-flex min-w-0 items-center gap-1">
+                <Box className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  {linkedLevels.length === 1
+                    ? linkedLevels[0].title
+                    : `${linkedLevels.length} levels`}
+                </span>
+              </span>
+            ) : null}
+          </>
+        ) : undefined
+      }
+      onClick={onOpen}
+    />
+  );
+}
 
 function StoryOverview({
   game,
@@ -43,12 +105,14 @@ function StoryOverview({
   const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
+  const { mode: mpMode } = useMultiplayer();
 
   useHotkey({
     id: "story.new",
     shortcut: "n",
     label: "New storyboard",
     group: "Storyboard",
+    enabled: mpMode !== "guest",
     handler: () => setCreating((v) => !v),
   });
 
@@ -95,21 +159,20 @@ function StoryOverview({
 
   return (
     <main className="flex flex-col gap-6 pb-20">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="space-y-1">
-          <h1 className="font-heading text-3xl font-bold tracking-tight">Storyboards</h1>
-          <p className="text-muted-foreground">
-            Player journeys for {game.name}. Explore competing variants side by side, then lock one
-            in to work on in full screen.
-          </p>
-        </div>
-        <HotkeyTooltip label="New storyboard" shortcut="n">
-          <Button size="sm" onClick={() => setCreating((v) => !v)}>
-            <Plus data-icon="inline-start" />
-            New storyboard
-          </Button>
-        </HotkeyTooltip>
-      </header>
+      <IndexHeader
+        title="Storyboards"
+        subtitle={`Player journeys and pacing drafts for ${game.name}.`}
+        action={
+          mpMode !== "guest" ? (
+            <HotkeyTooltip label="New storyboard" shortcut="n">
+              <Button size="sm" onClick={() => setCreating((v) => !v)}>
+                <Plus data-icon="inline-start" />
+                New storyboard
+              </Button>
+            </HotkeyTooltip>
+          ) : undefined
+        }
+      />
 
       {creating ? (
         <form
@@ -120,7 +183,7 @@ function StoryOverview({
               setError(undefined);
             }
           }}
-          className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"
+          className="flex flex-col gap-3 rounded-2xl bg-card p-5 shadow-sm"
         >
           <div className="grid gap-3 sm:grid-cols-2">
             <Input
@@ -160,67 +223,17 @@ function StoryOverview({
           No storyboards in {game.name} yet. Click New storyboard or ask the agent to draft one.
         </p>
       ) : (
-        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,19rem),1fr))] gap-4">
-          {topLevel.map((story) => {
-            const subCount = childCounts.get(story.id) ?? 0;
-            const linkedLevels = game.levels.filter((l) => l.storyId === story.id);
-            return (
-              <li key={story.id}>
-                <button
-                  type="button"
-                  className="flex h-full w-full flex-col gap-2.5 rounded-lg border border-border bg-card p-4 text-left outline-none hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onOpenStory(story.id)}
-                >
-                  <div className="flex items-center gap-2">
-                    {story.picked ? (
-                      <Lock className="size-4 shrink-0 text-primary" />
-                    ) : story.draftCount > 1 ? (
-                      <GitFork className="size-4 shrink-0 text-muted-foreground" />
-                    ) : (
-                      <BookOpen className="size-4 shrink-0 text-muted-foreground" />
-                    )}
-                    <span className="truncate font-heading text-lg font-semibold">
-                      {story.title}
-                    </span>
-                  </div>
-                  {story.brief ? (
-                    <p className="line-clamp-2 text-sm text-muted-foreground">{story.brief}</p>
-                  ) : null}
-                  <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-2">
-                    {story.picked ? (
-                      <Badge variant="secondary">
-                        <Lock data-icon="inline-start" />
-                        Locked: {story.pickedTitle ?? story.picked}
-                      </Badge>
-                    ) : story.draftCount > 1 ? (
-                      <Badge variant="outline">
-                        <GitFork data-icon="inline-start" />
-                        Exploring · {story.draftCount} variants
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline">
-                        {story.draftCount === 1 ? "Draft · 1 variant" : "Empty draft"}
-                      </Badge>
-                    )}
-                    {subCount > 0 ? (
-                      <Badge variant="outline">
-                        {subCount} {subCount === 1 ? "sub-storyboard" : "sub-storyboards"}
-                      </Badge>
-                    ) : null}
-                    {linkedLevels.length > 0 ? (
-                      <Badge variant="outline">
-                        <Box data-icon="inline-start" />
-                        {linkedLevels.length === 1
-                          ? linkedLevels[0].title
-                          : `${linkedLevels.length} levels`}
-                      </Badge>
-                    ) : null}
-                  </div>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        <IndexGrid>
+          {topLevel.map((story) => (
+            <StoryIndexCard
+              key={story.id}
+              story={story}
+              subCount={childCounts.get(story.id) ?? 0}
+              linkedLevels={game.levels.filter((l) => l.storyId === story.id)}
+              onOpen={() => onOpenStory(story.id)}
+            />
+          ))}
+        </IndexGrid>
       )}
     </main>
   );
@@ -229,6 +242,7 @@ function StoryOverview({
 /** The journey before the levels: index, side-by-side compare while exploring, or full-screen locked variant. */
 export function StoryPage({
   game,
+  globalPalette,
   stories,
   route,
   changes,
@@ -237,6 +251,7 @@ export function StoryPage({
   onStoriesChange,
 }: {
   game: Game;
+  globalPalette?: Palette;
   stories: StorySummary[];
   route: StoryRoute;
   changes: number;
@@ -247,12 +262,23 @@ export function StoryPage({
   const [open, setOpen] = useState<OpenStory>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const {
+    mode: mpMode,
+    myPermissions,
+    pendingMyRequests,
+    requestAccess,
+    fetchRemoteResource,
+    sendMutation,
+    syncVersion,
+  } = useMultiplayer();
+  const canEdit = mpMode !== "guest" || myPermissions.canEdit;
   const id = route.storyId;
 
   useEffect(() => {
     if (!id) return;
     let current = true;
-    loadStory(id).then(
+    const req = mpMode === "guest" ? fetchRemoteResource<OpenStory>("story", id) : loadStory(id);
+    req.then(
       (loaded) => {
         if (!current) return;
         setOpen(loaded);
@@ -263,18 +289,24 @@ export function StoryPage({
     return () => {
       current = false;
     };
-  }, [id, changes]);
+  }, [id, changes, fetchRemoteResource, mpMode, syncVersion]);
 
   const loadedStory = open && open.story.id === id ? open : undefined;
+
+  function doUndo(storyId: string) {
+    return mpMode === "guest"
+      ? sendMutation<OpenStory>("story_undo", storyId, {})
+      : undoStory(storyId);
+  }
 
   useHotkey({
     id: "story.undo",
     shortcut: "mod+z",
     label: "Undo storyboard change",
     group: "Storyboard",
-    enabled: Boolean(loadedStory?.canUndo && !busy),
+    enabled: Boolean(loadedStory?.canUndo && !busy && canEdit),
     handler: () => {
-      if (loadedStory) void run(undoStory(loadedStory.story.id));
+      if (loadedStory) void run(doUndo(loadedStory.story.id));
     },
   });
 
@@ -307,10 +339,59 @@ export function StoryPage({
     }
   }
 
+  const doUpdateMeta = (storyId: string, edit: { title?: string; brief?: string }) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_update", storyId, edit)
+      : updateStoryMeta(storyId, edit);
+
+  const doUpdateDraft = (
+    storyId: string,
+    draftId: string,
+    edit: {
+      title?: string;
+      idea?: string;
+      moments?: { id: string; title?: string; text?: string }[];
+    },
+  ) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_change_draft", storyId, { draft: draftId, ...edit })
+      : updateDraft(storyId, draftId, edit);
+
+  const doPickDraft = (storyId: string, draftId: string) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_pick", storyId, { draft: draftId })
+      : pickDraft(storyId, draftId);
+
+  const doUnpickDraft = (storyId: string) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_unpick", storyId, {})
+      : unpickDraft(storyId);
+
+  const doLinkLevel = (
+    storyId: string,
+    gameId: string,
+    draftId: string,
+    moment: string,
+    level: string,
+  ) =>
+    mpMode === "guest"
+      ? sendMutation<OpenStory>("story_link_level", storyId, {
+          gameId,
+          draft: draftId,
+          moment,
+          level,
+        })
+      : linkLevel(storyId, gameId, draftId, moment, level);
+
   async function handleDuplicate(storyId: string, variantId: string) {
     setBusy(true);
     try {
-      const result = await duplicateDraft(storyId, variantId);
+      const result =
+        mpMode === "guest"
+          ? await sendMutation<OpenStory & { variantId: string }>("story_duplicate", storyId, {
+              draft: variantId,
+            })
+          : await duplicateDraft(storyId, variantId);
       setOpen({ story: result.story, canUndo: result.canUndo });
       setFailure(undefined);
       onStoriesChange();
@@ -330,7 +411,14 @@ export function StoryPage({
   async function handleExpandBeat(storyId: string, draftId: string, beatId: string) {
     setBusy(true);
     try {
-      const { childId } = await expandBeat(storyId, draftId, beatId, game.id);
+      const { childId } =
+        mpMode === "guest"
+          ? await sendMutation<{ childId: string }>("story_expand_beat", storyId, {
+              draft: draftId,
+              beatId,
+              gameId: game.id,
+            })
+          : await expandBeat(storyId, draftId, beatId, game.id);
       setFailure(undefined);
       onStoriesChange();
       onNavigate({
@@ -377,9 +465,9 @@ export function StoryPage({
               <InlineEdit
                 value={story.title}
                 required
-                disabled={busy}
+                disabled={busy || !canEdit}
                 ariaLabel="Edit storyboard title"
-                onSave={(title) => void run(updateStoryMeta(story.id, { title }))}
+                onSave={(title) => void run(doUpdateMeta(story.id, { title }))}
               />
             </h1>
             {compareMode ? <Badge variant="outline">Compare variants</Badge> : null}
@@ -388,21 +476,32 @@ export function StoryPage({
             <InlineEdit
               value={story.brief}
               multiline
-              disabled={busy}
+              disabled={busy || !canEdit}
               placeholder="Add a description..."
               ariaLabel="Edit storyboard description"
-              onSave={(brief) => void run(updateStoryMeta(story.id, { brief }))}
+              onSave={(brief) => void run(doUpdateMeta(story.id, { brief }))}
             />
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {!canEdit ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pendingMyRequests.edit}
+              onClick={() => requestAccess("edit")}
+            >
+              <Lock data-icon="inline-start" />
+              {pendingMyRequests.edit ? "Edit access requested…" : "Request edit access"}
+            </Button>
+          ) : null}
           <HotkeyTooltip label="Undo last change" shortcut="mod+z">
             <Button
               variant="outline"
               size="sm"
-              disabled={!canUndo || busy}
-              onClick={() => void run(undoStory(story.id))}
+              disabled={!canUndo || busy || !canEdit}
+              onClick={() => void run(doUndo(story.id))}
             >
               <Undo2 data-icon="inline-start" />
               Undo
@@ -413,12 +512,14 @@ export function StoryPage({
             activeId={draft?.id}
             pickedId={story.picked}
             compareMode={compareMode}
-            busy={busy}
+            busy={busy || !canEdit}
             onSelect={(variantId) => show(variantId)}
             onCompare={() => show(undefined, undefined, true)}
-            onPick={(variantId) => void run(pickDraft(story.id, variantId), () => show(variantId))}
+            onPick={(variantId) =>
+              void run(doPickDraft(story.id, variantId), () => show(variantId))
+            }
             onUnpick={() =>
-              void run(unpickDraft(story.id), (next) =>
+              void run(doUnpickDraft(story.id), (next) =>
                 show(undefined, undefined, next.story.drafts.length > 1),
               )
             }
@@ -431,29 +532,31 @@ export function StoryPage({
         <DraftView
           draft={draft}
           tags={story.tags}
+          globalPalette={globalPalette}
+          gamePalette={game.palette}
           selected={route.momentId}
-          busy={busy}
+          busy={busy || !canEdit}
           onSelect={(momentId) => show(draft.id, momentId)}
           levels={game.levels}
           onLinkLevel={(moment, level) =>
-            void run(linkLevel(story.id, game.id, draft.id, moment, level))
+            void run(doLinkLevel(story.id, game.id, draft.id, moment, level))
           }
           onOpenLevel={onOpenLevel}
           onOpenSubStory={(childId) =>
             onNavigate({ game: game.id, section: "stories", storyId: childId })
           }
           onExpandBeat={(beatId) => void handleExpandBeat(story.id, draft.id, beatId)}
-          onEditDraft={(edit) => void run(updateDraft(story.id, draft.id, edit))}
+          onEditDraft={(edit) => void run(doUpdateDraft(story.id, draft.id, edit))}
           onEditBeat={(beatId, edit) =>
-            void run(updateDraft(story.id, draft.id, { moments: [{ id: beatId, ...edit }] }))
+            void run(doUpdateDraft(story.id, draft.id, { moments: [{ id: beatId, ...edit }] }))
           }
         />
       ) : (
         <Variants
           story={story}
-          busy={busy}
+          busy={busy || !canEdit}
           onOpen={(each) => show(each)}
-          onPick={(each) => void run(pickDraft(story.id, each), () => show(each))}
+          onPick={(each) => void run(doPickDraft(story.id, each), () => show(each))}
         />
       )}
       <Notes story={story} />

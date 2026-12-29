@@ -14,6 +14,9 @@ import os
 import sys
 import unreal
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from reexport import plan_changes, sources
+
 SHAPES = {
     "cube": "/Engine/BasicShapes/Cube.Cube",
     "cone": "/Engine/BasicShapes/Cone.Cone",
@@ -177,6 +180,32 @@ def spawn_fallback_box(actor_sub, center, size, label, folder, meshes, mat):
     return actor
 
 
+def snapshot(actor):
+    transform = actor.get_actor_transform()
+    state = {
+        "path": actor.get_path_name(),
+        "class": actor.get_class().get_path_name(),
+        "folder": str(actor.get_folder_path()),
+        "tags": [str(tag) for tag in actor.tags],
+        "transform": [round(v, 4) for part in (transform.translation, transform.rotation, transform.scale3d)
+                      for v in part.to_tuple()],
+    }
+    if isinstance(actor, unreal.StaticMeshActor):
+        mesh = actor.static_mesh_component
+        state["mesh"] = mesh.static_mesh.get_path_name() if mesh.static_mesh else None
+        state["materials"] = [m.get_path_name() if m else None for m in mesh.get_materials()]
+        state["collision"] = str(mesh.get_collision_profile_name())
+    if isinstance(actor, unreal.Light):
+        state["intensity"] = actor.light_component.get_editor_property("intensity")
+    return state
+
+
+def write_json(path, data):
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(path + ".tmp", path)
+
+
 def main():
     if len(sys.argv) < 3:
         raise RuntimeError("Usage: import_area.py <manifest.json> <map_asset_path>")
@@ -196,29 +225,47 @@ def main():
     rel_map = map_path[len("/Game/"):] if map_path.startswith("/Game/") else map_path.lstrip("/")
     map_file = os.path.join(unreal.Paths.project_content_dir(), f"{rel_map}.umap")
 
-    if os.path.exists(map_file):
+    preview = "preview" in sys.argv[3:]
+    baseline = os.path.join(unreal.Paths.project_saved_dir(), "LevelDesign", rel_map + ".baseline.json")
+    incoming = sources(manifest)
+    previous = {}
+    existing = {}
+    conflicts = []
+    exists = os.path.exists(map_file)
+    if exists:
         if not level_sub.load_level(map_path):
             raise RuntimeError(f"Could not load existing level at {map_path}")
-        for existing in list(actor_sub.get_all_level_actors()):
-            has_tag = any(str(t) == EXPORT_TAG for t in existing.tags)
-            if has_tag or isinstance(
-                existing,
-                (
-                    unreal.StaticMeshActor,
-                    unreal.PlayerStart,
-                    unreal.Light,
-                    unreal.SkyLight,
-                    unreal.SkyAtmosphere,
-                ),
-            ):
-                actor_sub.destroy_actor(existing)
-    else:
-        if not level_sub.new_level(map_path):
-            raise RuntimeError(f"Could not create new level at {map_path}")
+        if not os.path.isfile(baseline):
+            conflicts.append("Existing map has no baseline. Export to a fresh --map.")
+        else:
+            with open(baseline, encoding="utf-8") as f:
+                saved = json.load(f)
+            if saved["areaId"] != area_id or saved["mapPath"] != map_path:
+                conflicts.append("Map belongs to another export")
+            previous = saved["actors"]
+        for actor in actor_sub.get_all_level_actors():
+            label = actor.get_actor_label()
+            if label in incoming or label in previous:
+                if label in existing:
+                    conflicts.append(f"{label}: duplicate Unreal label")
+                existing[label] = actor
+    current = {label: snapshot(actor) for label, actor in existing.items()}
+    changes = plan_changes(previous, current, incoming)
+    changes["conflicts"].extend(conflicts)
+    result_path = manifest_path + ".result.json"
+    if preview or changes["conflicts"]:
+        write_json(result_path, {"mapPath": map_path, "changes": changes})
+        return
+    if not exists and not level_sub.new_level(map_path):
+        raise RuntimeError(f"Could not create new level at {map_path}")
+    for label in changes["remove"] + changes["replace"]:
+        if not actor_sub.destroy_actor(existing[label]):
+            raise RuntimeError(f"Could not remove {label}")
+    keep = set(changes["keep"])
 
     # Apply optional WorldSettings GameMode override so TestGame plays as a walking character
     gm_binding = classes.get("gameMode")
-    if gm_binding and gm_binding.get("class"):
+    if not exists and gm_binding and gm_binding.get("class"):
         gm_cls = load_actor_class(gm_binding["class"])
         if gm_cls:
             world = world_sub.get_editor_world()
@@ -237,20 +284,15 @@ def main():
         meshes[key] = mesh
 
     materials = get_greybox_materials()
-    spawn_environment(actor_sub, area_id)
+    if not exists:
+        spawn_environment(actor_sub, area_id)
 
     spawned_by_id = {}
-    spawned_boxes = 0
-    min_pt = [float("inf"), float("inf"), float("inf")]
-    max_pt = [float("-inf"), float("-inf"), float("-inf")]
-
-    def track_bounds(center, size):
-        for i in range(3):
-            min_pt[i] = min(min_pt[i], center[i] - size[i] / 2.0)
-            max_pt[i] = max(max_pt[i], center[i] + size[i] / 2.0)
-
     # 1. Static geometry & props
     for item in manifest["actors"]:
+        if item["label"] in keep:
+            spawned_by_id[item["pieceId"]] = existing[item["label"]]
+            continue
         cx, cy, cz = item["center"]
         sx, sy, sz = item["size"]
         if sx <= 0 or sy <= 0 or sz <= 0:
@@ -274,12 +316,12 @@ def main():
         tag_exported(actor)
 
         spawned_by_id[item["pieceId"]] = actor
-        spawned_boxes += 1
-        track_bounds((cx, cy, cz), (sx, sy, sz))
 
     # 2. Moving doors & drawbridges
-    spawned_doors = 0
     for door in manifest.get("doors", []):
+        if door["label"] in keep:
+            spawned_by_id[door["pieceId"]] = existing[door["label"]]
+            continue
         binding = classes.get(door["kind"]) or classes.get("door")
         cls_path = binding.get("class") if binding else None
         cls = load_actor_class(cls_path)
@@ -319,12 +361,12 @@ def main():
             actor = spawn_fallback_box(actor_sub, door["closedCenter"], door["closedSize"], door["label"], door["folder"], meshes, mat)
 
         spawned_by_id[door["pieceId"]] = actor
-        spawned_doors += 1
-        track_bounds(door["closedCenter"], door["closedSize"])
 
     # 3. Lifts
-    spawned_lifts = 0
     for lift in manifest.get("lifts", []):
+        if lift["label"] in keep:
+            spawned_by_id[lift["id"]] = existing[lift["label"]]
+            continue
         binding = classes.get("lift")
         cls_path = binding.get("class") if binding else None
         cls = load_actor_class(cls_path)
@@ -344,13 +386,14 @@ def main():
             actor.set_folder_path(lift["folder"])
             tag_exported(actor)
             spawned_by_id[lift["id"]] = actor
-            spawned_lifts += 1
         else:
             unreal.log_warning(f"export-unreal: lift class not found ({cls_path}); skipping {lift['label']}")
 
     # 4. Switches (levers & triggers) — spawned after doors so TargetActor can be wired directly
-    spawned_switches = 0
     for sw in manifest.get("switches", []):
+        if sw["label"] in keep:
+            spawned_by_id[sw["id"]] = existing[sw["label"]]
+            continue
         binding = classes.get(sw["kind"])
         cls_path = binding.get("class") if binding else None
         cls = load_actor_class(cls_path)
@@ -374,13 +417,14 @@ def main():
             actor.set_folder_path(sw["folder"])
             tag_exported(actor)
             spawned_by_id[sw["id"]] = actor
-            spawned_switches += 1
         else:
             unreal.log_warning(f"export-unreal: switch class not found ({cls_path}); skipping {sw['label']}")
 
     # 5. Climbable ladders
-    spawned_ladders = 0
     for lad in manifest.get("ladders", []):
+        if lad["label"] in keep:
+            spawned_by_id[lad["pieceId"]] = existing[lad["label"]]
+            continue
         binding = classes.get("ladder")
         cls_path = binding.get("class") if binding else None
         cls = load_actor_class(cls_path)
@@ -403,17 +447,17 @@ def main():
             actor.set_folder_path(lad["folder"])
             tag_exported(actor)
             spawned_by_id[lad["pieceId"]] = actor
-            spawned_ladders += 1
         else:
             unreal.log_warning(f"export-unreal: ladder class not found ({cls_path}); falling back to StaticMeshActor for {lad['label']}")
             center = [lad["at"][0], lad["at"][1], lad["at"][2] + lad["heightCm"] / 2.0]
             actor = spawn_fallback_box(actor_sub, center, [lad["widthCm"], 16.0, lad["heightCm"]], lad["label"], lad["folder"], meshes, mat)
             spawned_by_id[lad["pieceId"]] = actor
-            spawned_ladders += 1
 
     # 6. Optional parametric stairs (when classes.stairs is mapped by a game)
-    spawned_stairs = 0
     for st in manifest.get("stairs", []):
+        if st["label"] in keep:
+            spawned_by_id[st["pieceId"]] = existing[st["label"]]
+            continue
         binding = classes.get("stairs")
         cls_path = binding.get("class") if binding else None
         cls = load_actor_class(cls_path)
@@ -429,23 +473,24 @@ def main():
         actor.set_folder_path(st["folder"])
         tag_exported(actor)
         spawned_by_id[st["pieceId"]] = actor
-        spawned_stairs += 1
 
     # 7. PlayerStart
     ps = manifest["playerStart"]
     px, py, pz = ps["at"]
-    start_actor = actor_sub.spawn_actor_from_class(
-        unreal.PlayerStart,
-        unreal.Vector(float(px), float(py), float(pz)),
-        unreal.Rotator(0.0, 0.0, float(ps["yaw"])),
-    )
-    start_actor.set_actor_label(ps["label"])
-    start_actor.set_folder_path(ps["folder"])
-    tag_exported(start_actor)
+    if ps["label"] not in keep:
+        start_actor = actor_sub.spawn_actor_from_class(
+            unreal.PlayerStart,
+            unreal.Vector(float(px), float(py), float(pz)),
+            unreal.Rotator(0.0, 0.0, float(ps["yaw"])),
+        )
+        start_actor.set_actor_label(ps["label"])
+        start_actor.set_folder_path(ps["folder"])
+        tag_exported(start_actor)
 
     # 8. Lights
-    spawned_lights = 0
     for light in manifest.get("lights", []):
+        if light["label"] in keep:
+            continue
         lx, ly, lz = light["at"]
         la = actor_sub.spawn_actor_from_class(
             unreal.PointLight,
@@ -459,41 +504,21 @@ def main():
         lc.set_light_color(hex_to_linear_color(light.get("color", "#ffaa55")))
         lc.set_attenuation_radius(float(light.get("rangeCm", 1200.0)))
         lc.set_intensity(800.0)
-        spawned_lights += 1
 
+    actors = {}
+    for actor in actor_sub.get_all_level_actors():
+        label = actor.get_actor_label()
+        if label in incoming:
+            if label in actors or EXPORT_TAG not in map(str, actor.tags):
+                raise RuntimeError(f"Ambiguous ownership: {label}")
+            actors[label] = {"state": snapshot(actor), "source": incoming[label]}
+    if actors.keys() != incoming.keys():
+        raise RuntimeError(f"Missing exported actors: {incoming.keys() - actors.keys()}")
+    os.makedirs(os.path.dirname(baseline), exist_ok=True)
     if not level_sub.save_current_level():
         raise RuntimeError(f"Failed to save level {map_path}")
-
-    # Verify spawned actors in the saved world
-    all_actors = actor_sub.get_all_level_actors()
-    player_starts = [a for a in all_actors if isinstance(a, unreal.PlayerStart)]
-    sky_lights = [a for a in all_actors if isinstance(a, unreal.SkyLight)]
-    if len(player_starts) != 1:
-        raise RuntimeError(f"Expected 1 PlayerStart, found {len(player_starts)}")
-    if len(sky_lights) != 1:
-        raise RuntimeError(f"Expected 1 SkyLight, found {len(sky_lights)}")
-
-    span = [round(max_pt[i] - min_pt[i], 1) for i in range(3)]
-    result = {
-        "mapPath": map_path,
-        "areaId": area_id,
-        "actors": spawned_boxes,
-        "doors": spawned_doors,
-        "lifts": spawned_lifts,
-        "switches": spawned_switches,
-        "ladders": spawned_ladders,
-        "stairs": spawned_stairs,
-        "lights": spawned_lights,
-        "spanCm": span,
-        "playerStart": {"at": [px, py, pz], "yaw": ps["yaw"]},
-    }
-    with open(f"{manifest_path}.result.json", "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=2)
-    unreal.log(
-        f"export-unreal: saved {map_path} | area={area_id} | static={spawned_boxes} | "
-        f"doors={spawned_doors} | lifts={spawned_lifts} | switches={spawned_switches} | "
-        f"ladders={spawned_ladders} | stairs={spawned_stairs} | lights={spawned_lights} | span_cm={span}"
-    )
+    write_json(baseline, {"mapPath": map_path, "areaId": area_id, "actors": actors})
+    write_json(result_path, {"mapPath": map_path, "changes": changes})
 
 
 if __name__ == "__main__":

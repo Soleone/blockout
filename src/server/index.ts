@@ -5,6 +5,7 @@ import { extname, join, relative, resolve } from "node:path";
 import { createAgentHandler } from "../agent/handler.ts";
 import { createAnnotationsHandler } from "../annotations/handler.ts";
 import { type AppPaths, resolveAppPaths } from "../workspace/paths.ts";
+import { createFactoryBlueprintsHandler } from "./factoryBlueprints.ts";
 
 const defaultRoot = resolve(import.meta.dirname, "../..");
 
@@ -102,6 +103,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const port = options.port ?? 0;
 
   const annotations = createAnnotationsHandler(paths.areasDir);
+  const factoryBlueprints = createFactoryBlueprintsHandler(paths, repoRoot);
   const agent = createAgentHandler({
     paths,
     repoRoot,
@@ -111,6 +113,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
 
   const server = createServer(async (req, res) => {
     try {
+      if (await factoryBlueprints(req, res)) return;
       if (await annotations(req, res)) return;
       if (await agent.handle(req, res)) return;
       serveStatic(distDir, req, res);

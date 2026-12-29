@@ -132,6 +132,64 @@ describe("desktop server", () => {
     expect(existsSync(join(nm, "react"))).toBe(false);
   });
 
+  it("exposes Factory blueprint provider endpoints with live games and areas", async () => {
+    const dataDir = makeTempDir("ld-factory-data-");
+    const distDir = makeTempDir("ld-factory-dist-");
+    writeFileSync(join(distDir, "index.html"), "<!doctype html><html><body>SPA</body></html>");
+    mkdirSync(join(dataDir, "areas"), { recursive: true });
+    writeFileSync(join(dataDir, "areas", "harbor.json"), JSON.stringify({ id: "harbor" }));
+    writeFileSync(join(dataDir, "areas", "citadel.json"), JSON.stringify({ id: "citadel" }));
+    writeFileSync(
+      join(dataDir, "games.json"),
+      JSON.stringify({
+        games: [
+          { id: "pirates", name: "Pirates" },
+          { id: "dungeon", name: "Dungeon" },
+        ],
+      }),
+    );
+
+    const paths = resolveAppPaths({ BLOCKOUT_DATA: dataDir });
+    const running = await startServer({ distDir, paths, repoRoot });
+    try {
+      const bpRes = await fetch(`${running.url}/api/factory/blueprints`);
+      expect(bpRes.status).toBe(200);
+      const { blueprints } = (await bpRes.json()) as {
+        blueprints: {
+          name: string;
+          parameters: { label: string; kind: string; options: string[] }[];
+        }[];
+      };
+      expect(blueprints.map((each) => each.name)).toEqual([
+        "draft-area",
+        "revise-area",
+        "draft-storyboard",
+      ]);
+      const gameParam = blueprints[0].parameters.find((param) => param.label === "Game")!;
+      expect(gameParam.kind).toBe("single");
+      expect(gameParam.options).toEqual(["Pirates", "Dungeon"]);
+      const areaParam = blueprints[1].parameters.find((param) => param.label === "Area")!;
+      expect(areaParam.kind).toBe("single");
+      expect(areaParam.options).toEqual(["citadel", "harbor"]);
+
+      const promptRes = await fetch(`${running.url}/api/factory/prompt`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          blueprint: "draft-area",
+          parameters: { Brief: ["Flooded lighthouse approach"], Game: ["Pirates"] },
+        }),
+      });
+      expect(promptRes.status).toBe(200);
+      const { prompt } = (await promptRes.json()) as { prompt: string };
+      expect(prompt).toContain("Flooded lighthouse approach");
+      expect(prompt).toContain("Pirates");
+      expect(prompt).toContain("pnpm check-area");
+    } finally {
+      await running.close();
+    }
+  });
+
   it("sync-desktop-version validates stable semver", () => {
     execFileSync(process.execPath, ["scripts/sync-desktop-version.ts", "--check", "0.1.0"], {
       cwd: repoRoot,

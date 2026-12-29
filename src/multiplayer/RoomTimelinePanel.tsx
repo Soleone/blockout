@@ -52,6 +52,7 @@ import {
   MessageScrollerItem,
   MessageScrollerProvider,
   MessageScrollerViewport,
+  useMessageScroller,
 } from "@/components/ui/message-scroller";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -241,26 +242,15 @@ const AssistantText = memo(function AssistantText({ text }: { text: string }) {
   );
 });
 
-export function RoomTimelinePanel({
-  sessionId,
-  messages,
-  prompt,
-  onPromptChange,
-  busy,
-  error,
-  placeholder,
-  emptyTitle,
-  emptyDescription,
-  suggestions,
-  composerTarget,
-  onToggleTarget,
-  onPinView,
-  onSend,
-  onAnswerQuestion,
-  onStop,
-  model,
-  modelPicker,
-}: {
+export function RoomTimelinePanel(props: RoomTimelinePanelProps) {
+  return (
+    <MessageScrollerProvider autoScroll defaultScrollPosition="end">
+      <RoomTimelinePanelInner {...props} />
+    </MessageScrollerProvider>
+  );
+}
+
+interface RoomTimelinePanelProps {
   sessionId: string;
   messages: AgentMessage[];
   prompt: string;
@@ -279,8 +269,30 @@ export function RoomTimelinePanel({
   onStop: () => void;
   model?: { name: string; thinking: string };
   modelPicker?: ReactNode;
-}) {
+}
+
+function RoomTimelinePanelInner({
+  sessionId,
+  messages,
+  prompt,
+  onPromptChange,
+  busy,
+  error,
+  placeholder,
+  emptyTitle,
+  emptyDescription,
+  suggestions,
+  composerTarget,
+  onToggleTarget,
+  onPinView,
+  onSend,
+  onAnswerQuestion,
+  onStop,
+  model,
+  modelPicker,
+}: RoomTimelinePanelProps) {
   const mp = useMultiplayer();
+  const { scrollToEnd } = useMessageScroller();
   const promptId = useId();
   const [anchorState, setAnchorState] = useState<{
     sessionId: string;
@@ -337,6 +349,7 @@ export function RoomTimelinePanel({
     if (!trimmed) return;
     onSend(trimmed);
     onPromptChange((current) => (current.trim() === trimmed ? "" : current));
+    window.requestAnimationFrame(() => scrollToEnd({ behavior: "smooth" }));
   }
 
   return (
@@ -346,8 +359,17 @@ export function RoomTimelinePanel({
     >
       <div className="flex shrink-0 items-center justify-between gap-2 rounded-lg border border-border bg-card/60 px-2.5 py-1.5 text-xs">
         <div className="flex min-w-0 items-center gap-1.5">
-          <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
-          <span className="font-medium">Room ({mp.peers.length})</span>
+          {mp.connecting ? (
+            <LoaderCircle
+              className="size-3 shrink-0 animate-spin text-muted-foreground"
+              aria-hidden
+            />
+          ) : (
+            <span className="size-2 shrink-0 rounded-full bg-primary" aria-hidden />
+          )}
+          <span className="font-medium">
+            {mp.connecting ? "Connecting…" : `Room (${mp.peers.length})`}
+          </span>
           <span className="truncate text-muted-foreground">· {triggers.join(" / ")}</span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -378,205 +400,70 @@ export function RoomTimelinePanel({
       </div>
 
       <div className="min-h-0 flex-1">
-        <MessageScrollerProvider autoScroll>
-          <MessageScroller>
-            <MessageScrollerViewport>
-              <MessageScrollerContent>
-                {timeline.length === 0 ? (
-                  <MessageScrollerItem messageId="empty">
-                    <Empty>
-                      <EmptyHeader>
-                        <EmptyTitle>{emptyTitle}</EmptyTitle>
-                        <EmptyDescription>{emptyDescription}</EmptyDescription>
-                      </EmptyHeader>
-                      {suggestions.length > 0 ? (
-                        <EmptyContent className="items-stretch">
-                          {suggestions.map((suggestion) => (
-                            <Button
-                              key={suggestion}
-                              variant="outline"
-                              className="h-auto justify-start text-left whitespace-normal"
-                              onClick={() => onPromptChange(`@${mp.agentHandle} ${suggestion}`)}
-                            >
-                              {suggestion}
-                            </Button>
-                          ))}
-                        </EmptyContent>
-                      ) : null}
-                    </Empty>
-                  </MessageScrollerItem>
-                ) : (
-                  timeline.map((entry) => {
-                    if (entry.kind === "room") {
-                      const item = entry.item;
-                      if (item.kind === "chat") {
-                        const isSelf = item.author === selfName;
-                        const time = formatShortTime(item.timestamp);
-                        return (
-                          <MessageScrollerItem
-                            key={`room-${item.id}`}
-                            messageId={`room-${item.id}`}
+        <MessageScroller>
+          <MessageScrollerViewport>
+            <MessageScrollerContent>
+              {timeline.length === 0 ? (
+                <MessageScrollerItem messageId="empty">
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyTitle>{emptyTitle}</EmptyTitle>
+                      <EmptyDescription>{emptyDescription}</EmptyDescription>
+                    </EmptyHeader>
+                    {suggestions.length > 0 ? (
+                      <EmptyContent className="items-stretch">
+                        {suggestions.map((suggestion) => (
+                          <Button
+                            key={suggestion}
+                            variant="outline"
+                            className="h-auto justify-start text-left whitespace-normal"
+                            onClick={() => onPromptChange(`@${mp.agentHandle} ${suggestion}`)}
                           >
-                            <Message align={isSelf ? "end" : "start"}>
-                              <MessageContent>
-                                <MessageHeader>
-                                  <span>{item.author}</span>
-                                  {time ? (
-                                    <span className="ml-1.5 font-normal text-muted-foreground/75">
-                                      {time}
-                                    </span>
-                                  ) : null}
-                                </MessageHeader>
-                                <Bubble
-                                  variant={isSelf ? "tinted" : "muted"}
-                                  align={isSelf ? "end" : "start"}
-                                >
-                                  <BubbleContent>{item.text}</BubbleContent>
-                                </Bubble>
-                                {item.pin ? (
-                                  <Button
-                                    size="xs"
-                                    variant="outline"
-                                    onClick={() => mp.jumpToPin(item.pin!)}
-                                  >
-                                    <MapPin className="size-3" data-icon="inline-start" />
-                                    Jump to {item.pin.label}
-                                  </Button>
-                                ) : null}
-                              </MessageContent>
-                            </Message>
-                          </MessageScrollerItem>
-                        );
-                      }
-
-                      if (item.kind === "activity") {
-                        return (
-                          <MessageScrollerItem
-                            key={`room-${item.id}`}
-                            messageId={`room-${item.id}`}
-                          >
-                            <div className="flex items-center justify-between gap-2 px-1 text-2xs text-muted-foreground">
-                              <span className="truncate">
-                                <span className="font-medium text-foreground/80">
-                                  {item.author}
-                                </span>{" "}
-                                {item.summary}
-                              </span>
-                              {item.undoKind &&
-                              item.targetId &&
-                              (mp.mode === "host" || mp.myPermissions.canEdit) ? (
-                                <Button
-                                  size="xs"
-                                  variant="ghost"
-                                  onClick={() =>
-                                    void mp.undoActivity(item.undoKind!, item.targetId!)
-                                  }
-                                >
-                                  <Undo2 className="size-3" data-icon="inline-start" />
-                                  Undo
-                                </Button>
-                              ) : null}
-                            </div>
-                          </MessageScrollerItem>
-                        );
-                      }
-
-                      if (item.kind === "access_request") {
-                        return (
-                          <MessageScrollerItem
-                            key={`room-${item.id}`}
-                            messageId={`room-${item.id}`}
-                          >
-                            <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
-                              <span className="min-w-0 truncate">
-                                <span className="font-medium">{item.author}</span> wants{" "}
-                                {item.requestKind === "edit"
-                                  ? "edit access"
-                                  : `@${mp.agentHandle} access`}
-                              </span>
-                              {mp.mode === "host" && !item.resolved ? (
-                                <Button
-                                  size="xs"
-                                  onClick={() =>
-                                    mp.setPeerPermission(
-                                      item.peerId,
-                                      item.requestKind === "edit"
-                                        ? { canEdit: true }
-                                        : { canPromptAgent: true },
-                                    )
-                                  }
-                                >
-                                  Allow
-                                </Button>
-                              ) : (
-                                <Badge variant="secondary">
-                                  {item.resolved ? "Granted" : "Pending"}
-                                </Badge>
-                              )}
-                            </div>
-                          </MessageScrollerItem>
-                        );
-                      }
-
-                      return (
-                        <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
-                          <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-medium">
-                                {item.author} asked @{mp.agentHandle}
-                              </span>
-                              <Badge variant="outline">{item.status}</Badge>
-                            </div>
-                            <p className="text-foreground/90">{item.prompt}</p>
-                            {mp.mode === "host" && item.status === "pending" ? (
-                              <div className="flex gap-1.5">
-                                <Button size="xs" onClick={() => mp.approvePromptRequest(item.id)}>
-                                  <Check className="size-3" data-icon="inline-start" />
-                                  Approve &amp; Send
-                                </Button>
-                                <Button
-                                  size="xs"
-                                  variant="ghost"
-                                  onClick={() => mp.dismissPromptRequest(item.id)}
-                                >
-                                  <X className="size-3" data-icon="inline-start" />
-                                  Dismiss
-                                </Button>
-                              </div>
-                            ) : null}
-                          </div>
-                        </MessageScrollerItem>
-                      );
-                    }
-
-                    const { turn, isLastTurn } = entry;
-                    if (turn.role === "user") {
-                      const rawText = turn.messages[0].text;
-                      const parsed = parseAgentContext(rawText);
-                      const author = parsed?.author;
-                      const displayPrompt = parsed?.prompt ?? rawText;
-                      const isSelf = !author || author === selfName;
+                            {suggestion}
+                          </Button>
+                        ))}
+                      </EmptyContent>
+                    ) : null}
+                  </Empty>
+                </MessageScrollerItem>
+              ) : (
+                timeline.map((entry) => {
+                  if (entry.kind === "room") {
+                    const item = entry.item;
+                    if (item.kind === "chat") {
+                      const isSelf = item.author === selfName;
+                      const time = formatShortTime(item.timestamp);
                       return (
                         <MessageScrollerItem
-                          key={`agent-${turn.id}`}
-                          messageId={`agent-${turn.id}`}
-                          scrollAnchor
+                          key={`room-${item.id}`}
+                          messageId={`room-${item.id}`}
+                          scrollAnchor={isSelf}
                         >
                           <Message align={isSelf ? "end" : "start"}>
                             <MessageContent>
                               <MessageHeader>
-                                <span>{author ?? selfName}</span>
-                                <span className="ml-1.5 font-normal text-muted-foreground">
-                                  → @{mp.agentHandle}
-                                </span>
+                                <span>{item.author}</span>
+                                {time ? (
+                                  <span className="ml-1.5 font-normal text-muted-foreground/75">
+                                    {time}
+                                  </span>
+                                ) : null}
                               </MessageHeader>
-                              {displayPrompt ? (
-                                <Bubble
-                                  align={isSelf ? "end" : "start"}
-                                  variant={isSelf ? "tinted" : "muted"}
+                              <Bubble
+                                variant={isSelf ? "tinted" : "muted"}
+                                align={isSelf ? "end" : "start"}
+                              >
+                                <BubbleContent>{item.text}</BubbleContent>
+                              </Bubble>
+                              {item.pin ? (
+                                <Button
+                                  size="xs"
+                                  variant="outline"
+                                  onClick={() => mp.jumpToPin(item.pin!)}
                                 >
-                                  <BubbleContent>{displayPrompt}</BubbleContent>
-                                </Bubble>
+                                  <MapPin className="size-3" data-icon="inline-start" />
+                                  Jump to {item.pin.label}
+                                </Button>
                               ) : null}
                             </MessageContent>
                           </Message>
@@ -584,45 +471,169 @@ export function RoomTimelinePanel({
                       );
                     }
 
+                    if (item.kind === "activity") {
+                      return (
+                        <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
+                          <div className="flex items-center justify-between gap-2 px-1 text-2xs text-muted-foreground">
+                            <span className="truncate">
+                              <span className="font-medium text-foreground/80">{item.author}</span>{" "}
+                              {item.summary}
+                            </span>
+                            {item.undoKind &&
+                            item.targetId &&
+                            (mp.mode === "host" || mp.myPermissions.canEdit) ? (
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => void mp.undoActivity(item.undoKind!, item.targetId!)}
+                              >
+                                <Undo2 className="size-3" data-icon="inline-start" />
+                                Undo
+                              </Button>
+                            ) : null}
+                          </div>
+                        </MessageScrollerItem>
+                      );
+                    }
+
+                    if (item.kind === "access_request") {
+                      return (
+                        <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs">
+                            <span className="min-w-0 truncate">
+                              <span className="font-medium">{item.author}</span> wants{" "}
+                              {item.requestKind === "edit"
+                                ? "edit access"
+                                : `@${mp.agentHandle} access`}
+                            </span>
+                            {mp.mode === "host" && !item.resolved ? (
+                              <Button
+                                size="xs"
+                                onClick={() =>
+                                  mp.setPeerPermission(
+                                    item.peerId,
+                                    item.requestKind === "edit"
+                                      ? { canEdit: true }
+                                      : { canPromptAgent: true },
+                                  )
+                                }
+                              >
+                                Allow
+                              </Button>
+                            ) : (
+                              <Badge variant="secondary">
+                                {item.resolved ? "Granted" : "Pending"}
+                              </Badge>
+                            )}
+                          </div>
+                        </MessageScrollerItem>
+                      );
+                    }
+
                     return (
-                      <MessageScrollerItem key={`agent-${turn.id}`} messageId={`agent-${turn.id}`}>
-                        <Message align="start">
+                      <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
+                        <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-medium">
+                              {item.author} asked @{mp.agentHandle}
+                            </span>
+                            <Badge variant="outline">{item.status}</Badge>
+                          </div>
+                          <p className="text-foreground/90">{item.prompt}</p>
+                          {mp.mode === "host" && item.status === "pending" ? (
+                            <div className="flex gap-1.5">
+                              <Button size="xs" onClick={() => mp.approvePromptRequest(item.id)}>
+                                <Check className="size-3" data-icon="inline-start" />
+                                Approve &amp; Send
+                              </Button>
+                              <Button
+                                size="xs"
+                                variant="ghost"
+                                onClick={() => mp.dismissPromptRequest(item.id)}
+                              >
+                                <X className="size-3" data-icon="inline-start" />
+                                Dismiss
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                      </MessageScrollerItem>
+                    );
+                  }
+
+                  const { turn, isLastTurn } = entry;
+                  if (turn.role === "user") {
+                    const rawText = turn.messages[0].text;
+                    const parsed = parseAgentContext(rawText);
+                    const author = parsed?.author;
+                    const displayPrompt = parsed?.prompt ?? rawText;
+                    const isSelf = !author || author === selfName;
+                    return (
+                      <MessageScrollerItem
+                        key={`agent-${turn.id}`}
+                        messageId={`agent-${turn.id}`}
+                        scrollAnchor
+                      >
+                        <Message align={isSelf ? "end" : "start"}>
                           <MessageContent>
                             <MessageHeader>
-                              <span className="inline-flex items-center gap-1">
-                                <Sparkles className="size-3 text-primary" aria-hidden />@
-                                {mp.agentHandle}
+                              <span>{author ?? selfName}</span>
+                              <span className="ml-1.5 font-normal text-muted-foreground">
+                                → @{mp.agentHandle}
                               </span>
                             </MessageHeader>
-                            <div className="flex min-w-0 flex-col gap-3">
-                              {blocksOf(turn.messages, !isLastTurn || busy, onAnswerQuestion).map(
-                                (block, blockIndex) =>
-                                  block.type === "text" ? (
-                                    <AssistantText key={blockIndex} text={block.text} />
-                                  ) : block.type === "steps" ? (
-                                    <Trace key={block.tools[0].id}>
-                                      {block.tools.map((tool) => (
-                                        <ToolStep key={tool.id} tool={tool} />
-                                      ))}
-                                    </Trace>
-                                  ) : (
-                                    <div key={block.id} className="min-w-0">
-                                      {block.node}
-                                    </div>
-                                  ),
-                              )}
-                            </div>
+                            {displayPrompt ? (
+                              <Bubble
+                                align={isSelf ? "end" : "start"}
+                                variant={isSelf ? "tinted" : "muted"}
+                              >
+                                <BubbleContent>{displayPrompt}</BubbleContent>
+                              </Bubble>
+                            ) : null}
                           </MessageContent>
                         </Message>
                       </MessageScrollerItem>
                     );
-                  })
-                )}
-              </MessageScrollerContent>
-            </MessageScrollerViewport>
-            <MessageScrollerButton />
-          </MessageScroller>
-        </MessageScrollerProvider>
+                  }
+
+                  return (
+                    <MessageScrollerItem key={`agent-${turn.id}`} messageId={`agent-${turn.id}`}>
+                      <Message align="start">
+                        <MessageContent>
+                          <MessageHeader>
+                            <span className="inline-flex items-center gap-1">
+                              <Sparkles className="size-3 text-primary" aria-hidden />@
+                              {mp.agentHandle}
+                            </span>
+                          </MessageHeader>
+                          <div className="flex min-w-0 flex-col gap-3">
+                            {blocksOf(turn.messages, !isLastTurn || busy, onAnswerQuestion).map(
+                              (block, blockIndex) =>
+                                block.type === "text" ? (
+                                  <AssistantText key={blockIndex} text={block.text} />
+                                ) : block.type === "steps" ? (
+                                  <Trace key={block.tools[0].id}>
+                                    {block.tools.map((tool) => (
+                                      <ToolStep key={tool.id} tool={tool} />
+                                    ))}
+                                  </Trace>
+                                ) : (
+                                  <div key={block.id} className="min-w-0">
+                                    {block.node}
+                                  </div>
+                                ),
+                            )}
+                          </div>
+                        </MessageContent>
+                      </Message>
+                    </MessageScrollerItem>
+                  );
+                })
+              )}
+            </MessageScrollerContent>
+          </MessageScrollerViewport>
+          <MessageScrollerButton />
+        </MessageScroller>
       </div>
 
       {error ? (

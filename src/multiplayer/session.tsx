@@ -844,6 +844,7 @@ export function MultiplayerProvider({
           // Guest sends "hello" on join.
         },
         onPeerLeave: (peerId) => {
+          if (seq !== sessionSeqRef.current) return;
           const leaving = peersRef.current.find((p) => p.peerId === peerId);
           const next = peersRef.current.filter((p) => p.peerId !== peerId);
           setPeers(next);
@@ -863,9 +864,18 @@ export function MultiplayerProvider({
             });
           }
         },
-        onMessage: (msg, peerId) => void handleMessage(msg, peerId),
-        onPresence: handleRemotePresence,
-        onError: (msg) => dispatchConnection({ type: "error", message: msg }),
+        onMessage: (msg, peerId) => {
+          if (seq !== sessionSeqRef.current) return;
+          void handleMessage(msg, peerId);
+        },
+        onPresence: (presence, peerId) => {
+          if (seq !== sessionSeqRef.current) return;
+          handleRemotePresence(presence, peerId);
+        },
+        onError: (msg) => {
+          if (seq !== sessionSeqRef.current) return;
+          dispatchConnection({ type: "error", message: msg });
+        },
       });
       if (seq !== sessionSeqRef.current) {
         transport.leave();
@@ -926,12 +936,14 @@ export function MultiplayerProvider({
           roomId: invite.roomId,
           key: invite.key,
           onPeerJoin: (peerId, activeTransport) => {
+            if (seq !== sessionSeqRef.current) return;
             activeTransport.sendMessage(
               { type: "hello", name: (nameRef.current.trim() || guestName).slice(0, 40) },
               peerId,
             );
           },
           onPeerLeave: (peerId) => {
+            if (seq !== sessionSeqRef.current) return;
             setPresences((prev) => {
               const copy = { ...prev };
               delete copy[peerId];
@@ -941,9 +953,18 @@ export function MultiplayerProvider({
               dispatchConnection({ type: "error", message: "Host ended the session" });
             }
           },
-          onMessage: (msg, peerId) => void handleMessage(msg, peerId),
-          onPresence: handleRemotePresence,
-          onError: (msg) => dispatchConnection({ type: "error", message: msg }),
+          onMessage: (msg, peerId) => {
+            if (seq !== sessionSeqRef.current) return;
+            void handleMessage(msg, peerId);
+          },
+          onPresence: (presence, peerId) => {
+            if (seq !== sessionSeqRef.current) return;
+            handleRemotePresence(presence, peerId);
+          },
+          onError: (msg) => {
+            if (seq !== sessionSeqRef.current) return;
+            dispatchConnection({ type: "error", message: msg });
+          },
         });
         if (seq !== sessionSeqRef.current) {
           transport.leave();
@@ -1127,7 +1148,14 @@ export function MultiplayerProvider({
           pin: options?.pin,
         };
         appendFeed({ kind: "chat", ...msg });
-        transportRef.current.sendMessage(msg);
+        if (!isHost && !hostPeerIdOf(connectionRef.current)) {
+          // Queue until the WebRTC handshake with the host completes so early messages aren't dropped.
+          void waitForHost()
+            .then(() => transportRef.current?.sendMessage(msg))
+            .catch(() => {});
+        } else {
+          transportRef.current.sendMessage(msg);
+        }
         return;
       }
 
@@ -1143,15 +1171,22 @@ export function MultiplayerProvider({
         return;
       }
 
-      const hostId = hostPeerIdOf(connectionRef.current);
-      if (hostId) {
-        transportRef.current.sendMessage(
+      const sendPrompt = (hostId: string) => {
+        transportRef.current?.sendMessage(
           { type: "agent_prompt", id, author, prompt: parsed.prompt, timestamp },
           hostId,
         );
+      };
+      const hostId = hostPeerIdOf(connectionRef.current);
+      if (hostId) {
+        sendPrompt(hostId);
+      } else {
+        void waitForHost()
+          .then(sendPrompt)
+          .catch(() => {});
       }
     },
-    [appendFeed, roomAgentHandle],
+    [appendFeed, roomAgentHandle, waitForHost],
   );
 
   const approvePromptRequest = useCallback((id: string) => {

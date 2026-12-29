@@ -97,7 +97,9 @@ export function AgentDock({
   }
 
   const state =
-    mpMode === "guest" && remoteAgentState ? (remoteAgentState as typeof emptyAgent) : localState;
+    mpMode === "guest"
+      ? ((remoteAgentState as typeof emptyAgent | null) ?? emptyAgent)
+      : localState;
   const { settings, busy } = state;
   const label = (name: string) => engines.find((each) => each.agent === name)?.label ?? name;
   const isMultiplayer = mpMode !== "solo";

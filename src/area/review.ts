@@ -84,6 +84,14 @@ export function reviewArea(area: Area, report: CheckReport) {
       prompt: c.label + " · " + c.detail,
       ...c.focus,
     }));
+  for (const { door, point } of report.alternateGatePaths)
+    items.push({
+      source: "candidate",
+      rule: "gate.bypass",
+      subject: door,
+      point,
+      prompt: `The player can walk around ${door} while it is closed. Is the alternate path intentional?`,
+    });
   const main = area.routes.find((r) => r.kind === "main");
   const expanded = expandArea(area);
   const { items: design, branches, landmarks } = analyzeDesign(area, expanded, report);

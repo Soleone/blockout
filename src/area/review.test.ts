@@ -153,7 +153,7 @@ test("area.choices: compare a rejoining path against the skipped section and act
   expect(detour.review.branches[0]).toMatchObject({ kind: "rejoins", seconds: 6.5, saved: -3 });
   expect(detour.report.ok).toBe(true);
   expect(detour.review.items.map((i) => i.rule)).toEqual(
-    expect.arrayContaining(["route.bypass", "route.payoff"]),
+    expect.arrayContaining(["route.bypass", "route.payoff", "gate.bypass"]),
   );
   area.routes[1].points[1][2] = area.routes[1].points[2][2] = 1.8;
   const close = snapshot(area).review;
@@ -291,4 +291,38 @@ test("area.choices: flag a turn over a short gap while allowing a straight jump"
   expect(turns()[0]?.point).toEqual([2, 0, 0]);
   a.routes[0].points[2] = [4, 0, 0];
   expect(turns()).toEqual([]);
+});
+
+test("area.traversal: closed doors cannot be bypassed off-route on either axis", async () => {
+  const { buildWalkPlan } = await import("./unreal.ts");
+  const area = hall();
+  const door = area.pieces[1];
+  if (door.type !== "box" || !door.states) throw new Error();
+  door.tag = "secret";
+  door.states.closed[4] = -0.2;
+  area.pieces.push({ type: "box", id: "wall", bounds: [-1, 11, 0, 3, -2, -1] });
+  expect(checkArea(area).ok).toBe(false);
+  expect(reviewItems(area, checkArea(area))).toContainEqual(
+    expect.objectContaining({
+      rule: "geo:bypass:gate",
+      source: "check",
+      point: expect.any(Array),
+    }),
+  );
+  expect(buildWalkPlan(area).interactives[0].bypass).toEqual(
+    expect.arrayContaining([[expect.any(Number), -60, 0]]),
+  );
+  expect(checkArea(area, { radius: 0.41 }).checks.some((c) => c.id === "geo:bypass:gate")).toBe(
+    false,
+  );
+  area.routes = [];
+  for (const piece of area.pieces) {
+    if (piece.type !== "box") continue;
+    for (const b of piece.states ? [piece.states.closed, piece.states.open] : [piece.bounds!]) {
+      [b[0], b[1], b[4], b[5]] = [b[4], b[5], b[0], b[1]];
+    }
+  }
+  expect(buildWalkPlan(area).interactives[0].bypass).toBeDefined();
+  area.pieces.push({ type: "box", id: "jamb", bounds: [-1, -0.2, 0, 3, 6, 7] });
+  expect(buildWalkPlan(area).interactives[0].bypass).toBeUndefined();
 });

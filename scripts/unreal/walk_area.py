@@ -418,6 +418,18 @@ def main():
                 continue
             wired = sw.get_editor_property("target_actor") == door
             was_closed = not door.is_open()
+            # The closed mesh must actually block a player crossing its thin axis.
+            center, extent = door.get_actor_bounds(False)
+            dx, dy = (extent.x + r + 2, 0) if extent.x < extent.y else (0, extent.y + r + 2)
+            z = center.z - extent.z + hh + GROUND_SNAP_EPS
+            hit = cap_trace(world, (center.x - dx, center.y - dy, z),
+                            (center.x + dx, center.y + dy, z), r, hh, [])
+            blocked = bool(hit and hit["blocking"])
+            path = inter.get("bypass", [])
+            bypass = was_closed and len(path) >= 2 and all(
+                walk_segment(world, {"from": a, "to": b}, player, [])["ok"]
+                for a, b in zip(path, path[1:])
+            )
             activated = bool(sw.activate())
             now_open = bool(door.is_open())
             ok = wired and was_closed and activated and now_open
@@ -431,7 +443,9 @@ def main():
                 "wasClosed": was_closed,
                 "activated": activated,
                 "doorOpened": now_open,
-                "ok": ok,
+                "blockedWhenClosed": blocked,
+                "closedBypass": path if bypass else None,
+                "ok": ok and blocked and not (bypass and inter.get("secretGate")),
             })
         interactives_check["switches"] = switch_checks
 
@@ -485,7 +499,15 @@ def main():
             route_results.append({"id": route["id"], "kind": route["kind"], "segments": segments})
 
         failures = [] if player_start_check["ok"] else ["PlayerStart"]
-        failures.extend(item["id"] for item in lift_checks + ladder_checks + switch_checks if not item["ok"])
+        failures.extend(item["id"] for item in lift_checks + ladder_checks if not item["ok"])
+        for check in switch_checks:
+            if not check["ok"] and check.get("closedBypass"):
+                x, y, z = check["closedBypass"][1]
+                failures.append(f"{check['id']}: can walk around closed {check['opens']} at ({x}, {y}, {z})")
+            if check.get("blockedWhenClosed") is False:
+                failures.append(f"{check['id']}: closed {check['opens']} does not block the player")
+            elif not check["ok"] and not check.get("closedBypass"):
+                failures.append(check["id"])
         failures.extend(st["id"] for st in stair_checks if not st["ascendOk"] or not st["descendOk"])
         for route in route_results:
             failures.extend(f"{route['id']}[{seg['index']}]: {issue}" for seg in route["segments"]

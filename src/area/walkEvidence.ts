@@ -3,7 +3,7 @@ import { buildWalkPlan } from "./unreal.ts";
 import type { Area, PlayerSpec, Vec3 } from "./types.ts";
 
 export function walkInput(area: Area, player?: Partial<PlayerSpec>) {
-  return JSON.stringify([area, buildWalkPlan(area, player).player]);
+  return JSON.stringify(["closed-gates-v1", area, buildWalkPlan(area, player).player]);
 }
 
 const evidence = z.object({
@@ -41,14 +41,14 @@ export function readWalk(input: unknown, area: Area, revision: string) {
 export type WalkEvidence = ReturnType<typeof readWalk>;
 
 export function failurePoint(area: Area, failure: string): Vec3 | undefined {
+  const hit = / at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)/.exec(failure);
+  if (hit && hit.slice(1).every((v) => Number.isFinite(Number(v))))
+    return [Number(hit[1]) / 100, Number(hit[3]) / 100, Number(hit[2]) / 100];
   const match = /^(.+?)\[(\d+)\]:/.exec(failure);
   if (match) {
     const points = area.routes.find((r) => r.id === match[1])?.points;
     const start = points?.[Number(match[2])];
     if (!start) return;
-    const hit = / at \((-?[\d.]+), (-?[\d.]+), (-?[\d.]+)\)/.exec(failure);
-    if (hit && hit.slice(1).every((v) => Number.isFinite(Number(v))))
-      return [Number(hit[1]) / 100, Number(hit[3]) / 100, Number(hit[2]) / 100];
     return start;
   }
   const piece = area.pieces.find((p) => p.id === failure);

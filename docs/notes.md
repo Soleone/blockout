@@ -1,5 +1,9 @@
 # Notes
 
+## Secret access, 2026-12-29
+
+Soleone wants Blockout to catch secret entrances that players can bypass before pressing the switch, across all levels. A successful walk after activation alone misses this.
+
 ## Review pilot, 2026-12-29
 
 Soleone wants a temporary QA phase to find what makes drafts better before tightening the design rules and lint checks. Review speed and the handoff between Blockout, the game and Supplydrop matter. The [pilot](review.md) records evidence and leaves promotion of each rule to the director.

@@ -1,3 +1,4 @@
+import { gateBypasses } from "./gates.ts";
 import { expandArea, toUnrealCoords } from "./expand.ts";
 import {
   DEFAULT_PLAYER,
@@ -565,6 +566,8 @@ interface UnrealWalkRoute {
 }
 
 interface UnrealWalkInteractive {
+  bypass?: Vec3[];
+  secretGate?: boolean;
   id: string;
   kind: "lever" | "lift" | "trigger";
   at: Vec3;
@@ -643,8 +646,13 @@ export function buildWalkPlan(area: Area, playerOverrides?: Partial<PlayerSpec>)
     return { id: route.id, kind: route.kind, segments };
   });
 
+  const bypasses = gateBypasses(area, expanded, p);
   const interactives: UnrealWalkInteractive[] = area.interactives.map((inter) => ({
     id: inter.id,
+    secretGate: inter.opens ? bypasses.get(inter.opens)?.secret : undefined,
+    bypass: inter.opens
+      ? bypasses.get(inter.opens)?.path.map((point) => roundVec(toUnrealCoords(point)))
+      : undefined,
     kind: inter.kind,
     at: roundVec(toUnrealCoords(inter.at)),
     to: inter.to ? roundVec(toUnrealCoords(inter.to)) : undefined,

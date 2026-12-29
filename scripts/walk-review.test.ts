@@ -48,6 +48,9 @@ test("unreal.traversal: locate impacts in sketch metres and use route starts for
     failurePoint(area, "main[0]: blocked by prop at (-2075, 1150, 1800) after 210/700 cm"),
   ).toEqual([-20.75, 18, 11.5]);
   expect(failurePoint(area, "main[0]: no walkable floor")).toEqual(area.routes[0].points[0]);
+  expect(failurePoint(area, "switch: can walk around closed gate at (-950, -1160, 0)")).toEqual([
+    -9.5, 0, -11.6,
+  ]);
   expect(failurePoint(area, "other[0]: blocked")).toBeUndefined();
   const revision = walkRevision(area);
   const report = {

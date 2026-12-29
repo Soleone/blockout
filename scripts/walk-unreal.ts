@@ -213,6 +213,8 @@ async function main() {
       );
     }
     for (const sw of ic.switches ?? []) {
+      if (sw.closedBypass && sw.ok)
+        console.warn(`  Review alternate path around closed ${sw.opens}`);
       console.log(
         `  switch ${sw.id} -> ${sw.opens}: ${sw.ok ? "PASS" : "FAIL"} (wired=${sw.wired}, opened=${sw.doorOpened})`,
       );

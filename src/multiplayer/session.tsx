@@ -84,6 +84,27 @@ function colorFor(seed: string): string {
   return PEER_COLORS[Math.abs(hash) % PEER_COLORS.length];
 }
 
+function sameRoute(a?: AppRoute | null, b?: AppRoute | null): boolean {
+  if (!a || !b) return false;
+  if (a.game !== b.game || a.section !== b.section) return false;
+  if (a.section === "levels" && b.section === "levels") {
+    return (
+      a.levelId === b.levelId &&
+      a.variantId === b.variantId &&
+      Boolean(a.compare) === Boolean(b.compare)
+    );
+  }
+  if (a.section === "stories" && b.section === "stories") {
+    return (
+      a.storyId === b.storyId &&
+      a.variantId === b.variantId &&
+      Boolean(a.compare) === Boolean(b.compare) &&
+      a.momentId === b.momentId
+    );
+  }
+  return false;
+}
+
 export interface MultiplayerContextValue {
   mode: SessionMode;
   connecting: boolean;
@@ -96,6 +117,9 @@ export interface MultiplayerContextValue {
   presences: Record<string, PeerPresence>;
   followingPeerId: string | null;
   setFollowingPeerId: (peerId: string | null) => void;
+  followingHostRoute: boolean;
+  rejoinHostRoute: () => void;
+  bringEveryoneHere: () => void;
   allowAllEdit: boolean;
   myPermissions: PeerPermissions;
   roomFeed: RoomFeedItem[];
@@ -173,6 +197,7 @@ export function MultiplayerProvider({
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [presences, setPresences] = useState<Record<string, PeerPresence>>({});
   const [followingPeerId, setFollowingPeerId] = useState<string | null>(null);
+  const [followingHostRoute, setFollowingHostRoute] = useState(false);
   const [allowAllEdit, setAllowAllEditState] = useState(false);
   const [myPermissions, setMyPermissions] = useState<PeerPermissions>({
     canEdit: true,
@@ -207,6 +232,9 @@ export function MultiplayerProvider({
     Array<{ resolve: (peerId: string) => void; reject: (e: Error) => void }>
   >([]);
   const followingPeerIdRef = useRef(followingPeerId);
+  const followingHostRouteRef = useRef(followingHostRoute);
+  const lastSyncedRouteRef = useRef<AppRoute | null>(null);
+  const latestLocalCameraRef = useRef<CameraPose | null>(null);
 
   useEffect(() => {
     modeRef.current = mode;
@@ -220,28 +248,27 @@ export function MultiplayerProvider({
     nameRef.current = displayName;
     feedRef.current = roomFeed;
     followingPeerIdRef.current = followingPeerId;
+    followingHostRouteRef.current = followingHostRoute;
   });
 
   const handleRemotePresence = useCallback(
     (presence: PeerPresence, peerId: string) => {
       setPresences((prev) => ({ ...prev, [peerId]: presence }));
-      if (followingPeerIdRef.current !== peerId) return;
+      const followCamera = followingPeerIdRef.current === peerId;
+      const followRoute =
+        followCamera ||
+        (modeRef.current === "guest" &&
+          followingHostRouteRef.current &&
+          peerId === hostPeerIdRef.current);
+      if (!followRoute) return;
       if (presence.route) {
-        const r = presence.route;
-        const curr = routeRef.current;
-        if (
-          r.section !== curr.section ||
-          (r.section === "levels" &&
-            curr.section === "levels" &&
-            (r.levelId !== curr.levelId || r.variantId !== curr.variantId)) ||
-          (r.section === "stories" &&
-            curr.section === "stories" &&
-            (r.storyId !== curr.storyId || r.variantId !== curr.variantId))
-        ) {
-          onNavigate(r as AppRoute);
+        const nextRoute = presence.route as AppRoute;
+        if (!sameRoute(nextRoute, routeRef.current)) {
+          lastSyncedRouteRef.current = nextRoute;
+          onNavigate(nextRoute);
         }
       }
-      if (presence.camera) {
+      if (followCamera && presence.camera) {
         const cam = presence.camera;
         setLatestJumpCamera((prev) => ({ pose: cam, seq: (prev?.seq ?? 0) + 1 }));
       }
@@ -399,6 +426,30 @@ export function MultiplayerProvider({
       const transport = transportRef.current;
       if (!transport) return;
 
+      if (msg.type === "bring_all") {
+        const sender = peersRef.current.find((p) => p.peerId === peerId);
+        if (sender && sender.role !== "host" && !sender.permissions.canEdit) return;
+        const nextRoute = msg.route as AppRoute;
+        lastSyncedRouteRef.current = nextRoute;
+        if (modeRef.current === "guest" && peerId === hostPeerIdRef.current) {
+          followingHostRouteRef.current = true;
+          setFollowingHostRoute(true);
+        }
+        onNavigate(nextRoute);
+        if (msg.camera) {
+          const cam = msg.camera;
+          setLatestJumpCamera((prev) => ({ pose: cam, seq: (prev?.seq ?? 0) + 1 }));
+        }
+        appendFeed({
+          kind: "activity",
+          id: randomToken(8),
+          author: msg.author,
+          summary: "brought everyone to their view",
+          timestamp: new Date().toISOString(),
+        });
+        return;
+      }
+
       if (modeRef.current === "host") {
         switch (msg.type) {
           case "hello": {
@@ -422,6 +473,7 @@ export function MultiplayerProvider({
                 stories: storiesRef.current,
                 globalPalette: paletteRef.current,
                 agentHandle: agentHandleRef.current,
+                hostRoute: routeRef.current,
                 allowAllEdit: allowAllEditRef.current,
                 permissions: guestPermissions,
                 peers: nextPeers,
@@ -594,6 +646,13 @@ export function MultiplayerProvider({
               msg.globalPalette,
               msg.agentHandle,
             );
+            followingHostRouteRef.current = true;
+            setFollowingHostRoute(true);
+            if (msg.hostRoute) {
+              const targetRoute = msg.hostRoute as AppRoute;
+              lastSyncedRouteRef.current = targetRoute;
+              onNavigate(targetRoute);
+            }
             setSyncVersion((v) => v + 1);
             return;
           }
@@ -675,6 +734,7 @@ export function MultiplayerProvider({
       broadcastPeers,
       executeHostMutation,
       onBumpChanges,
+      onNavigate,
       onRemoteAgentEvent,
       onRemoteGame,
     ],
@@ -700,6 +760,10 @@ export function MultiplayerProvider({
     setPeers([]);
     setPresences({});
     setFollowingPeerId(null);
+    followingHostRouteRef.current = false;
+    setFollowingHostRoute(false);
+    lastSyncedRouteRef.current = null;
+    latestLocalCameraRef.current = null;
     setRoomFeed([]);
     setRemoteAgentState(null);
     setMyPermissions({ canEdit: true, canPromptAgent: true });
@@ -972,6 +1036,7 @@ export function MultiplayerProvider({
   const publishPresence = useCallback((camera?: CameraPose) => {
     const transport = transportRef.current;
     if (!transport) return;
+    if (camera) latestLocalCameraRef.current = camera;
     transport.sendPresence({
       name: nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest"),
       color: colorFor(transport.selfId),
@@ -980,10 +1045,57 @@ export function MultiplayerProvider({
     });
   }, []);
 
-  // Broadcast route changes automatically while in a session.
+  // Broadcast route changes automatically while in a session, and detach auto-follow if a guest navigates manually.
   useEffect(() => {
     if (mode !== "solo") publishPresence();
+    if (
+      mode === "guest" &&
+      followingHostRouteRef.current &&
+      lastSyncedRouteRef.current &&
+      !sameRoute(route, lastSyncedRouteRef.current)
+    ) {
+      followingHostRouteRef.current = false;
+      const timer = window.setTimeout(() => setFollowingHostRoute(false), 0);
+      return () => window.clearTimeout(timer);
+    }
   }, [mode, route, publishPresence]);
+
+  const rejoinHostRoute = useCallback(() => {
+    if (modeRef.current !== "guest") return;
+    followingHostRouteRef.current = true;
+    setFollowingHostRoute(true);
+    const hostId = hostPeerIdRef.current;
+    const hostRoute = hostId ? (presences[hostId]?.route as AppRoute | undefined) : undefined;
+    if (hostRoute && !sameRoute(hostRoute, routeRef.current)) {
+      lastSyncedRouteRef.current = hostRoute;
+      onNavigate(hostRoute);
+    }
+  }, [onNavigate, presences]);
+
+  const bringEveryoneHere = useCallback(() => {
+    const transport = transportRef.current;
+    if (!transport || modeRef.current === "solo") return;
+    const author = nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest");
+    const cam =
+      routeRef.current.section === "levels" &&
+      latestLocalCameraRef.current?.areaId ===
+        (routeRef.current.variantId ?? routeRef.current.levelId)
+        ? latestLocalCameraRef.current
+        : undefined;
+    transport.sendMessage({
+      type: "bring_all",
+      author,
+      route: routeRef.current,
+      camera: cam ?? undefined,
+    });
+    appendFeed({
+      kind: "activity",
+      id: randomToken(8),
+      author,
+      summary: "brought everyone to their view",
+      timestamp: new Date().toISOString(),
+    });
+  }, [appendFeed]);
 
   // Keep guests synced when the host's active game, stories, palette, or agent handle change.
   useEffect(() => {
@@ -1135,6 +1247,9 @@ export function MultiplayerProvider({
       presences,
       followingPeerId,
       setFollowingPeerId,
+      followingHostRoute,
+      rejoinHostRoute,
+      bringEveryoneHere,
       allowAllEdit,
       myPermissions,
       roomFeed,
@@ -1170,6 +1285,9 @@ export function MultiplayerProvider({
       peers,
       presences,
       followingPeerId,
+      followingHostRoute,
+      rejoinHostRoute,
+      bringEveryoneHere,
       allowAllEdit,
       myPermissions,
       roomFeed,

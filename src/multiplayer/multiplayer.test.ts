@@ -129,6 +129,13 @@ describe("multiplayer and history", () => {
     });
     expect(valid.ok).toBe(true);
 
+    const bringAll = parsePeerMessage({
+      type: "bring_all",
+      author: "Director",
+      route: { game: "sunken-bell", section: "stories", storyId: "intro" },
+    });
+    expect(bringAll.ok).toBe(true);
+
     const invalidType = parsePeerMessage({ type: "exec_shell", cmd: "rm -rf /" });
     expect(invalidType.ok).toBe(false);
 

@@ -1,4 +1,4 @@
-import { Check, Copy, Eye, Link2, LogOut, Pencil, Sparkles, Users } from "lucide-react";
+import { Check, Copy, Eye, Link2, LogOut, MapPin, Pencil, Sparkles, Users } from "lucide-react";
 import { type CSSProperties, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -210,6 +210,25 @@ export function SharePopover() {
                   })}
                 </div>
               </div>
+
+              {mp.mode === "host" || mp.myPermissions.canEdit ? (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  onClick={mp.bringEveryoneHere}
+                >
+                  <MapPin className="size-3.5" data-icon="inline-start" />
+                  Bring everyone here
+                </Button>
+              ) : null}
+
+              {mp.mode === "guest" && !mp.followingHostRoute && !mp.followingPeerId ? (
+                <Button size="sm" variant="outline" className="w-full" onClick={mp.rejoinHostRoute}>
+                  <Eye className="size-3.5" data-icon="inline-start" />
+                  Follow host&apos;s page
+                </Button>
+              ) : null}
 
               <Button size="sm" variant="outline" className="w-full" onClick={mp.leaveSession}>
                 <LogOut className="size-3.5" data-icon="inline-start" />

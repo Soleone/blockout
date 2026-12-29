@@ -61,10 +61,17 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     stories: z.array(z.unknown()),
     globalPalette: z.record(z.string(), z.string()),
     agentHandle: z.string(),
+    hostRoute: PeerRouteSchema.optional(),
     allowAllEdit: z.boolean(),
     permissions: PeerPermissionsSchema,
     peers: z.array(PeerInfoSchema),
     agentState: z.unknown().optional(),
+  }),
+  z.object({
+    type: z.literal("bring_all"),
+    author: z.string().min(1).max(40),
+    route: PeerRouteSchema,
+    camera: CameraPoseSchema.optional(),
   }),
   z.object({
     type: z.literal("peers"),

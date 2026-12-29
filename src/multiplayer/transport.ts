@@ -18,10 +18,11 @@ export interface RoomTransport {
 export interface ConnectRoomOptions {
   roomId: string;
   key: string;
-  onPeerJoin: (peerId: string) => void;
+  onPeerJoin: (peerId: string, transport: RoomTransport) => void;
   onPeerLeave: (peerId: string) => void;
   onMessage: (msg: PeerMessage, peerId: string) => void;
   onPresence: (presence: PeerPresence, peerId: string) => void;
+  onError?: (message: string) => void;
 }
 
 /**
@@ -31,25 +32,12 @@ export interface ConnectRoomOptions {
 export async function connectRoom(options: ConnectRoomOptions): Promise<RoomTransport> {
   const { joinRoom } = await import("trystero");
   const room = joinRoom({ appId: APP_ID, password: options.key }, options.roomId);
-  const self = await room.getSelf();
 
   const msgAction = room.makeAction<JsonValue>("msg");
   const presenceAction = room.makeAction<JsonValue>("presence");
+  const self = await room.getSelf();
 
-  room.onPeerJoin((ctx) => options.onPeerJoin(ctx.peerId));
-  room.onPeerLeave((ctx) => options.onPeerLeave(ctx.peerId));
-
-  msgAction.onMessage((data, ctx) => {
-    const parsed = parsePeerMessage(data);
-    if (parsed.ok) options.onMessage(parsed.message, ctx.peerId);
-  });
-
-  presenceAction.onMessage((data, ctx) => {
-    const presence = parsePeerPresence(data);
-    if (presence) options.onPresence(presence, ctx.peerId);
-  });
-
-  return {
+  const transport: RoomTransport = {
     selfId: self.peerId,
     sendMessage: (msg, targetPeerId) => {
       void msgAction.send(
@@ -67,4 +55,22 @@ export async function connectRoom(options: ConnectRoomOptions): Promise<RoomTran
       void room.leave();
     },
   };
+
+  msgAction.onMessage((data, ctx) => {
+    const parsed = parsePeerMessage(data);
+    if (parsed.ok) options.onMessage(parsed.message, ctx.peerId);
+  });
+
+  presenceAction.onMessage((data, ctx) => {
+    const presence = parsePeerPresence(data);
+    if (presence) options.onPresence(presence, ctx.peerId);
+  });
+
+  room.onPeerJoin((ctx) => options.onPeerJoin(ctx.peerId, transport), { replay: true });
+  room.onPeerLeave((ctx) => options.onPeerLeave(ctx.peerId));
+  room.onError((err) => {
+    options.onError?.(`${err.code}: ${err.message}`);
+  });
+
+  return transport;
 }

@@ -181,10 +181,11 @@ export function App() {
     const url = formatRoute(next);
     const current = `${window.location.pathname}${window.location.search}`;
     if (url !== current) {
+      const target = `${url}${window.location.hash}`;
       if (replace) {
-        window.history.replaceState(null, "", url);
+        window.history.replaceState(null, "", target);
       } else {
-        window.history.pushState(null, "", url);
+        window.history.pushState(null, "", target);
       }
     }
   }, []);
@@ -202,7 +203,7 @@ export function App() {
     const expected = formatRoute(route);
     const current = `${window.location.pathname}${window.location.search}`;
     if (expected !== current) {
-      window.history.replaceState(null, "", expected);
+      window.history.replaceState(null, "", `${expected}${window.location.hash}`);
     }
     reportView(toAgentView(route, games)).catch(() => {});
   }, [route, games]);
@@ -268,25 +269,28 @@ export function App() {
 
   const [batch, setBatch] = useState(0);
   const [previews, setPreviews] = useState<Extract<StoryEvent, { type: "sketch" }>[]>([]);
-  function follow(event: StoryEvent) {
-    if (event.type === "sketch") {
-      const proposal = { ...event, area: { ...event.area, id: crypto.randomUUID() } };
-      setPreviews((old) => [proposal, ...old]);
-      setBatch((b) => b + 1);
-      return;
-    }
-    setChanges((count) => count + 1);
-    if (event.type === "show") {
-      const owner = findGameByStory(games, event.storyboard);
-      navigate({
-        game: owner?.id ?? activeGame.id,
-        section: "stories",
-        storyId: event.storyboard,
-        variantId: event.draft,
-        momentId: event.moment,
-      });
-    }
-  }
+  const follow = useCallback(
+    (event: StoryEvent) => {
+      if (event.type === "sketch") {
+        const proposal = { ...event, area: { ...event.area, id: crypto.randomUUID() } };
+        setPreviews((old) => [proposal, ...old]);
+        setBatch((b) => b + 1);
+        return;
+      }
+      setChanges((count) => count + 1);
+      if (event.type === "show") {
+        const owner = findGameByStory(games, event.storyboard);
+        navigate({
+          game: owner?.id ?? activeGame.id,
+          section: "stories",
+          storyId: event.storyboard,
+          variantId: event.draft,
+          momentId: event.moment,
+        });
+      }
+    },
+    [activeGame.id, games, navigate],
+  );
 
   const page: View["page"] = route.section === "stories" ? "story" : "levels";
 

@@ -820,6 +820,7 @@ export function MultiplayerProvider({
         },
         onMessage: (msg, peerId) => void handleMessage(msg, peerId),
         onPresence: handleRemotePresence,
+        onError: (msg) => setError(msg),
       });
       transportRef.current = transport;
       const hostInfo: PeerInfo = {
@@ -861,8 +862,8 @@ export function MultiplayerProvider({
         const transport = await connectRoom({
           roomId: invite.roomId,
           key: invite.key,
-          onPeerJoin: (peerId) => {
-            transportRef.current?.sendMessage(
+          onPeerJoin: (peerId, activeTransport) => {
+            activeTransport.sendMessage(
               { type: "hello", name: (nameRef.current.trim() || guestName).slice(0, 40) },
               peerId,
             );
@@ -879,6 +880,7 @@ export function MultiplayerProvider({
           },
           onMessage: (msg, peerId) => void handleMessage(msg, peerId),
           onPresence: handleRemotePresence,
+          onError: (msg) => setError(msg),
         });
         transportRef.current = transport;
         setMode("guest");
@@ -893,18 +895,25 @@ export function MultiplayerProvider({
     [handleMessage, handleRemotePresence, leaveSession, setDisplayName],
   );
 
-  // Auto-join if opened with an invite hash (#room=...&key=...).
+  const joinRoomByUrlRef = useRef(joinRoomByUrl);
+  useEffect(() => {
+    joinRoomByUrlRef.current = joinRoomByUrl;
+  });
+
+  // Auto-join once on mount if opened with an invite hash (#room=...&key=...), and clean up only on unmount.
   useEffect(() => {
     const hash = window.location.hash;
-    if (!hash.includes("room=")) return () => transportRef.current?.leave();
-    const timer = window.setTimeout(() => {
-      void joinRoomByUrl(hash);
-    }, 0);
+    const timer = hash.includes("room=")
+      ? window.setTimeout(() => {
+          void joinRoomByUrlRef.current(hash);
+        }, 0)
+      : null;
     return () => {
-      window.clearTimeout(timer);
+      if (timer !== null) window.clearTimeout(timer);
       transportRef.current?.leave();
+      transportRef.current = null;
     };
-  }, [joinRoomByUrl]);
+  }, []);
 
   const setPeerPermission = useCallback(
     (peerId: string, patch: Partial<PeerPermissions>) => {

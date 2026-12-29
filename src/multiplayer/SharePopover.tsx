@@ -89,7 +89,9 @@ export function SharePopover() {
                   ? "Share"
                   : mp.mode === "host"
                     ? `Room (${mp.peers.length})`
-                    : `Live (${mp.peers.length})`}
+                    : mp.connecting
+                      ? "Connecting…"
+                      : `Live (${mp.peers.length})`}
               </span>
               {pendingCount > 0 ? <Badge>{pendingCount}</Badge> : null}
             </Button>

@@ -14,6 +14,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const SERVER_DEPS = ["@soleone/agent-host", "zod"];
+const BACKEND_SRC_DIRS = [
+  "agent",
+  "annotations",
+  "area",
+  "history",
+  "server",
+  "story",
+  "workspace",
+];
 
 const NON_RUNTIME_DIRS = new Set([".bin", "docs", "test", "tests"]);
 const NON_RUNTIME_EXT =
@@ -122,6 +131,15 @@ export function pruneBackendNodeModules(backend: string): void {
   pruneDirectory(nodeModules);
 }
 
+export function copyBackendSource(sourceRoot: string, backend: string): void {
+  for (const dir of BACKEND_SRC_DIRS) {
+    cpSync(join(sourceRoot, "src", dir), join(backend, "src", dir), {
+      recursive: true,
+      filter: (src) => !/\.tsx$|\.test\.ts$/i.test(src),
+    });
+  }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   if (process.platform !== "win32" || process.arch !== "x64") {
     throw new Error("Build the installer on Windows x64.");
@@ -141,12 +159,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
 
   cpSync("dist", `${backend}/dist`, { recursive: true });
   if (existsSync("areas")) cpSync("areas", `${backend}/areas`, { recursive: true });
-  for (const dir of ["agent", "annotations", "area", "server", "story", "workspace"]) {
-    cpSync(`src/${dir}`, `${backend}/src/${dir}`, {
-      recursive: true,
-      filter: (src) => !/\.tsx$|\.test\.ts$/i.test(src),
-    });
-  }
+  copyBackendSource(".", backend);
 
   for (const file of ["pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
     rmSync(`${backend}/${file}`, { recursive: true, force: true });

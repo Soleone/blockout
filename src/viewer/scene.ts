@@ -85,6 +85,7 @@ interface ViewerCallbacks {
   canvas?: HTMLCanvasElement;
   onPiece?: (id: string | undefined, point: Vec3, bounds?: Bounds) => void;
   eyeHeight?: number;
+  initialStop?: number;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
   onClickDraft?: () => void;
@@ -479,9 +480,15 @@ export function createAreaViewer(
   let isLit = true;
   let showSecrets = true;
   let hidePins = false;
-  let selectedStop = 0;
-  let routePos = indexedStops[0]?.routeDist ?? 0;
-  let offRouteStop: Stop | null = indexedStops[0]?.routeDist === null ? indexedStops[0].stop : null;
+  let selectedStop =
+    callbacks.initialStop !== undefined &&
+    callbacks.initialStop >= 0 &&
+    callbacks.initialStop < indexedStops.length
+      ? callbacks.initialStop
+      : 0;
+  let routePos = indexedStops[selectedStop]?.routeDist ?? 0;
+  let offRouteStop: Stop | null =
+    indexedStops[selectedStop]?.routeDist === null ? indexedStops[selectedStop].stop : null;
   let yaw = area.overview?.yaw ?? 0.62;
   let pitch = area.overview?.pitch ?? 0.62;
   let dist = area.overview?.dist ?? radius * 3;

@@ -10,6 +10,7 @@ import {
   moveWalkPosition,
   panOrbitTarget,
   scrubRoutePos,
+  stopPoseFromWalkCamera,
   zoomOrbitDist,
 } from "./cameraMath.ts";
 
@@ -90,4 +91,19 @@ test("viewer.tour: route playback lands on each stop once and ends at the route 
   expect(advanceTour(2, 0.5, 10, stops)).toEqual({ distance: 2.5, hold: false });
   expect(advanceTour(2.5, 2, 10, stops)).toEqual({ distance: 4.25, hold: true });
   expect(advanceTour(9, 3, 10, [])).toEqual({ distance: 10, hold: false });
+});
+
+test("area.edit-stop: derives floor-level stop pose only from Walk-it camera", () => {
+  expect(
+    stopPoseFromWalkCamera({ mode: "above", position: [30, 35, 40], lookAt: [0, 10, 0] }, 1.65),
+  ).toBeNull();
+  expect(
+    stopPoseFromWalkCamera(
+      { mode: "walk", position: [2.345, 5.65, -4.123], lookAt: [2.345, 5.65, -12.123] },
+      1.65,
+    ),
+  ).toEqual({
+    at: [2.35, 4, -4.12],
+    look: [2.35, 5.65, -12.12],
+  });
 });

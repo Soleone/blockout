@@ -1,18 +1,19 @@
-import { BookOpen, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
+import { BookOpen, Camera, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
   loadAreaFromDisk,
   loadNotes,
   revertNoteOnDisk,
+  saveAreaToDisk,
   saveNoteImage,
   saveNotes,
   type StorageMode,
 } from "@/annotations/api.ts";
 import { NotesPanel } from "@/annotations/NotesPanel.tsx";
-import type { AreaNote } from "@/annotations/types.ts";
+import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { checkArea } from "@/area/checks.ts";
 import { exportAreaHtml } from "@/area/exportHtml.ts";
-import type { Area } from "@/area/types.ts";
+import { DEFAULT_PLAYER, type Area, type Stop } from "@/area/types.ts";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { BeatDot } from "@/story/BeatDot.tsx";
 import { stopSlot } from "@/story/palette.ts";
@@ -28,6 +29,7 @@ import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
+import { stopPoseFromWalkCamera } from "@/viewer/cameraMath.ts";
 import {
   createAreaViewer,
   type AreaViewer,
@@ -362,6 +364,13 @@ export function LevelsPage({
   const viewerRef = useRef<AreaViewer | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingViewRef = useRef<{
+    camera?: NoteCamera;
+    selectStopIndex?: number;
+    selectedStop: number;
+    lit: boolean;
+    secrets: boolean;
+  } | null>(null);
 
   // The stage must never accept a note before its variant's existing notes have arrived.
   const showArea = useCallback(
@@ -461,8 +470,11 @@ export function LevelsPage({
     if (editing || compareMode || !area) return;
     const el = stageRef.current;
     if (!el) return;
+    const restore = pendingViewRef.current;
+    pendingViewRef.current = null;
     const viewer = createAreaViewer(el, area, {
       eyeHeight: game.player?.eyeHeight,
+      initialStop: restore?.selectedStop,
       onStateChange: (next) => setViewerState(next),
       onPing: (point, altKey) => {
         if (mpModeRef.current === "solo") return false;
@@ -478,6 +490,15 @@ export function LevelsPage({
       onClickDraft: handleClickDraft,
       onSelectNote: handleSelectNoteById,
     });
+    if (restore) {
+      viewer.setLit(restore.lit);
+      viewer.setSecrets(restore.secrets);
+      if (restore.selectStopIndex !== undefined) {
+        viewer.selectStop(restore.selectStopIndex);
+      } else if (restore.camera) {
+        viewer.applyCamera(restore.camera);
+      }
+    }
     viewerRef.current = viewer;
     return () => {
       viewer.dispose();
@@ -783,6 +804,49 @@ export function LevelsPage({
     const nextNotes = notes.filter((n) => n.id !== noteId);
     if (selectedNoteId === noteId) setSelectedNoteId(null);
     void persistNotes(nextNotes);
+  };
+
+  const canEditStops = Boolean(canEdit && area && (mpMode === "guest" || storageMode === "local"));
+
+  const handleUpdateStop = async (
+    stopId: string,
+    patch: Partial<Pick<Stop, "name" | "text" | "at" | "look">>,
+    summary: string,
+    selectAfter = false,
+  ) => {
+    if (!area || !canEditStops) return;
+    const stopIdx = area.stops.findIndex((s) => s.id === stopId);
+    if (stopIdx < 0) return;
+    const nextArea: Area = {
+      ...area,
+      stops: area.stops.map((s) => (s.id === stopId ? { ...s, ...patch } : s)),
+    };
+    pendingViewRef.current = {
+      camera: viewerRef.current?.getCurrentCamera(),
+      selectStopIndex: selectAfter ? stopIdx : undefined,
+      selectedStop: stopIdx,
+      lit: viewerState.lit,
+      secrets: viewerState.secrets,
+    };
+    setArea(nextArea);
+    try {
+      if (mpMode === "guest") {
+        await sendMutation("save_area", area.id, nextArea);
+      } else {
+        await saveAreaToDisk(nextArea, { summary });
+      }
+      setLoadError(null);
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : "Could not save stop");
+    }
+  };
+
+  const handleSetStopFromView = (stopId: string) => {
+    const cam = viewerRef.current?.getCurrentCamera();
+    if (!cam) return;
+    const pose = stopPoseFromWalkCamera(cam, game.player?.eyeHeight ?? DEFAULT_PLAYER.eyeHeight);
+    if (!pose) return;
+    void handleUpdateStop(stopId, pose, "Updated stop view", true);
   };
 
   const handleOpenFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1168,22 +1232,79 @@ export function LevelsPage({
                       const active = idx === viewerState.selectedStop;
                       return (
                         <li key={stop.id} className={active ? "bg-muted/50" : undefined}>
-                          <button
-                            type="button"
-                            aria-current={active ? "step" : undefined}
-                            className="flex w-full items-start gap-3 px-2 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            onClick={() => viewerRef.current?.selectStop(idx)}
-                          >
-                            <BeatDot slot={stopSlot(stop.kind)} label={idx + 1} />
-                            <span className="min-w-0 flex-1">
-                              <span className="block font-medium text-foreground">{stop.name}</span>
-                              {active ? (
-                                <span className="mt-1 block text-sm text-muted-foreground">
-                                  {stop.text}
+                          {active ? (
+                            <div
+                              aria-current="step"
+                              className="flex w-full items-start gap-3 px-2 py-2.5 text-left"
+                            >
+                              <button
+                                type="button"
+                                aria-label={`Jump to stop ${idx + 1}`}
+                                title="Jump to this stop"
+                                className="rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => viewerRef.current?.selectStop(idx)}
+                              >
+                                <BeatDot slot={stopSlot(stop.kind)} label={idx + 1} />
+                              </button>
+                              <div className="min-w-0 flex-1">
+                                <InlineEdit
+                                  value={stop.name}
+                                  required
+                                  disabled={!canEditStops}
+                                  ariaLabel={`Edit stop ${idx + 1} name`}
+                                  className="font-medium text-foreground"
+                                  onSave={(name) =>
+                                    void handleUpdateStop(stop.id, { name }, "Renamed stop")
+                                  }
+                                />
+                                <InlineEdit
+                                  value={stop.text}
+                                  multiline
+                                  disabled={!canEditStops}
+                                  placeholder="Add stop notes..."
+                                  ariaLabel={`Edit stop ${idx + 1} description`}
+                                  className="mt-1 text-sm text-muted-foreground"
+                                  onSave={(text) =>
+                                    void handleUpdateStop(stop.id, { text }, "Edited stop notes")
+                                  }
+                                />
+                                {canEditStops ? (
+                                  <div className="mt-2">
+                                    <HotkeyTooltip
+                                      label={
+                                        viewerState.mode === "walk"
+                                          ? "Set this stop's position and look direction from the current Walk it view"
+                                          : "Switch to Walk it to set this stop's view"
+                                      }
+                                    >
+                                      <Button
+                                        variant="outline"
+                                        size="xs"
+                                        disabled={viewerState.mode !== "walk"}
+                                        onClick={() => handleSetStopFromView(stop.id)}
+                                      >
+                                        <Camera className="size-3.5" />
+                                        Use current view
+                                      </Button>
+                                    </HotkeyTooltip>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="flex w-full items-start gap-3 px-2 py-2.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() => viewerRef.current?.selectStop(idx)}
+                            >
+                              <BeatDot slot={stopSlot(stop.kind)} label={idx + 1} />
+                              <span className="min-w-0 flex-1">
+                                <span className="block font-medium text-foreground">
+                                  {stop.name}
                                 </span>
-                              ) : null}
-                            </span>
-                          </button>
+                              </span>
+                            </button>
+                          )}
                         </li>
                       );
                     })}

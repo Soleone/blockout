@@ -105,3 +105,4 @@ Soleone wants a balance between quickly going from a storyboard to 3D drafts and
 Soleone wants functionality for people who are not confident drawing. Make it possible to adjust a sketch directly without drawing freehand. This work is about editing tools, not authoring more levels.
 
 - Dimension values in the piece editor can be clicked to type a number directly, in addition to the `+`/`-` step buttons.
+- Stops can be renamed, have their text edited inline, or have their position and look direction updated from the current Walk it view.

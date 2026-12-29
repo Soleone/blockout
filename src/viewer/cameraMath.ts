@@ -132,3 +132,16 @@ export function advanceTour(position: number, metres: number, total: number, sto
     ? { distance: next, hold: true }
     : { distance: end, hold: false };
 }
+
+/** Convert a Walk-it camera pose into floor-level stop `at` and `look` coordinates. */
+export function stopPoseFromWalkCamera(
+  cam: { mode: "above" | "walk"; position: Vec3; lookAt: Vec3 },
+  eyeHeight: number,
+): { at: Vec3; look: Vec3 } | null {
+  if (cam.mode !== "walk") return null;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    at: [r2(cam.position[0]), r2(cam.position[1] - eyeHeight), r2(cam.position[2])],
+    look: [r2(cam.lookAt[0]), r2(cam.lookAt[1]), r2(cam.lookAt[2])],
+  };
+}

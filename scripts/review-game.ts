@@ -7,11 +7,12 @@ import { DEFAULT_PLAYER, type Area, type PlayerSpec } from "../src/area/types.ts
 import { resolveAppPaths } from "../src/workspace/paths.ts";
 import { workspaceStore } from "../src/workspace/store.ts";
 import { gamePlayer } from "../src/workspace/types.ts";
-import { inspectProject } from "./project-review.ts";
+import { compileVariant, inspectProject } from "./project-review.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: {
+    compile: { type: "boolean" },
     supplydrop: { type: "boolean" },
     json: { type: "boolean" },
   },
@@ -21,7 +22,7 @@ const games = workspaceStore(paths.dataDir).configuredGames();
 const game = games.find((g) => g.id === positionals[0]);
 if (!game || positionals.length !== 1)
   throw new Error(
-    "Usage: pnpm review-game <game> [--supplydrop] [--json]. Games: " +
+    "Usage: pnpm review-game <game> [--compile] [--supplydrop] [--json]. Games: " +
       games.map((g) => g.id).join(", "),
   );
 const project = await inspectProject(game.unrealProject, !!values.supplydrop);
@@ -35,11 +36,15 @@ const variants = game.levels.flatMap((level) =>
     const entry = { level: level.id, id, label, picked: id === level.picked };
     try {
       if (!/^[a-z0-9_-]+$/i.test(id)) throw new Error("Invalid variant id");
-      const area = JSON.parse(readFileSync(join(paths.areasDir, id + ".json"), "utf8")) as Area;
+      const path = join(paths.areasDir, id + ".json");
+      const area = JSON.parse(readFileSync(path, "utf8")) as Area;
       if (area.id !== id) throw new Error("Area ID mismatch");
       const report = checkArea(area, player);
+      const compilation = values.compile ? compileVariant(project.root, path) : undefined;
+      if (compilation?.error) process.exitCode = 1;
       return {
         ...entry,
+        compilation,
         walkSeconds: report.profile?.walkSeconds,
         items: reviewItems(area, report),
       };
@@ -69,6 +74,11 @@ else {
         v.items.filter((i) => i.source === "check").length +
         " failed checks",
     );
+    if (v.compilation) {
+      const { error, operations, placeholders } = v.compilation;
+      console.log("  BuildYard · " + (error ?? operations + " operations"));
+      for (const ref of placeholders ?? []) console.log("  Placeholder interactive · " + ref);
+    }
     for (const item of v.items)
       console.log("  " + item.source + " · " + item.rule + " · " + item.prompt);
   }

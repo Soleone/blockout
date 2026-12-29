@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, win32 } from "node:path";
 import { readBuildyard } from "../src/workspace/buildyard.ts";
@@ -68,5 +69,30 @@ export async function inspectProject(path: string | undefined, probe: boolean) {
         supplydrop = "Unavailable · " + String(error);
       }
   }
-  return { status: "BuildYard · " + adapter.project, player, missingAssets, supplydrop };
+  return { status: "BuildYard · " + adapter.project, root, player, missingAssets, supplydrop };
+}
+
+export function compileVariant(root: string | undefined, path: string) {
+  if (!root) return { error: "Link a project with buildyard.json before compiling" };
+  const result = spawnSync("buildyard", ["compile-sketch", path], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 30000,
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.error || result.status !== 0)
+    return {
+      error: result.error?.message || result.stderr.trim() || "BuildYard compilation failed",
+    };
+  try {
+    const { ops } = JSON.parse(result.stdout) as { ops: { ref?: string; tags?: string[] }[] };
+    return {
+      operations: ops.length,
+      placeholders: ops
+        .filter((op) => op.tags?.some((tag) => tag.startsWith("by:interactive:")))
+        .map((op) => op.ref),
+    };
+  } catch {
+    return { error: "Invalid BuildYard batch. Check the installed CLI version." };
+  }
 }

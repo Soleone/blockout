@@ -56,7 +56,7 @@ Optional flags:
 
 ## Review a route
 
-Open **Design review** below the geometry checks to record evidence and export a review. Run `pnpm review-game <game-id> --supplydrop` to review all saved variants with the linked BuildYard measurements and check the local Supplydrop project. See the [QA pilot](docs/review.md) for how to compare results and refine the rules.
+Open **Design review** below the geometry checks to record evidence and export a review. Run `pnpm review-game <game-id> --compile --supplydrop` to compile all saved variants offline, review them with the linked BuildYard measurements and check the local Supplydrop project. See the [QA pilot](docs/review.md) for how to compare results and refine the rules.
 
 Click a numbered pin or stop to see its framing at eye height. **Play tour** follows the main route, pausing briefly at each stop. Click the scene to pause and leave a spot note. Select a side-route stop separately. Scrub the elevation profile to move along the main route. Vertical marks are stops, and the shaded stretch is the longest walk between them, including the approach and exit. Walking time excludes lifts and ladders. Click a sightline in the checks to look at its target, or click a failed traversal check to center the overview there.
 

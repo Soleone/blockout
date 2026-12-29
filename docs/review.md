@@ -4,7 +4,7 @@ Run this for the next set of variants and one revision of the chosen draft. At t
 
 ## Compare the drafts
 
-Run `pnpm review-game <game-id>` from the checkout. Add `--json` for a machine-readable report. This uses the same data directory and variant list as the app. Use `BLOCKOUT_DATA` to point at a different workspace. A missing or unreadable variant makes the command exit unsuccessfully. Design findings stay advisory in this batch report. Use `pnpm check-area <file> --no-shots` for the existing geometry exit code.
+Run `pnpm review-game <game-id>` from the checkout. Add `--json` for a machine-readable report. This uses the same data directory and variant list as the app. Use `BLOCKOUT_DATA` to point at a different workspace. A missing or unreadable variant makes the command exit unsuccessfully. Design findings stay advisory in this batch report. Use `pnpm check-area <file> --game <game-id> --no-shots` for the existing geometry exit code.
 
 If the linked Unreal project has a BuildYard adapter, the report uses its declared movement dimensions converted from centimetres. Other values come from the game's Blockout player settings or defaults. Review the printed differences. The editor, Compare, agent and batch review use the same linked dimensions. Reload after editing the adapter. The game settings remain intact if you unlink the project. If the adapter is invalid the editor shows a warning and falls back to game settings, while the batch command reports the error. Slope limits and physics still need in-game checks.
 

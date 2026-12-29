@@ -4,41 +4,47 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseArgs } from "node:util";
+import { resolveAppPaths } from "../src/workspace/paths.ts";
+import { workspaceStore } from "../src/workspace/store.ts";
+import { gamePlayer } from "../src/workspace/types.ts";
+import { readBuildyard } from "../src/workspace/buildyard.ts";
 import { checkArea } from "../src/area/checks.ts";
 import { exportAreaHtml } from "../src/area/exportHtml.ts";
 import type { Area, NamedView, PlayerSpec } from "../src/area/types.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-function parseArgs(argv: string[]) {
-  let areaPath = "";
-  let outDir = "";
-  let exportHtmlPath = "";
-  let playerJson = "";
-  let noShots = false;
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--out" && argv[i + 1]) {
-      outDir = argv[++i];
-    } else if (arg === "--export-html" && argv[i + 1]) {
-      exportHtmlPath = argv[++i];
-    } else if (arg === "--player" && argv[i + 1]) {
-      playerJson = argv[++i];
-    } else if (arg === "--no-shots") {
-      noShots = true;
-    } else if (!arg.startsWith("-") && !areaPath) {
-      areaPath = arg;
-    }
-  }
-
-  if (!areaPath) {
-    console.error(
-      "Usage: pnpm check-area <area.json> [--out <shots-dir>] [--export-html <file.html>] [--player <json>] [--no-shots]",
+function options() {
+  const { values, positionals } = parseArgs({
+    allowPositionals: true,
+    options: {
+      out: { type: "string" },
+      "export-html": { type: "string" },
+      "no-shots": { type: "boolean" },
+      player: { type: "string" },
+      game: { type: "string" },
+    },
+  });
+  if (positionals.length !== 1 || (values.game !== undefined && values.player !== undefined))
+    throw new Error(
+      "Usage: pnpm check-area <area.json> [--out <shots-dir>] [--export-html <file.html>] [--game <id> | --player <json>] [--no-shots]",
     );
-    process.exit(2);
-  }
-  return { areaPath, outDir, exportHtmlPath, playerJson, noShots };
+  let player: Partial<PlayerSpec> | undefined;
+  if (values.game !== undefined) {
+    const game = workspaceStore(resolveAppPaths().dataDir)
+      .configuredGames()
+      .find((g) => g.id === values.game);
+    if (!game) throw new Error("Unknown game: " + values.game);
+    player = { ...gamePlayer(game.player), ...readBuildyard(game.unrealProject).player };
+  } else if (values.player !== undefined) player = JSON.parse(values.player);
+  return {
+    areaPath: positionals[0],
+    outDir: values.out,
+    exportHtmlPath: values["export-html"],
+    noShots: values["no-shots"],
+    player,
+  };
 }
 
 function findBrowser(): { bin: string; viaWsl: boolean } | null {
@@ -249,16 +255,13 @@ async function captureShots(
 
 async function main() {
   const t0 = Date.now();
-  const { areaPath, outDir, exportHtmlPath, playerJson, noShots } = parseArgs(
-    process.argv.slice(2),
-  );
+  const { areaPath, outDir, exportHtmlPath, player, noShots } = options();
   const area = JSON.parse(readFileSync(resolve(areaPath), "utf8")) as Area;
-  const player = playerJson ? (JSON.parse(playerJson) as Partial<PlayerSpec>) : undefined;
 
   const report = checkArea(area, player);
   console.log(`\nArea: ${area.title} (${area.id})`);
   console.log(
-    `Player: ${report.player.height} m tall, ${report.player.walkSpeed} m/s, ${report.player.maxStep} m step, ${report.player.maxJumpDist} m jump\n`,
+    `Player: ${report.player.height} m tall, ${report.player.radius} m radius, ${report.player.walkSpeed} m/s, ${report.player.maxStep} m step, ${report.player.maxJumpDist} m jump\n`,
   );
   for (const c of report.checks) {
     console.log(`  [${c.ok ? "PASS" : "FAIL"}] ${c.label}: ${c.detail}`);

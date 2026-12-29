@@ -2,7 +2,7 @@
 
 Instructions for an agent turning a short brief into a checked, visually reviewed area JSON file.
 
-Read [design-rules.md](design-rules.md) and [area-format.md](area-format.md) first. Use [areas/sunken-bell.json](../areas/sunken-bell.json) as a working reference. Never hardcode rules or measurements from one specific game; pass game-specific player numbers through `--player`.
+Read [design-rules.md](design-rules.md) and [area-format.md](area-format.md) first. Use [areas/sunken-bell.json](../areas/sunken-bell.json) as a working reference. Never hardcode rules or measurements from one specific game. Use `--game <game-id>` for a linked workspace or `--player <json>` for standalone measurements.
 
 ## 1. Story first (before any coordinates)
 
@@ -55,7 +55,7 @@ Example `views` pattern:
 Run the checker and save screenshots to a scratch folder (never commit screenshots into the repo unless asked):
 
 ```sh
-pnpm check-area areas/<id>.json --out /tmp/<id>-shots
+pnpm check-area areas/<id>.json --game <game-id> --out /tmp/<id>-shots
 ```
 
 Add `--player '{"height":...,"walkSpeed":...,"maxStep":...,"maxJumpDist":...}'` when designing for a game with custom player measurements.
@@ -85,3 +85,9 @@ When the director asks for 2 or 3 versions of one brief:
 - Vary the **core spatial idea and story twist**, not just prop placement or dimensions (for example: a vertical shaft around a central tower vs. a split chasm with a swinging bridge vs. a terraced ruin with a flooded undercroft).
 - Save each version as its own file (`areas/<slug>-v1.json`, `areas/<slug>-v2.json`, `areas/<slug>-v3.json`) and verify each with `pnpm check-area`.
 - Present them side by side with a 2-sentence pitch, footprint/height/walk-time numbers, and how each handles the landmark, shortcut and secret, so the director can pick one or combine ideas.
+
+## Before handing over a draft
+
+Run `pnpm review-game <game-id> --compile --supplydrop` for a linked BuildYard project. Resolve compiler errors, check missing assets and placeholder interactives, and confirm the intended project matched. Inspect any unverified exit against a fresh world context. Keep the [review evidence](review.md) with the decision.
+
+Walk the opening without labels. Record what the player saw first, which route they chose, and what changed when they returned. Test whether a detour can bypass its intended challenge. Time the shortcut in both directions. Leave any untested gameplay claims pending until a playable build exists.

@@ -180,7 +180,7 @@ Revise the Blockout level \`${area}\` under \`${paths.areasDir}\` as a new varia
 ## Task
 
 1. Read the existing area JSON, any open spot notes, and \`${join(repoRoot, "docs/area-format.md")}\`.
-2. Save the revised variant under \`${paths.areasDir}\` and add it to the level's variants in \`${paths.gamesFile}\`.
+2. Preserve named exit IDs and the selected kit. Use any worldContext as a dated reference and keep proposed destinations separate from verified game links. Save the revised variant under \`${paths.areasDir}\` and add it to the level's variants in \`${paths.gamesFile}\`.
 3. Run \`pnpm check-area <variant-json-path> --no-shots\` from \`${repoRoot}\` and fix any failed checks.
 4. Report the new variant id and what changed in \`factory result\`.
 `,

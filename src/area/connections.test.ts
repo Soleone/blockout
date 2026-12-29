@@ -1,0 +1,91 @@
+import { readFileSync } from "node:fs";
+import { expect, test } from "vite-plus/test";
+import { checkArea } from "./checks.ts";
+import { connectionErrors, connectionOverlay } from "./connections.ts";
+import { exportAreaHtml } from "./exportHtml.ts";
+import type { Area } from "./types.ts";
+
+function corridor(): Area {
+  return {
+    brief: "",
+    interactives: [],
+    lights: [],
+    ...JSON.parse(
+      readFileSync(new URL("../../test/fixtures/named-seams.json", import.meta.url), "utf8"),
+    ),
+  };
+}
+
+test("area.connections: a sealed aperture fails while a route that starts inside keeps its named entry", () => {
+  const area = corridor();
+  expect(connectionErrors(area)).toEqual([]);
+  expect(checkArea(area).checks.find((check) => check.id === "geo:exits")?.ok).toBe(true);
+  area.pieces.push({ id: "blocked-west", type: "box", bounds: [0, 0.2, 0, 3, -1.5, 1.5] });
+  expect(checkArea(area).checks.find((check) => check.id === "geo:exits")?.detail).toContain(
+    "exit.west is obstructed",
+  );
+  expect(exportAreaHtml(area)).toContain("exit.west · Planned");
+});
+
+test("area.connections: secondary exits use the same entry transform and mark a 20 cm mismatch", () => {
+  const area = corridor();
+  area.exits![0].to = "neighbor/west";
+  area.exits![1].to = "other/east";
+  area.worldContext = {
+    version: 1,
+    units: "cm",
+    upAxis: "Z",
+    project: "Fixture.uproject",
+    map: "/Game/Test",
+    areas: [],
+    exits: [
+      {
+        address: "neighbor/west",
+        area: "neighbor",
+        at: [100, 200, 50],
+        yaw: 90,
+        width: 300,
+        height: 300,
+        to: "",
+      },
+      {
+        address: "other/east",
+        area: "other",
+        at: [100, 820, 50],
+        yaw: -90,
+        width: 300,
+        height: 300,
+        to: "",
+      },
+    ],
+  };
+  expect(connectionOverlay(area).exits.map((exit) => exit.status)).toEqual([
+    "Mapped",
+    "Conflicting",
+  ]);
+});
+
+test("area.connections: rejects duplicate exits, bad directions and missing places", () => {
+  const area = corridor();
+  area.exits![1].id = "exit.WEST";
+  expect(connectionErrors(area)).toContain("Exit IDs must be unique");
+  area.exits![1].out = [0, 0];
+  expect(connectionErrors(area)[0]).toContain("exits.1.out");
+  area.exits![1].out = [1, 0];
+  area.pieces[0].place = "missing";
+  expect(connectionErrors(area)).toContain("floor references missing place missing");
+});
+
+test("area.connections: the saved sketch validator retains kit, place and boundary data", async () => {
+  const { reviewSketch } = await import("../agent/sketch.ts");
+  const { id: _id, ...area } = corridor();
+  area.kit = "prison";
+  area.places = { drain: { mix: [{ from: "crypt", take: { pools: { lights: ["mushrooms"] } } }] } };
+  area.pieces[0].place = "drain";
+  const saved = reviewSketch(JSON.parse(JSON.stringify(area))).area;
+  expect(saved.exits).toEqual(area.exits);
+  expect(saved.entryExit).toBe(area.entryExit);
+  expect(saved.kit).toBe("prison");
+  expect(saved.places).toEqual(area.places);
+  expect(saved.pieces[0].place).toBe("drain");
+});

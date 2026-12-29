@@ -4,6 +4,7 @@ import type { NoteCamera } from "@/annotations/types.ts";
 import { stairMeasurements } from "@/area/expand.ts";
 import { checkArea } from "@/area/checks.ts";
 import type { Area, Bounds, Piece, Vec3 } from "@/area/types.ts";
+import { ConnectionsEditor } from "./ConnectionsPanel.tsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { keepSketch } from "@/workspace/api.ts";
@@ -24,8 +25,12 @@ type Placement = (typeof presets)[number] | "landing";
 function readDraft(key: string, source: Area) {
   try {
     const draft = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    if (draft?.base === JSON.stringify(source) && Array.isArray(draft.pieces))
-      return draft as { pieces: Piece[]; title: string };
+    if (draft?.base === JSON.stringify(source)) {
+      if (draft.area && Array.isArray(draft.area.pieces))
+        return draft as { area: Area; title: string };
+      if (Array.isArray(draft.pieces))
+        return { area: { ...source, pieces: draft.pieces as Piece[] }, title: String(draft.title) };
+    }
   } catch {
     // Storage may be disabled.
   }
@@ -118,13 +123,11 @@ export function PieceEditor({
 }) {
   const draftKey = JSON.stringify(["piece-editor", game.id, levelId, source.id]);
   const [draft] = useState(() => readDraft(draftKey, source));
-  const [history, setHistory] = useState(() =>
-    draft ? [source.pieces, draft.pieces] : [source.pieces],
-  );
+  const [history, setHistory] = useState(() => (draft ? [source, draft.area] : [source]));
   const [index, setIndex] = useState(draft ? 1 : 0);
   const [storageFailed, setStorageFailed] = useState(false);
-  const pieces = history[index];
-  const area = useMemo(() => ({ ...source, pieces }), [source, pieces]);
+  const area = history[index];
+  const pieces = area.pieces;
   const [selected, setSelected] = useState("");
   const piece = pieces.find((p) => p.id === selected);
   const steps = piece?.type === "stairs" && stairMeasurements(piece);
@@ -155,12 +158,12 @@ export function PieceEditor({
       // Editing also works without storage.
     }
   }
-  function remember(next: Piece[], name = title) {
-    if (next === source.pieces) return clearDraft();
+  function remember(next: Area, name = title) {
+    if (next === source) return clearDraft();
     try {
       sessionStorage.setItem(
         draftKey,
-        JSON.stringify({ base: JSON.stringify(source), pieces: next, title: name }),
+        JSON.stringify({ base: JSON.stringify(source), area: next, title: name }),
       );
       setStorageFailed(false);
     } catch {
@@ -169,7 +172,7 @@ export function PieceEditor({
     }
   }
 
-  function commit(next: Piece[], id: string) {
+  function commitArea(next: Area, id = selected) {
     remember(next);
     setHistory([...history.slice(0, index + 1), next]);
     setIndex(index + 1);
@@ -177,6 +180,9 @@ export function PieceEditor({
     setPlacing(undefined);
     setError("");
     setConfirmExit(false);
+  }
+  function commit(next: Piece[], id: string) {
+    commitArea({ ...area, pieces: next }, id);
   }
   function replace(next: Piece) {
     commit(
@@ -336,7 +342,7 @@ export function PieceEditor({
       {storageFailed && index > 0 && (
         <p role="alert">Draft recovery is unavailable. Save before leaving this page.</p>
       )}
-      {draft && history[1] === draft.pieces && index === 1 && (
+      {draft && history[1] === draft.area && index === 1 && (
         <p role="status" className="text-sm">
           Recovered edits from this tab. Undo returns to the saved sketch.
         </p>
@@ -423,6 +429,14 @@ export function PieceEditor({
           </div>
         </div>
         <aside className="min-w-0 space-y-4">
+          <fieldset disabled={original || saving}>
+            <ConnectionsEditor
+              area={area}
+              change={commitArea}
+              linkedProject={game.unrealProject}
+              focus={(id) => viewer.current?.focusExit(id)}
+            />
+          </fieldset>
           <fieldset disabled={original || saving} className="min-w-0 space-y-3 disabled:opacity-60">
             <label className="block text-sm font-medium">
               Selected piece
@@ -577,7 +591,7 @@ export function PieceEditor({
               value={title}
               onChange={(e) => {
                 setTitle(e.target.value);
-                remember(pieces, e.target.value);
+                remember(area, e.target.value);
               }}
             />
             <Button

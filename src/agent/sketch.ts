@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { areaConnections, connectionErrors } from "../area/connections.ts";
 import { checkArea } from "../area/checks.ts";
 import type { Area, PlayerSpec } from "../area/types.ts";
 
@@ -15,8 +16,13 @@ const bounds = z
 const side = z.enum(["north", "south", "east", "west"]);
 const opening = { id: id.optional(), u: span, y: span, bars: z.int().min(0).max(64).optional() };
 const tag = z.enum(["near", "secret", "hidden"]).optional();
+const place = z
+  .string()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
+  .optional();
 const base = {
   id,
+  place,
   tag,
   material: z
     .enum(["stone", "floor", "step", "iron", "wood", "bone", "silver", "chest", "secret"])
@@ -26,6 +32,7 @@ const piece = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
     type: z.literal("box"),
+    surface: z.enum(["wall", "floor", "ceiling", "step", "support", "rail", "trim"]).optional(),
     bounds: bounds.optional(),
     states: z.strictObject({ closed: bounds, open: bounds }).optional(),
   }),
@@ -103,6 +110,7 @@ const piece = z.discriminatedUnion("type", [
     id,
     tag,
     type: z.literal("ladder"),
+    place,
     at: pair,
     y: span,
     width: size.optional(),
@@ -113,6 +121,7 @@ const piece = z.discriminatedUnion("type", [
 
 const orbit = { target: point, dist: size.optional(), yaw: n.optional(), pitch: n.optional() };
 const sketch = z.strictObject({
+  ...areaConnections.shape,
   title: name,
   brief: name,
   overview: z.strictObject(orbit).optional(),
@@ -149,6 +158,7 @@ const sketch = z.strictObject({
         action: name,
         at: point,
         kind: z.enum(["lever", "lift", "trigger"]),
+        place,
         opens: id.optional(),
         to: point.optional(),
         atStop: id.optional(),
@@ -161,6 +171,7 @@ const sketch = z.strictObject({
       z.strictObject({
         id,
         at: point,
+        place,
         color: z
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
@@ -209,6 +220,8 @@ export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
     if (item.atStop && !area.stops.some((s) => s.id === item.atStop))
       throw new Error("Unknown stop " + item.atStop);
   }
+  const errors = connectionErrors(area);
+  if (errors.length) throw new Error(errors.join(". "));
   const report = checkArea(area, player);
   const { profile } = report;
   return {

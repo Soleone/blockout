@@ -1,3 +1,4 @@
+import { ConnectionList } from "./ConnectionsPanel.tsx";
 import {
   BookOpen,
   Box,
@@ -297,6 +298,7 @@ export function LevelsPage({
       : ids.slice(-3);
   }, [customCompare, level]);
   const [editing, setEditing] = useState(false);
+  const [showConnections, setShowConnections] = useState(true);
   const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
@@ -399,6 +401,11 @@ export function LevelsPage({
     viewerRef.current?.setNotes(notes, selectedNoteId);
     viewerRef.current?.setDraftPoint(draftPick?.point ?? null);
   }, [editing, area, notes, selectedNoteId, draftPick]);
+
+  useEffect(
+    () => viewerRef.current?.setConnections(showConnections),
+    [showConnections, area, editing, compareMode],
+  );
 
   const singleViewerActive = Boolean(route.levelId && !compareMode && area);
 
@@ -918,6 +925,24 @@ export function LevelsPage({
                     {viewerState.playing ? <Pause /> : <Play />}
                   </Button>
                 </HotkeyTooltip>
+                {!!area.exits?.length && (
+                  <div className="space-y-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={showConnections}
+                      onClick={() => setShowConnections(!showConnections)}
+                    >
+                      Connections
+                    </Button>
+                    {showConnections && (
+                      <ConnectionList
+                        area={area}
+                        focus={(id) => viewerRef.current?.focusExit(id)}
+                      />
+                    )}
+                  </div>
+                )}
                 {report.profile && (
                   <RouteProfile
                     profile={report.profile}

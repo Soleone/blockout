@@ -1,3 +1,4 @@
+import { connectionErrors, fitsAperture } from "./connections.ts";
 import { expandArea, stairMeasurements } from "./expand.ts";
 import {
   DEFAULT_PLAYER,
@@ -558,6 +559,24 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
     ...pacing.checks,
     ...checkRoutesAndGeometry(area, expanded, player),
   ];
+  const errors = connectionErrors(area);
+  if (area.exits || errors.length) {
+    if (!errors.length) {
+      for (const exit of area.exits ?? []) {
+        const blocker = expanded.boxes.find(
+          (box) => box.state !== "open" && !fitsAperture(exit, box.bounds),
+        );
+        if (blocker) errors.push(exit.id + " is obstructed by " + blocker.pieceId);
+      }
+    }
+    checks.push({
+      id: "geo:exits",
+      label: "Named exits",
+      ok: !errors.length,
+      category: "obstruction",
+      detail: errors.join(". ") || "Declared exit apertures are clear",
+    });
+  }
   return {
     areaId: area.id,
     profile: pacing.profile,

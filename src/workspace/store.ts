@@ -1,3 +1,4 @@
+import { connectionErrors } from "../area/connections.ts";
 import {
   existsSync,
   mkdirSync,
@@ -395,6 +396,8 @@ export function workspaceStore(root: string) {
   }
 
   function keepSketch(gameId: string, levelId: string | undefined, area: Area) {
+    const errors = connectionErrors(area);
+    if (errors.length) throw new Error(errors.join(". "));
     if (!levelId) return createLevel(gameId, area.title, area.brief, undefined, area);
     checkSlug(levelId, "A level");
     const file = { games: listGames() };

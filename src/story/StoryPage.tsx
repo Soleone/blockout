@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 import {
@@ -247,12 +248,14 @@ export function StoryPage({
   const [open, setOpen] = useState<OpenStory>();
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const { mode: mpMode, fetchRemoteResource, syncVersion } = useMultiplayer();
   const id = route.storyId;
 
   useEffect(() => {
     if (!id) return;
     let current = true;
-    loadStory(id).then(
+    const req = mpMode === "guest" ? fetchRemoteResource<OpenStory>("story", id) : loadStory(id);
+    req.then(
       (loaded) => {
         if (!current) return;
         setOpen(loaded);
@@ -263,7 +266,7 @@ export function StoryPage({
     return () => {
       current = false;
     };
-  }, [id, changes]);
+  }, [id, changes, fetchRemoteResource, mpMode, syncVersion]);
 
   const loadedStory = open && open.story.id === id ? open : undefined;
 

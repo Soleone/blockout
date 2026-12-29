@@ -1,0 +1,1094 @@
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import type { Palette } from "@/story/palette.ts";
+import type { StoryEvent, StorySummary } from "@/story/types.ts";
+import type { AppRoute, Game } from "@/workspace/types.ts";
+import { formatAgentContext, parseRoomInput } from "./mention.ts";
+import {
+  type CameraPose,
+  type ChatPin,
+  canPerformMutation,
+  formatInviteUrl,
+  type PeerInfo,
+  type PeerMessage,
+  type PeerPermissions,
+  type PeerPresence,
+  parseInviteHash,
+  randomToken,
+} from "./protocol.ts";
+import { connectRoom, type RoomTransport } from "./transport.ts";
+
+export type SessionMode = "solo" | "host" | "guest";
+
+export type RoomFeedItem =
+  | {
+      kind: "chat";
+      id: string;
+      author: string;
+      text: string;
+      timestamp: string;
+      pin?: ChatPin;
+    }
+  | {
+      kind: "activity";
+      id: string;
+      author: string;
+      summary: string;
+      timestamp: string;
+      undoKind?: "area" | "notes" | "story";
+      targetId?: string;
+    }
+  | {
+      kind: "access_request";
+      id: string;
+      peerId: string;
+      author: string;
+      requestKind: "edit" | "agent";
+      timestamp: string;
+      resolved?: boolean;
+    }
+  | {
+      kind: "prompt_request";
+      id: string;
+      peerId: string;
+      author: string;
+      prompt: string;
+      timestamp: string;
+      status: "pending" | "approved" | "dismissed";
+    };
+
+const PEER_COLORS = ["#f59e0b", "#38bdf8", "#a78bfa", "#34d399", "#fb7185", "#f97316"];
+const NAME_STORAGE_KEY = "blockout:displayName";
+
+function loadDisplayName(): string {
+  try {
+    return localStorage.getItem(NAME_STORAGE_KEY)?.trim() || "";
+  } catch {
+    return "";
+  }
+}
+
+function colorFor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  return PEER_COLORS[Math.abs(hash) % PEER_COLORS.length];
+}
+
+export interface MultiplayerContextValue {
+  mode: SessionMode;
+  connecting: boolean;
+  error: string | null;
+  displayName: string;
+  setDisplayName: (name: string) => void;
+  inviteUrl: string | null;
+  agentHandle: string;
+  peers: PeerInfo[];
+  presences: Record<string, PeerPresence>;
+  followingPeerId: string | null;
+  setFollowingPeerId: (peerId: string | null) => void;
+  allowAllEdit: boolean;
+  myPermissions: PeerPermissions;
+  roomFeed: RoomFeedItem[];
+  remoteAgentState: unknown;
+  syncVersion: number;
+  startHosting: () => Promise<void>;
+  joinRoomByUrl: (urlOrHash: string) => Promise<void>;
+  leaveSession: () => void;
+  setPeerPermission: (peerId: string, patch: Partial<PeerPermissions>) => void;
+  setAllowAllEdit: (allow: boolean) => void;
+  requestAccess: (kind: "edit" | "agent") => void;
+  sendRoomInput: (raw: string, options?: { forceAgent?: boolean; pin?: ChatPin }) => void;
+  approvePromptRequest: (id: string) => void;
+  dismissPromptRequest: (id: string) => void;
+  publishPresence: (camera?: CameraPose) => void;
+  publishAgentState: (state: unknown, event?: StoryEvent) => void;
+  registerHostAgentPrompter: (fn: ((text: string) => Promise<boolean>) | null) => void;
+  fetchRemoteResource: <T>(kind: "area" | "notes" | "story", id: string) => Promise<T>;
+  sendMutation: <T = unknown>(
+    action: Extract<PeerMessage, { type: "mutate" }>["action"],
+    targetId: string,
+    payload: unknown,
+  ) => Promise<T>;
+  undoActivity: (kind: "area" | "notes" | "story", targetId: string) => Promise<void>;
+  jumpToPin: (pin: ChatPin) => void;
+  latestJumpCamera: { pose: CameraPose; seq: number } | null;
+}
+
+const MultiplayerContext = createContext<MultiplayerContextValue | null>(null);
+
+export function useMultiplayer(): MultiplayerContextValue {
+  const ctx = useContext(MultiplayerContext);
+  if (!ctx) throw new Error("useMultiplayer must be used inside MultiplayerProvider");
+  return ctx;
+}
+
+interface ProviderProps {
+  activeGame: Game;
+  stories: StorySummary[];
+  globalPalette: Palette;
+  agentHandle: string;
+  route: AppRoute;
+  onNavigate: (route: AppRoute) => void;
+  onRemoteGame: (
+    game: Game,
+    stories: StorySummary[],
+    palette: Palette,
+    agentHandle: string,
+  ) => void;
+  onRemoteAgentEvent: (event: StoryEvent) => void;
+  onBumpChanges: () => void;
+  children: ReactNode;
+}
+
+export function MultiplayerProvider({
+  activeGame,
+  stories,
+  globalPalette,
+  agentHandle,
+  route,
+  onNavigate,
+  onRemoteGame,
+  onRemoteAgentEvent,
+  onBumpChanges,
+  children,
+}: ProviderProps) {
+  const [mode, setMode] = useState<SessionMode>("solo");
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [displayName, setDisplayNameState] = useState(() => loadDisplayName() || "Director");
+  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [roomAgentHandle, setRoomAgentHandle] = useState(agentHandle);
+  const [peers, setPeers] = useState<PeerInfo[]>([]);
+  const [presences, setPresences] = useState<Record<string, PeerPresence>>({});
+  const [followingPeerId, setFollowingPeerId] = useState<string | null>(null);
+  const [allowAllEdit, setAllowAllEditState] = useState(false);
+  const [myPermissions, setMyPermissions] = useState<PeerPermissions>({
+    canEdit: true,
+    canPromptAgent: true,
+  });
+  const [roomFeed, setRoomFeed] = useState<RoomFeedItem[]>([]);
+  const [remoteAgentState, setRemoteAgentState] = useState<unknown>(null);
+  const [syncVersion, setSyncVersion] = useState(0);
+  const [latestJumpCamera, setLatestJumpCamera] = useState<{
+    pose: CameraPose;
+    seq: number;
+  } | null>(null);
+
+  const transportRef = useRef<RoomTransport | null>(null);
+  const modeRef = useRef<SessionMode>(mode);
+  const hostPeerIdRef = useRef<string | null>(null);
+  const peersRef = useRef<PeerInfo[]>(peers);
+  const allowAllEditRef = useRef(allowAllEdit);
+  const latestAgentStateRef = useRef<unknown>(null);
+  const hostPrompterRef = useRef<((text: string) => Promise<boolean>) | null>(null);
+  const routeRef = useRef(route);
+  const gameRef = useRef(activeGame);
+  const storiesRef = useRef(stories);
+  const paletteRef = useRef(globalPalette);
+  const agentHandleRef = useRef(agentHandle);
+  const nameRef = useRef(displayName);
+  const feedRef = useRef(roomFeed);
+  const pendingRequests = useRef(
+    new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>(),
+  );
+  const followingPeerIdRef = useRef(followingPeerId);
+
+  useEffect(() => {
+    modeRef.current = mode;
+    peersRef.current = peers;
+    allowAllEditRef.current = allowAllEdit;
+    routeRef.current = route;
+    gameRef.current = activeGame;
+    storiesRef.current = stories;
+    paletteRef.current = globalPalette;
+    agentHandleRef.current = agentHandle;
+    nameRef.current = displayName;
+    feedRef.current = roomFeed;
+    followingPeerIdRef.current = followingPeerId;
+  });
+
+  const handleRemotePresence = useCallback(
+    (presence: PeerPresence, peerId: string) => {
+      setPresences((prev) => ({ ...prev, [peerId]: presence }));
+      if (followingPeerIdRef.current !== peerId) return;
+      if (presence.route) {
+        const r = presence.route;
+        const curr = routeRef.current;
+        if (
+          r.section !== curr.section ||
+          (r.section === "levels" &&
+            curr.section === "levels" &&
+            (r.levelId !== curr.levelId || r.variantId !== curr.variantId)) ||
+          (r.section === "stories" &&
+            curr.section === "stories" &&
+            (r.storyId !== curr.storyId || r.variantId !== curr.variantId))
+        ) {
+          onNavigate(r as AppRoute);
+        }
+      }
+      if (presence.camera) {
+        const cam = presence.camera;
+        setLatestJumpCamera((prev) => ({ pose: cam, seq: (prev?.seq ?? 0) + 1 }));
+      }
+    },
+    [onNavigate],
+  );
+
+  const setDisplayName = useCallback((next: string) => {
+    const clean = next.slice(0, 40);
+    setDisplayNameState(clean);
+    try {
+      localStorage.setItem(NAME_STORAGE_KEY, clean.trim());
+    } catch {
+      // Ignore storage errors.
+    }
+  }, []);
+
+  const appendFeed = useCallback((item: RoomFeedItem) => {
+    setRoomFeed((prev) => [...prev.slice(-120), item]);
+  }, []);
+
+  const broadcastPeers = useCallback((nextPeers: PeerInfo[], nextAllowAll: boolean) => {
+    transportRef.current?.sendMessage({
+      type: "peers",
+      peers: nextPeers,
+      allowAllEdit: nextAllowAll,
+      agentHandle: agentHandleRef.current,
+    });
+  }, []);
+
+  const executeHostMutation = useCallback(
+    async (
+      author: string,
+      action: Extract<PeerMessage, { type: "mutate" }>["action"],
+      targetId: string,
+      payload: unknown,
+    ): Promise<{
+      data: unknown;
+      summary: string;
+      syncKind: "area" | "notes" | "story" | "game";
+      undoKind?: "area" | "notes" | "story";
+    }> => {
+      const qs = (summary: string) =>
+        `author=${encodeURIComponent(author)}&summary=${encodeURIComponent(summary)}`;
+
+      switch (action) {
+        case "save_notes": {
+          const summary = "Updated notes";
+          const res = await fetch(`/api/notes/${encodeURIComponent(targetId)}?${qs(summary)}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) throw new Error(`Failed to save notes (${res.status})`);
+          return { data: payload, summary, syncKind: "notes", undoKind: "notes" };
+        }
+        case "save_area": {
+          const summary = "Edited level pieces";
+          const res = await fetch(`/api/area/${encodeURIComponent(targetId)}?${qs(summary)}`, {
+            method: "PUT",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) throw new Error(`Failed to save level (${res.status})`);
+          return { data: payload, summary, syncKind: "area", undoKind: "area" };
+        }
+        case "story_update":
+        case "story_change_draft":
+        case "story_duplicate":
+        case "story_expand_beat":
+        case "story_link_level":
+        case "story_undo": {
+          const pathMap: Record<string, string> = {
+            story_update: "/api/story/update",
+            story_change_draft: "/api/story/change-draft",
+            story_duplicate: "/api/story/duplicate",
+            story_expand_beat: "/api/story/expand-beat",
+            story_link_level: "/api/story/link-level",
+            story_undo: "/api/story/undo",
+          };
+          const res = await fetch(`${pathMap[action]}?id=${encodeURIComponent(targetId)}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload ?? {}),
+          });
+          const body = (await res.json()) as { error?: string };
+          if (!res.ok) throw new Error(body.error ?? `Story edit failed (${res.status})`);
+          return {
+            data: body,
+            summary: action === "story_undo" ? "Undid storyboard edit" : "Edited storyboard",
+            syncKind: "story",
+            undoKind: action === "story_undo" ? undefined : "story",
+          };
+        }
+        case "level_duplicate_variant": {
+          const res = await fetch("/api/level/duplicate", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const body = (await res.json()) as { error?: string };
+          if (!res.ok) throw new Error(body.error ?? `Duplicate failed (${res.status})`);
+          return { data: body, summary: "Duplicated level variant", syncKind: "game" };
+        }
+        case "history_undo": {
+          const { kind } = (payload ?? {}) as { kind?: "area" | "notes" };
+          const k = kind === "notes" ? "notes" : "area";
+          const res = await fetch(`/api/history/${k}/${encodeURIComponent(targetId)}/undo`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: "{}",
+          });
+          const body = (await res.json()) as { restored?: unknown; error?: string };
+          if (!res.ok) throw new Error(body.error ?? `Undo failed (${res.status})`);
+          return { data: body.restored, summary: `Undid ${k} change`, syncKind: k };
+        }
+      }
+    },
+    [],
+  );
+
+  const handleMessage = useCallback(
+    async (msg: PeerMessage, peerId: string) => {
+      const transport = transportRef.current;
+      if (!transport) return;
+
+      if (modeRef.current === "host") {
+        switch (msg.type) {
+          case "hello": {
+            const guestPermissions: PeerPermissions = {
+              canEdit: allowAllEditRef.current,
+              canPromptAgent: false,
+            };
+            const guestInfo: PeerInfo = {
+              peerId,
+              name: msg.name,
+              color: colorFor(peerId),
+              role: "guest",
+              permissions: guestPermissions,
+            };
+            const nextPeers = [...peersRef.current.filter((p) => p.peerId !== peerId), guestInfo];
+            setPeers(nextPeers);
+            transport.sendMessage(
+              {
+                type: "welcome",
+                game: gameRef.current,
+                stories: storiesRef.current,
+                globalPalette: paletteRef.current,
+                agentHandle: agentHandleRef.current,
+                allowAllEdit: allowAllEditRef.current,
+                permissions: guestPermissions,
+                peers: nextPeers,
+                agentState: latestAgentStateRef.current ?? undefined,
+              },
+              peerId,
+            );
+            broadcastPeers(nextPeers, allowAllEditRef.current);
+            appendFeed({
+              kind: "activity",
+              id: randomToken(8),
+              author: msg.name,
+              summary: "joined the room",
+              timestamp: new Date().toISOString(),
+            });
+            return;
+          }
+          case "chat": {
+            appendFeed({ kind: "chat", ...msg });
+            return;
+          }
+          case "request_access": {
+            appendFeed({
+              kind: "access_request",
+              id: randomToken(8),
+              peerId,
+              author: msg.author,
+              requestKind: msg.kind,
+              timestamp: new Date().toISOString(),
+            });
+            return;
+          }
+          case "agent_prompt": {
+            const peer = peersRef.current.find((p) => p.peerId === peerId);
+            const allowed = Boolean(peer?.permissions.canPromptAgent);
+            const status = allowed ? "approved" : "pending";
+            const statusMsg: PeerMessage = {
+              type: "agent_prompt_status",
+              id: msg.id,
+              peerId,
+              author: msg.author,
+              prompt: msg.prompt,
+              timestamp: msg.timestamp,
+              status,
+            };
+            appendFeed({ kind: "prompt_request", ...statusMsg });
+            transport.sendMessage(statusMsg);
+            if (allowed && hostPrompterRef.current) {
+              const recentChat = feedRef.current
+                .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
+                .map(({ author, text }) => ({ author, text }));
+              void hostPrompterRef.current(formatAgentContext(msg.author, msg.prompt, recentChat));
+            }
+            return;
+          }
+          case "fetch_resource": {
+            try {
+              const url =
+                msg.kind === "area"
+                  ? `/api/area/${encodeURIComponent(msg.id)}`
+                  : msg.kind === "notes"
+                    ? `/api/notes/${encodeURIComponent(msg.id)}`
+                    : `/api/story?id=${encodeURIComponent(msg.id)}`;
+              const res = await fetch(url, { cache: "no-store" });
+              if (!res.ok) throw new Error(`Resource ${msg.kind}/${msg.id} not found`);
+              const data = await res.json();
+              transport.sendMessage(
+                {
+                  type: "resource_data",
+                  requestId: msg.requestId,
+                  kind: msg.kind,
+                  id: msg.id,
+                  data,
+                },
+                peerId,
+              );
+            } catch (err) {
+              transport.sendMessage(
+                {
+                  type: "resource_data",
+                  requestId: msg.requestId,
+                  kind: msg.kind,
+                  id: msg.id,
+                  error: err instanceof Error ? err.message : "Failed to load resource",
+                },
+                peerId,
+              );
+            }
+            return;
+          }
+          case "mutate": {
+            const peer = peersRef.current.find((p) => p.peerId === peerId);
+            const perms = peer?.permissions ?? { canEdit: false, canPromptAgent: false };
+            if (!canPerformMutation(perms, msg.action)) {
+              transport.sendMessage(
+                {
+                  type: "mutate_result",
+                  requestId: msg.requestId,
+                  ok: false,
+                  error: "Edit access is required. Request edit access from the host.",
+                },
+                peerId,
+              );
+              return;
+            }
+            try {
+              const author = peer?.name ?? "Guest";
+              const result = await executeHostMutation(
+                author,
+                msg.action,
+                msg.targetId,
+                msg.payload,
+              );
+              transport.sendMessage(
+                { type: "mutate_result", requestId: msg.requestId, ok: true, data: result.data },
+                peerId,
+              );
+              const activity: PeerMessage = {
+                type: "activity",
+                id: randomToken(8),
+                author,
+                summary: result.summary,
+                timestamp: new Date().toISOString(),
+                undoKind: result.undoKind,
+                targetId: msg.targetId,
+              };
+              appendFeed({ kind: "activity", ...activity });
+              transport.sendMessage(activity);
+              transport.sendMessage({
+                type: "sync_update",
+                kind: result.syncKind,
+                id: msg.targetId,
+                data: result.data,
+              });
+              setSyncVersion((v) => v + 1);
+              onBumpChanges();
+            } catch (err) {
+              transport.sendMessage(
+                {
+                  type: "mutate_result",
+                  requestId: msg.requestId,
+                  ok: false,
+                  error: err instanceof Error ? err.message : "Mutation failed",
+                },
+                peerId,
+              );
+            }
+            return;
+          }
+        }
+        return;
+      }
+
+      if (modeRef.current === "guest") {
+        switch (msg.type) {
+          case "welcome": {
+            hostPeerIdRef.current = peerId;
+            setMyPermissions(msg.permissions);
+            setAllowAllEditState(msg.allowAllEdit);
+            setPeers(msg.peers);
+            setRoomAgentHandle(msg.agentHandle);
+            if (msg.agentState !== undefined) setRemoteAgentState(msg.agentState);
+            onRemoteGame(
+              msg.game as Game,
+              msg.stories as StorySummary[],
+              msg.globalPalette,
+              msg.agentHandle,
+            );
+            return;
+          }
+          case "peers": {
+            setPeers(msg.peers);
+            setAllowAllEditState(msg.allowAllEdit);
+            setRoomAgentHandle(msg.agentHandle);
+            const me = msg.peers.find((p) => p.peerId === transport.selfId);
+            if (me) setMyPermissions(me.permissions);
+            return;
+          }
+          case "chat": {
+            appendFeed({ kind: "chat", ...msg });
+            return;
+          }
+          case "activity": {
+            appendFeed({ kind: "activity", ...msg });
+            return;
+          }
+          case "agent_prompt_status": {
+            setRoomFeed((prev) => {
+              const exists = prev.some((i) => i.kind === "prompt_request" && i.id === msg.id);
+              if (exists) {
+                return prev.map((i) =>
+                  i.kind === "prompt_request" && i.id === msg.id ? { ...i, status: msg.status } : i,
+                );
+              }
+              return [...prev.slice(-120), { kind: "prompt_request", ...msg }];
+            });
+            return;
+          }
+          case "agent_state": {
+            setRemoteAgentState(msg.state);
+            if (msg.event) onRemoteAgentEvent(msg.event as StoryEvent);
+            return;
+          }
+          case "resource_data": {
+            const pending = pendingRequests.current.get(msg.requestId);
+            if (!pending) return;
+            pendingRequests.current.delete(msg.requestId);
+            if (msg.error) pending.reject(new Error(msg.error));
+            else pending.resolve(msg.data);
+            return;
+          }
+          case "mutate_result": {
+            const pending = pendingRequests.current.get(msg.requestId);
+            if (!pending) return;
+            pendingRequests.current.delete(msg.requestId);
+            if (!msg.ok) pending.reject(new Error(msg.error ?? "Edit rejected by host"));
+            else pending.resolve(msg.data);
+            return;
+          }
+          case "sync_update": {
+            setSyncVersion((v) => v + 1);
+            onBumpChanges();
+            return;
+          }
+        }
+      }
+    },
+    [
+      appendFeed,
+      broadcastPeers,
+      executeHostMutation,
+      onBumpChanges,
+      onRemoteAgentEvent,
+      onRemoteGame,
+    ],
+  );
+
+  const leaveSession = useCallback(() => {
+    transportRef.current?.leave();
+    transportRef.current = null;
+    hostPeerIdRef.current = null;
+    for (const [, pending] of pendingRequests.current) {
+      pending.reject(new Error("Left multiplayer session"));
+    }
+    pendingRequests.current.clear();
+    setMode("solo");
+    setConnecting(false);
+    setError(null);
+    setInviteUrl(null);
+    setPeers([]);
+    setPresences({});
+    setFollowingPeerId(null);
+    setRoomFeed([]);
+    setRemoteAgentState(null);
+    setMyPermissions({ canEdit: true, canPromptAgent: true });
+    setRoomAgentHandle(agentHandleRef.current);
+    if (window.location.hash.includes("room=")) {
+      window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
+    }
+  }, []);
+
+  const startHosting = useCallback(async () => {
+    if (transportRef.current) leaveSession();
+    setConnecting(true);
+    setError(null);
+    const roomId = randomToken(10);
+    const key = randomToken(24);
+    try {
+      const transport = await connectRoom({
+        roomId,
+        key,
+        onPeerJoin: () => {
+          // Guest sends "hello" on join.
+        },
+        onPeerLeave: (peerId) => {
+          const leaving = peersRef.current.find((p) => p.peerId === peerId);
+          const next = peersRef.current.filter((p) => p.peerId !== peerId);
+          setPeers(next);
+          setPresences((prev) => {
+            const copy = { ...prev };
+            delete copy[peerId];
+            return copy;
+          });
+          broadcastPeers(next, allowAllEditRef.current);
+          if (leaving) {
+            appendFeed({
+              kind: "activity",
+              id: randomToken(8),
+              author: leaving.name,
+              summary: "left the room",
+              timestamp: new Date().toISOString(),
+            });
+          }
+        },
+        onMessage: (msg, peerId) => void handleMessage(msg, peerId),
+        onPresence: handleRemotePresence,
+      });
+      transportRef.current = transport;
+      const hostInfo: PeerInfo = {
+        peerId: transport.selfId,
+        name: nameRef.current.trim() || "Director",
+        color: colorFor(transport.selfId),
+        role: "host",
+        permissions: { canEdit: true, canPromptAgent: true },
+      };
+      setMode("host");
+      setPeers([hostInfo]);
+      setMyPermissions({ canEdit: true, canPromptAgent: true });
+      setInviteUrl(formatInviteUrl(window.location.href, roomId, key));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not start room");
+    } finally {
+      setConnecting(false);
+    }
+  }, [appendFeed, broadcastPeers, handleMessage, handleRemotePresence, leaveSession]);
+
+  const joinRoomByUrl = useCallback(
+    async (urlOrHash: string) => {
+      const hashPart = urlOrHash.includes("#")
+        ? urlOrHash.slice(urlOrHash.indexOf("#"))
+        : urlOrHash;
+      const invite = parseInviteHash(hashPart);
+      if (!invite) {
+        setError("Invalid invite link (expected #room=...&key=...)");
+        return;
+      }
+      if (transportRef.current) leaveSession();
+      setConnecting(true);
+      setError(null);
+      const guestName = loadDisplayName() || "Guest";
+      if (nameRef.current === "Director") setDisplayName(guestName);
+      try {
+        const transport = await connectRoom({
+          roomId: invite.roomId,
+          key: invite.key,
+          onPeerJoin: (peerId) => {
+            transport.sendMessage(
+              { type: "hello", name: (nameRef.current.trim() || guestName).slice(0, 40) },
+              peerId,
+            );
+          },
+          onPeerLeave: (peerId) => {
+            setPresences((prev) => {
+              const copy = { ...prev };
+              delete copy[peerId];
+              return copy;
+            });
+            if (peerId === hostPeerIdRef.current) {
+              setError("Host ended the session");
+            }
+          },
+          onMessage: (msg, peerId) => void handleMessage(msg, peerId),
+          onPresence: handleRemotePresence,
+        });
+        transportRef.current = transport;
+        setMode("guest");
+        setMyPermissions({ canEdit: false, canPromptAgent: false });
+        setInviteUrl(formatInviteUrl(window.location.href, invite.roomId, invite.key));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Could not join room");
+      } finally {
+        setConnecting(false);
+      }
+    },
+    [handleMessage, handleRemotePresence, leaveSession, setDisplayName],
+  );
+
+  // Auto-join if opened with an invite hash (#room=...&key=...).
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (!hash.includes("room=")) return () => transportRef.current?.leave();
+    const timer = window.setTimeout(() => {
+      void joinRoomByUrl(hash);
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      transportRef.current?.leave();
+    };
+  }, [joinRoomByUrl]);
+
+  const setPeerPermission = useCallback(
+    (peerId: string, patch: Partial<PeerPermissions>) => {
+      if (modeRef.current !== "host") return;
+      const nextPeers = peersRef.current.map((p) =>
+        p.peerId === peerId ? { ...p, permissions: { ...p.permissions, ...patch } } : p,
+      );
+      setPeers(nextPeers);
+      setRoomFeed((prev) =>
+        prev.map((item) =>
+          item.kind === "access_request" && item.peerId === peerId
+            ? { ...item, resolved: true }
+            : item,
+        ),
+      );
+      broadcastPeers(nextPeers, allowAllEditRef.current);
+    },
+    [broadcastPeers],
+  );
+
+  const setAllowAllEdit = useCallback(
+    (allow: boolean) => {
+      if (modeRef.current !== "host") return;
+      setAllowAllEditState(allow);
+      const nextPeers = peersRef.current.map((p) =>
+        p.role === "guest" ? { ...p, permissions: { ...p.permissions, canEdit: allow } } : p,
+      );
+      setPeers(nextPeers);
+      broadcastPeers(nextPeers, allow);
+    },
+    [broadcastPeers],
+  );
+
+  const requestAccess = useCallback((kind: "edit" | "agent") => {
+    if (modeRef.current !== "guest" || !hostPeerIdRef.current) return;
+    transportRef.current?.sendMessage(
+      { type: "request_access", kind, author: nameRef.current.trim() || "Guest" },
+      hostPeerIdRef.current,
+    );
+  }, []);
+
+  const sendRoomInput = useCallback(
+    (raw: string, options?: { forceAgent?: boolean; pin?: ChatPin }) => {
+      const trimmed = raw.trim();
+      if (!trimmed || !transportRef.current) return;
+      const author = nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest");
+      const parsed = options?.forceAgent
+        ? { target: "agent" as const, prompt: trimmed, matchedHandle: roomAgentHandle }
+        : parseRoomInput(trimmed, roomAgentHandle);
+
+      if (parsed.target === "room") {
+        const msg: PeerMessage = {
+          type: "chat",
+          id: randomToken(8),
+          author,
+          text: parsed.text,
+          timestamp: new Date().toISOString(),
+          pin: options?.pin,
+        };
+        appendFeed({ kind: "chat", ...msg });
+        transportRef.current.sendMessage(msg);
+        return;
+      }
+
+      const id = randomToken(8);
+      const timestamp = new Date().toISOString();
+      if (modeRef.current === "host") {
+        const recentChat = feedRef.current
+          .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
+          .map(({ author: a, text }) => ({ author: a, text }));
+        if (hostPrompterRef.current) {
+          void hostPrompterRef.current(formatAgentContext(author, parsed.prompt, recentChat));
+        }
+        return;
+      }
+
+      if (hostPeerIdRef.current) {
+        transportRef.current.sendMessage(
+          { type: "agent_prompt", id, author, prompt: parsed.prompt, timestamp },
+          hostPeerIdRef.current,
+        );
+      }
+    },
+    [appendFeed, roomAgentHandle],
+  );
+
+  const approvePromptRequest = useCallback((id: string) => {
+    if (modeRef.current !== "host") return;
+    const target = feedRef.current.find(
+      (i): i is Extract<RoomFeedItem, { kind: "prompt_request" }> =>
+        i.kind === "prompt_request" && i.id === id,
+    );
+    if (!target || target.status !== "pending") return;
+    setRoomFeed((prev) =>
+      prev.map((i) =>
+        i.kind === "prompt_request" && i.id === id ? { ...i, status: "approved" } : i,
+      ),
+    );
+    transportRef.current?.sendMessage({
+      type: "agent_prompt_status",
+      id: target.id,
+      peerId: target.peerId,
+      author: target.author,
+      prompt: target.prompt,
+      timestamp: target.timestamp,
+      status: "approved",
+    });
+    if (hostPrompterRef.current) {
+      const recentChat = feedRef.current
+        .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
+        .map(({ author, text }) => ({ author, text }));
+      void hostPrompterRef.current(formatAgentContext(target.author, target.prompt, recentChat));
+    }
+  }, []);
+
+  const dismissPromptRequest = useCallback((id: string) => {
+    if (modeRef.current !== "host") return;
+    const target = feedRef.current.find(
+      (i): i is Extract<RoomFeedItem, { kind: "prompt_request" }> =>
+        i.kind === "prompt_request" && i.id === id,
+    );
+    if (!target) return;
+    setRoomFeed((prev) =>
+      prev.map((i) =>
+        i.kind === "prompt_request" && i.id === id ? { ...i, status: "dismissed" } : i,
+      ),
+    );
+    transportRef.current?.sendMessage({
+      type: "agent_prompt_status",
+      id: target.id,
+      peerId: target.peerId,
+      author: target.author,
+      prompt: target.prompt,
+      timestamp: target.timestamp,
+      status: "dismissed",
+    });
+  }, []);
+
+  const publishPresence = useCallback((camera?: CameraPose) => {
+    const transport = transportRef.current;
+    if (!transport) return;
+    transport.sendPresence({
+      name: nameRef.current.trim() || (modeRef.current === "host" ? "Director" : "Guest"),
+      color: colorFor(transport.selfId),
+      route: routeRef.current,
+      camera,
+    });
+  }, []);
+
+  // Broadcast route changes automatically while in a session.
+  useEffect(() => {
+    if (mode !== "solo") publishPresence();
+  }, [mode, route, publishPresence]);
+
+  const publishAgentState = useCallback((state: unknown, event?: StoryEvent) => {
+    latestAgentStateRef.current = state;
+    if (modeRef.current !== "host") return;
+    transportRef.current?.sendMessage({ type: "agent_state", state, event });
+  }, []);
+
+  const registerHostAgentPrompter = useCallback(
+    (fn: ((text: string) => Promise<boolean>) | null) => {
+      hostPrompterRef.current = fn;
+    },
+    [],
+  );
+
+  const fetchRemoteResource = useCallback(
+    <T,>(kind: "area" | "notes" | "story", id: string): Promise<T> => {
+      return new Promise<T>((resolve, reject) => {
+        if (!transportRef.current || !hostPeerIdRef.current) {
+          reject(new Error("Not connected to host"));
+          return;
+        }
+        const requestId = randomToken(10);
+        pendingRequests.current.set(requestId, {
+          resolve: resolve as (v: unknown) => void,
+          reject,
+        });
+        transportRef.current.sendMessage(
+          { type: "fetch_resource", requestId, kind, id },
+          hostPeerIdRef.current,
+        );
+      });
+    },
+    [],
+  );
+
+  const sendMutation = useCallback(
+    <T = unknown,>(
+      action: Extract<PeerMessage, { type: "mutate" }>["action"],
+      targetId: string,
+      payload: unknown,
+    ): Promise<T> => {
+      return new Promise<T>((resolve, reject) => {
+        if (!transportRef.current || !hostPeerIdRef.current) {
+          reject(new Error("Not connected to host"));
+          return;
+        }
+        const requestId = randomToken(10);
+        pendingRequests.current.set(requestId, {
+          resolve: resolve as (v: unknown) => void,
+          reject,
+        });
+        transportRef.current.sendMessage(
+          { type: "mutate", requestId, action, targetId, payload },
+          hostPeerIdRef.current,
+        );
+      });
+    },
+    [],
+  );
+
+  const undoActivity = useCallback(
+    async (kind: "area" | "notes" | "story", targetId: string) => {
+      if (modeRef.current === "guest") {
+        await sendMutation(
+          kind === "story" ? "story_undo" : "history_undo",
+          targetId,
+          kind === "story" ? {} : { kind },
+        );
+        return;
+      }
+      const action = kind === "story" ? "story_undo" : "history_undo";
+      const result = await executeHostMutation(
+        nameRef.current.trim() || "Director",
+        action,
+        targetId,
+        kind === "story" ? {} : { kind },
+      );
+      if (transportRef.current) {
+        transportRef.current.sendMessage({
+          type: "sync_update",
+          kind: result.syncKind,
+          id: targetId,
+          data: result.data,
+        });
+      }
+      setSyncVersion((v) => v + 1);
+      onBumpChanges();
+    },
+    [executeHostMutation, onBumpChanges, sendMutation],
+  );
+
+  const jumpToPin = useCallback(
+    (pin: ChatPin) => {
+      onNavigate(pin.route as AppRoute);
+      if (pin.camera) {
+        setLatestJumpCamera((prev) => ({ pose: pin.camera!, seq: (prev?.seq ?? 0) + 1 }));
+      }
+    },
+    [onNavigate],
+  );
+
+  const value = useMemo<MultiplayerContextValue>(
+    () => ({
+      mode,
+      connecting,
+      error,
+      displayName,
+      setDisplayName,
+      inviteUrl,
+      agentHandle: mode === "guest" ? roomAgentHandle : agentHandle,
+      peers,
+      presences,
+      followingPeerId,
+      setFollowingPeerId,
+      allowAllEdit,
+      myPermissions,
+      roomFeed,
+      remoteAgentState,
+      syncVersion,
+      startHosting,
+      joinRoomByUrl,
+      leaveSession,
+      setPeerPermission,
+      setAllowAllEdit,
+      requestAccess,
+      sendRoomInput,
+      approvePromptRequest,
+      dismissPromptRequest,
+      publishPresence,
+      publishAgentState,
+      registerHostAgentPrompter,
+      fetchRemoteResource,
+      sendMutation,
+      undoActivity,
+      jumpToPin,
+      latestJumpCamera,
+    }),
+    [
+      mode,
+      connecting,
+      error,
+      displayName,
+      setDisplayName,
+      inviteUrl,
+      agentHandle,
+      roomAgentHandle,
+      peers,
+      presences,
+      followingPeerId,
+      allowAllEdit,
+      myPermissions,
+      roomFeed,
+      remoteAgentState,
+      syncVersion,
+      startHosting,
+      joinRoomByUrl,
+      leaveSession,
+      setPeerPermission,
+      setAllowAllEdit,
+      requestAccess,
+      sendRoomInput,
+      approvePromptRequest,
+      dismissPromptRequest,
+      publishPresence,
+      publishAgentState,
+      registerHostAgentPrompter,
+      fetchRemoteResource,
+      sendMutation,
+      undoActivity,
+      jumpToPin,
+      latestJumpCamera,
+    ],
+  );
+
+  return <MultiplayerContext.Provider value={value}>{children}</MultiplayerContext.Provider>;
+}

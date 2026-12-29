@@ -26,6 +26,18 @@ function slugify(text: string): string {
     .replace(/^-+|-+$/g, "");
 }
 
+const AGENT_HANDLE = /^[a-z][a-z0-9_-]{0,23}$/;
+
+function normalizeAgentHandle(raw: unknown): string {
+  if (typeof raw !== "string") throw new Error("Agent name must be text");
+  const clean = raw.trim().replace(/^@+/, "").toLowerCase();
+  if (!clean) return "agent";
+  if (!AGENT_HANDLE.test(clean)) {
+    throw new Error("Agent name must start with a letter and use only letters, numbers, - or _");
+  }
+  return clean;
+}
+
 /** Manages games.json alongside storyboards/ and areas/ without moving existing files. */
 export function workspaceStore(root: string) {
   const gamesPath = join(root, "games.json");
@@ -424,10 +436,25 @@ export function workspaceStore(root: string) {
     return { games: listGames(), variantId: nextId };
   }
 
+  function readAgentHandle(): string {
+    return readRaw().agentHandle ?? "agent";
+  }
+
+  function updateAgentHandle(raw: unknown): string {
+    const handle = normalizeAgentHandle(raw);
+    const file = readRaw();
+    if (handle === "agent") delete file.agentHandle;
+    else file.agentHandle = handle;
+    writeJson(gamesPath, file);
+    return handle;
+  }
+
   return {
     listGames,
     readPalette,
     updatePalette,
+    readAgentHandle,
+    updateAgentHandle,
     saveGame,
     readLastUnrealProjectPath,
     saveLastUnrealProjectPath,

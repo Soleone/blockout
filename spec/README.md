@@ -26,6 +26,7 @@ Rules live in one file per area, listed here. This README only explains the form
 | [Annotations](annotations.md) | Spot notes, agent workflow, before/after  |
 | [Area](area.md)               | Area format, headless checks, HTML export |
 | [Hotkeys](hotkeys.md)         | Keyboard shortcuts, chords, and tooltips  |
+| [Multiplayer](multiplayer.md) | P2P rooms, chat, agent gating, history    |
 | [Story](story.md)             | Storyboards and the agent beside them     |
 | [Theme](theme.md)             | Picking a theme                           |
 | [Unreal](unreal.md)           | Exporting areas to Unreal Engine          |

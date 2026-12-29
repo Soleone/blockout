@@ -30,6 +30,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
@@ -309,6 +310,16 @@ export function LevelsPage({
     progress: 0,
   });
 
+  const mp = useMultiplayer();
+  const {
+    mode: mpMode,
+    fetchRemoteResource,
+    publishPresence,
+    syncVersion,
+    presences,
+    latestJumpCamera,
+    sendMutation,
+  } = mp;
   const [notes, setNotes] = useState<AreaNote[]>([]);
   const [storageMode, setStorageMode] = useState<StorageMode>("browser");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
@@ -340,17 +351,29 @@ export function LevelsPage({
   useEffect(() => {
     if (compareMode || !activeVariantId) return;
     let cancelled = false;
-    void Promise.all([loadAreaById(activeVariantId), loadNotes(activeVariantId)]).then(
-      ([loaded, annotations]) => {
-        if (cancelled) return;
-        if (loaded) showArea(loaded, annotations);
-        else setLoadError(`Could not load variant "${activeVariantId}"`);
-      },
-    );
+    const loadPair =
+      mpMode === "guest"
+        ? Promise.all([
+            fetchRemoteResource<Area>("area", activeVariantId).catch(() =>
+              loadAreaById(activeVariantId),
+            ),
+            fetchRemoteResource<{ areaId: string; notes: AreaNote[] }>("notes", activeVariantId)
+              .then((notesFile) => ({ notesFile, mode: "local" as StorageMode }))
+              .catch(() => ({
+                notesFile: { areaId: activeVariantId, notes: [] },
+                mode: "browser" as StorageMode,
+              })),
+          ])
+        : Promise.all([loadAreaById(activeVariantId), loadNotes(activeVariantId)]);
+    void loadPair.then(([loaded, annotations]) => {
+      if (cancelled) return;
+      if (loaded) showArea(loaded, annotations);
+      else setLoadError(`Could not load variant "${activeVariantId}"`);
+    });
     return () => {
       cancelled = true;
     };
-  }, [activeVariantId, compareMode, showArea]);
+  }, [activeVariantId, compareMode, fetchRemoteResource, mpMode, syncVersion, showArea]);
 
   const report = useMemo(
     () => (area ? checkArea(area, gamePlayer(game.player)) : null),
@@ -399,6 +422,42 @@ export function LevelsPage({
     viewerRef.current?.setNotes(notes, selectedNoteId);
     viewerRef.current?.setDraftPoint(draftPick?.point ?? null);
   }, [editing, area, notes, selectedNoteId, draftPick]);
+
+  // Sync remote peer 3D camera markers and broadcast local camera pose while in a room.
+  useEffect(() => {
+    if (!area || mpMode === "solo") {
+      viewerRef.current?.setPeers([]);
+      return;
+    }
+    const markers = Object.entries(presences).flatMap(([peerId, p]) =>
+      p.camera && p.camera.areaId === area.id
+        ? [{ id: peerId, name: p.name, color: p.color, eye: p.camera.eye, target: p.camera.target }]
+        : [],
+    );
+    viewerRef.current?.setPeers(markers);
+  }, [area, mpMode, presences]);
+
+  useEffect(() => {
+    if (!area || editing || compareMode || mpMode === "solo") return;
+    const timer = window.setInterval(() => {
+      const cam = viewerRef.current?.getCurrentCamera();
+      if (!cam) return;
+      publishPresence({
+        areaId: area.id,
+        eye: cam.position,
+        target: cam.lookAt,
+        mode: cam.mode,
+      });
+    }, 120);
+    return () => window.clearInterval(timer);
+  }, [area, compareMode, editing, mpMode, publishPresence]);
+
+  useEffect(() => {
+    if (!area || !latestJumpCamera) return;
+    if (latestJumpCamera.pose.areaId !== area.id) return;
+    const { eye, target, mode } = latestJumpCamera.pose;
+    viewerRef.current?.applyCamera({ position: eye, lookAt: target, mode });
+  }, [area, latestJumpCamera]);
 
   const singleViewerActive = Boolean(route.levelId && !compareMode && area);
 
@@ -552,7 +611,11 @@ export function LevelsPage({
     if (!area) return;
     setNotes(nextNotes);
     try {
-      await saveNotes({ areaId: area.id, notes: nextNotes }, storageMode);
+      if (mpMode === "guest") {
+        await sendMutation("save_notes", area.id, { areaId: area.id, notes: nextNotes });
+      } else {
+        await saveNotes({ areaId: area.id, notes: nextNotes }, storageMode);
+      }
       setLoadError(null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Could not save notes");

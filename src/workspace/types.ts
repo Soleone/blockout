@@ -41,6 +41,7 @@ export interface Game {
 
 export interface GamesFile {
   palette?: Palette;
+  agentHandle?: string;
   lastUnrealProjectPath?: string;
   games: Game[];
 }

@@ -43,6 +43,11 @@ export const loadGlobalPalette = () => call<Palette>("/api/palette");
 export const updatePalette = (gameId: string | null, changes: PalettePatch) =>
   call<Palette>("/api/palette", { gameId, changes });
 
+export const loadSettings = () => call<{ agentHandle: string }>("/api/settings");
+
+export const saveSettings = (settings: { agentHandle: string }) =>
+  call<{ agentHandle: string }>("/api/settings", settings);
+
 export const saveGame = (game: {
   id?: string;
   name: string;

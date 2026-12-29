@@ -131,6 +131,11 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
       const { gameId, changes } = body as { gameId: unknown; changes: unknown };
       return workspace.updatePalette(gameId, changes);
     },
+    "GET /api/settings": () => ({ agentHandle: workspace.readAgentHandle() }),
+    "POST /api/settings": (_id, body) => {
+      const { agentHandle } = (body ?? {}) as { agentHandle?: unknown };
+      return { agentHandle: workspace.updateAgentHandle(agentHandle) };
+    },
     "POST /api/games/save": (_id, body) =>
       workspace.saveGame(body as Parameters<typeof workspace.saveGame>[0]),
     "POST /api/games/delete": (_id, body) => workspace.deleteGame((body as { id: string }).id),

@@ -42,6 +42,14 @@ interface OrbitParams {
   target?: Vec3;
 }
 
+interface PeerMarker {
+  id: string;
+  name: string;
+  color: string;
+  eye: Vec3;
+  target: Vec3;
+}
+
 export interface AreaViewer {
   getCurrentCamera: () => NoteCamera;
   highlight: (id?: string) => void;
@@ -57,6 +65,7 @@ export interface AreaViewer {
   setHidePins: (hide: boolean) => void;
   setNotes: (notes: AreaNote[], selectedNoteId: string | null) => void;
   setDraftPoint: (point: Vec3 | null) => void;
+  setPeers: (peers: PeerMarker[]) => void;
   applyCamera: (cam: NoteCamera) => void;
   repaint: () => void;
   dispose: () => void;
@@ -1289,6 +1298,39 @@ export function createAreaViewer(
     renderer.domElement.remove();
   };
 
+  const peerGroup = new THREE.Group();
+  scene.add(peerGroup);
+
+  const setPeers = (peers: PeerMarker[]) => {
+    while (peerGroup.children.length > 0) {
+      const child = peerGroup.children.pop()!;
+      child.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          obj.geometry.dispose();
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+    }
+    for (const peer of peers) {
+      const mat = new THREE.MeshBasicMaterial({ color: peer.color, toneMapped: false });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), mat);
+      const eye = v3(peer.eye);
+      head.position.copy(eye);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.55, 8), mat.clone());
+      const dir = v3(peer.target).sub(eye);
+      if (dir.lengthSq() > 1e-4) {
+        dir.normalize();
+        cone.position.copy(eye).addScaledVector(dir, 0.45);
+        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      } else {
+        cone.position.copy(eye);
+      }
+      peerGroup.add(head, cone);
+    }
+    draw();
+  };
+
   return {
     setMode,
     setLit,
@@ -1304,6 +1346,7 @@ export function createAreaViewer(
     setHidePins,
     setNotes,
     setDraftPoint,
+    setPeers,
     applyCamera,
     repaint,
     dispose,

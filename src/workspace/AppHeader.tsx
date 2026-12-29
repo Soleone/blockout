@@ -20,6 +20,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { useHotkeysDialog } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import { SharePopover } from "@/multiplayer/SharePopover.tsx";
 import type { StorySummary } from "@/story/types.ts";
 import { BoardLevelLink } from "./BoardLevelLink.tsx";
 import type { AppRoute, Game } from "./types.ts";
@@ -239,6 +240,7 @@ export function AppHeader({
       ) : null}
 
       <div className="ml-auto flex items-center gap-1.5">
+        <SharePopover />
         <BoardLevelLink
           game={activeGame}
           stories={stories}

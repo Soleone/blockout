@@ -20,7 +20,7 @@ import {
 } from "@/components/ui/sheet";
 import { AnchoredDialogContent } from "@/components/variants/dialog";
 import type { Palette } from "../story/palette.ts";
-import { deleteGame, pickDirectory, saveGame } from "./api.ts";
+import { deleteGame, pickDirectory, saveGame, saveSettings } from "./api.ts";
 import { PaletteEditor } from "./PaletteEditor.tsx";
 import type { Game } from "./types.ts";
 
@@ -33,6 +33,8 @@ export function GamesSheet({
   onGamesChange,
   globalPalette,
   onPaletteSave,
+  agentHandle,
+  onAgentHandleSave,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -42,8 +44,13 @@ export function GamesSheet({
   onGamesChange: (games: Game[]) => void;
   globalPalette: Palette;
   onPaletteSave: (gameId: string | null, palette: Palette) => void;
+  agentHandle: string;
+  onAgentHandleSave: (handle: string) => void;
 }) {
   const [addOpen, setAddOpen] = useState(false);
+  const [handleDraft, setHandleDraft] = useState(agentHandle);
+  const [handleError, setHandleError] = useState<string>();
+  const [handleSaved, setHandleSaved] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [unrealProject, setUnrealProject] = useState("");
@@ -55,11 +62,30 @@ export function GamesSheet({
   const paletteGame = games.find((game) => game.id === paletteScope);
 
   function setOpen(next: boolean) {
+    if (next) {
+      setHandleDraft(agentHandle);
+      setHandleError(undefined);
+      setHandleSaved(false);
+    }
     if (!next) {
       setPaletteScope(undefined);
       setAddOpen(false);
     }
     onOpenChange(next);
+  }
+
+  async function handleSaveAgentHandle(event: React.FormEvent) {
+    event.preventDefault();
+    setHandleError(undefined);
+    setHandleSaved(false);
+    try {
+      const saved = await saveSettings({ agentHandle: handleDraft });
+      setHandleDraft(saved.agentHandle);
+      onAgentHandleSave(saved.agentHandle);
+      setHandleSaved(true);
+    } catch (err) {
+      setHandleError(err instanceof Error ? err.message : "Could not save agent name");
+    }
   }
 
   function setDialogOpen(next: boolean) {
@@ -184,6 +210,33 @@ export function GamesSheet({
                 Global beat palette
               </Button>
             </div>
+
+            <form
+              className="flex flex-col gap-1.5 rounded-md border border-border p-3"
+              onSubmit={(e) => void handleSaveAgentHandle(e)}
+            >
+              <Label htmlFor="global-agent-handle">Agent mention name (multiplayer)</Label>
+              <div className="flex items-center gap-1.5">
+                <span className="text-sm text-muted-foreground">@</span>
+                <Input
+                  id="global-agent-handle"
+                  value={handleDraft}
+                  onChange={(e) => {
+                    setHandleDraft(e.target.value);
+                    setHandleSaved(false);
+                  }}
+                  placeholder="agent"
+                />
+                <Button size="sm" variant="outline" type="submit">
+                  Save
+                </Button>
+              </div>
+              <p className="text-2xs text-muted-foreground">
+                Triggers alongside <code>@agent</code> and <code>@a</code>.
+                {handleSaved ? " Saved." : ""}
+              </p>
+              {handleError ? <p className="text-xs text-destructive">{handleError}</p> : null}
+            </form>
 
             <ul className="flex flex-col gap-2">
               {games.map((game) => {

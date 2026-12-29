@@ -1,34 +1,6 @@
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join, resolve, win32 } from "node:path";
-import type { PlayerSpec } from "../src/area/types.ts";
-
-interface Adapter {
-  project: string;
-  player?: Record<string, number>;
-  supplydrop?: { server?: string; projectName?: string };
-  classes?: Record<string, { class?: string; mesh?: string }>;
-}
-
-export function projectPlayer(player: Adapter["player"] = {}): Partial<PlayerSpec> {
-  const result: Partial<PlayerSpec> = {};
-  const fields = {
-    height: "heightCm",
-    radius: "radiusCm",
-    eyeHeight: "eyeHeightCm",
-    maxStep: "maxStepCm",
-    maxJumpHeight: "jumpHeightCm",
-    maxJumpDist: "maxJumpDistCm",
-    walkSpeed: "walkSpeedCmS",
-  } as const;
-  for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
-    const value = player[fields[key]];
-    if (value === undefined) continue;
-    if (!Number.isFinite(value) || value < 0 || (!value && !key.startsWith("max")))
-      throw new Error("Invalid BuildYard player." + fields[key]);
-    result[key] = value / 100;
-  }
-  return result;
-}
+import { existsSync } from "node:fs";
+import { join, win32 } from "node:path";
+import { readBuildyard } from "../src/workspace/buildyard.ts";
 
 export function localProjectsUrl(server: string) {
   const url = new URL(server);
@@ -49,11 +21,16 @@ interface Project {
   engine?: string;
 }
 
+function projectKey(file: string) {
+  const path = file.replace(/^\/mnt\/([a-z])\//i, "$1:/");
+  return /^[a-z]:[\\/]/i.test(path) ? win32.normalize(path).toLowerCase() : path;
+}
+
 export function compareProject(projects: Project[], name: string, file: string) {
-  const project = projects.find((p) => p.name === name);
-  if (!project) return "Project missing from Supplydrop";
-  if (win32.normalize(project.file).toLowerCase() !== win32.normalize(file).toLowerCase())
-    return "Supplydrop points to a different .uproject";
+  const named = projects.filter((p) => p.name === name);
+  if (!named.length) return "Project missing from Supplydrop";
+  const project = named.find((p) => projectKey(p.file) === projectKey(file));
+  if (!project) return "Supplydrop points to a different .uproject";
   return (
     "Project matched · Unreal " +
     (project.engine ?? "unknown") +
@@ -63,20 +40,8 @@ export function compareProject(projects: Project[], name: string, file: string) 
 }
 
 export async function inspectProject(path: string | undefined, probe: boolean) {
-  if (!path) return { status: "No Unreal project linked" };
-  const explicit = path.toLowerCase().endsWith(".uproject");
-  const root = resolve(explicit ? dirname(path) : path);
-  const config = join(root, "buildyard.json");
-  if (!existsSync(config)) return { status: "No accessible buildyard.json" };
-  const adapter = JSON.parse(readFileSync(config, "utf8")) as Adapter;
-  const file = resolve(root, adapter.project);
-  if (
-    (explicit && resolve(path) !== file) ||
-    !file.toLowerCase().endsWith(".uproject") ||
-    !existsSync(file)
-  )
-    throw new Error("BuildYard project missing or mismatched");
-  const player = projectPlayer(adapter.player);
+  const { status, adapter, root, file, player } = readBuildyard(path);
+  if (!adapter) return { status };
   const missingAssets: string[] = [];
   for (const [kind, binding] of Object.entries(adapter.classes ?? {})) {
     for (const asset of [binding.class, binding.mesh]) {

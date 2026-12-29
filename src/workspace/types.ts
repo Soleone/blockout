@@ -33,6 +33,7 @@ export interface Game {
   description?: string;
   unrealProject?: string;
   player?: PlayerMetrics;
+  playerSource?: string;
   palette?: Palette;
   /** Storyboard ids in storyboards/<id>.json belonging to this game. */
   stories: string[];

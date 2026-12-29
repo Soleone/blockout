@@ -17,7 +17,7 @@ const { values, positionals } = parseArgs({
   },
 });
 const paths = resolveAppPaths();
-const games = workspaceStore(paths.dataDir).listGames();
+const games = workspaceStore(paths.dataDir).configuredGames();
 const game = games.find((g) => g.id === positionals[0]);
 if (!game || positionals.length !== 1)
   throw new Error(
@@ -55,7 +55,8 @@ else {
   console.log(game.name + " · " + project.status);
   if (project.supplydrop) console.log("Supplydrop · " + project.supplydrop);
   for (const asset of project.missingAssets ?? []) console.log("Missing asset · " + asset);
-  if (differences.length) console.log("Viewer → review (BuildYard) · " + differences.join(", "));
+  if (differences.length)
+    console.log("Game settings/defaults → BuildYard · " + differences.join(", "));
   for (const v of variants) {
     console.log("\n" + v.label + " (" + v.id + ")" + (v.picked ? " · picked" : ""));
     if ("error" in v) {

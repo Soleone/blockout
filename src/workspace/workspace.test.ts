@@ -465,3 +465,20 @@ describe("workspace", () => {
     expect(seeded.games[0].levels.map((l) => l.id)).toEqual(["sunken-bell"]);
   });
 });
+
+test("area.project: adapter dimensions follow the project without changing saved game settings", () => {
+  const dir = makeWorkspace();
+  const store = workspaceStore(dir);
+  const player = { height: 2, maxWalkBetweenStopsSec: 7 };
+  writeFileSync(join(dir, "Demo.uproject"), "{}");
+  const config = join(dir, "buildyard.json");
+  writeFileSync(config, JSON.stringify({ project: "Demo.uproject", player: { heightCm: 185 } }));
+  store.saveGame({ name: "Demo", unrealProject: dir, player });
+  const demo = () => store.listGames().find((g) => g.id === "demo")!;
+  expect(demo().player).toEqual({ ...player, height: 1.85 });
+  store.createLevel("demo", "Courtyard");
+  expect(store.configuredGames().find((g) => g.id === "demo")?.player).toEqual(player);
+  writeFileSync(config, "{");
+  expect(demo().player).toEqual(player);
+  expect(demo().playerSource).toContain("Cannot read");
+});

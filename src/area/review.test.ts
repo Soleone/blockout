@@ -1,5 +1,6 @@
 import { expect, test } from "vite-plus/test";
-import { compareProject, localProjectsUrl, projectPlayer } from "../../scripts/project-review.ts";
+import { compareProject, localProjectsUrl } from "../../scripts/project-review.ts";
+import { projectPlayer } from "../workspace/buildyard.ts";
 import { checkArea } from "./checks.ts";
 import { reviewItems } from "./review.ts";
 import type { Area } from "./types.ts";
@@ -111,6 +112,10 @@ test("area.project: convert only declared dimensions and compare full project pa
   expect(compareProject(projects, "Demo", "d:/game/demo.uproject")).toContain(
     "Interactives detected",
   );
+  expect(compareProject(projects, "Demo", "/mnt/d/Game/Demo.uproject")).toContain(
+    "Project matched",
+  );
+  expect(compareProject(projects, "Demo", "/mnt/e/Game/Demo.uproject")).toContain("different");
   expect(compareProject(projects, "Demo", "d:/copy/demo.uproject")).toContain("different");
   expect(localProjectsUrl("http://127.0.0.1:4318").pathname).toBe("/api/projects");
   expect(() => localProjectsUrl("http://example.com")).toThrow();

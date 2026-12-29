@@ -1361,7 +1361,8 @@ export function LevelsPage({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-heading text-xl font-semibold">Checked against the geometry</h2>
               <p className="text-sm text-muted-foreground">
-                Player: {report.player.height} m tall, {report.player.walkSpeed} m/s walk,{" "}
+                {game.playerSource && <>{game.playerSource} · </>}Player: {report.player.height} m
+                tall, {report.player.radius} m radius, {report.player.walkSpeed} m/s walk,{" "}
                 {report.player.maxStep} m step, {report.player.maxJumpDist} m jump
               </p>
             </div>

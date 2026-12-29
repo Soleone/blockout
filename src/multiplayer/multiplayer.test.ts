@@ -4,7 +4,12 @@ import { join } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import { historyStore } from "../history/store.ts";
 import { workspaceStore } from "../workspace/store.ts";
-import { agentMentionTriggers, formatAgentContext, parseRoomInput } from "./mention.ts";
+import {
+  agentMentionTriggers,
+  formatAgentContext,
+  parseAgentContext,
+  parseRoomInput,
+} from "./mention.ts";
 import {
   canPerformMutation,
   formatInviteUrl,
@@ -55,6 +60,12 @@ describe("multiplayer and history", () => {
     ]);
     expect(ctx).toContain("Sam: needs a broken arch");
     expect(ctx).toContain("[Alex]: build that bridge");
+    expect(parseAgentContext(ctx)).toEqual({ author: "Alex", prompt: "build that bridge" });
+    expect(parseAgentContext("[Alex]: solo prompt")).toEqual({
+      author: "Alex",
+      prompt: "solo prompt",
+    });
+    expect(parseAgentContext("plain prompt")).toBeNull();
   });
 
   test("multiplayer.invite: keeps room credentials only in the URL fragment", () => {

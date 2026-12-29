@@ -42,3 +42,10 @@ export function formatAgentContext(
   const transcript = recent.map((m) => `${m.author}: ${m.text}`).join("\n");
   return `Recent room chat:\n${transcript}\n\n[${senderName}]: ${prompt}`;
 }
+
+/** Extracts speaker and prompt from a message formatted by formatAgentContext. */
+export function parseAgentContext(text: string): { author: string; prompt: string } | null {
+  const match = /^(?:Recent room chat:\n[\s\S]*?\n\n)?\[([^\]]+)\]:\s*([\s\S]+)$/.exec(text.trim());
+  if (!match) return null;
+  return { author: match[1].trim(), prompt: match[2].trim() };
+}

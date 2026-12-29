@@ -5,7 +5,7 @@ import { ModelPicker } from "@/agent/ModelPicker.tsx";
 import { AgentPanel } from "@/components/soleone/agent";
 import { AgentSessionSwitcher } from "@/components/soleone/agent/agent-sessions";
 import { AgentSidebar } from "@/components/soleone/agent/agent-sidebar";
-import { RoomOverlay } from "@/multiplayer/RoomOverlay.tsx";
+import { RoomTimelinePanel } from "@/multiplayer/RoomTimelinePanel.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StoryEvent, View } from "@/story/types.ts";
 import type { AppRoute } from "@/workspace/types.ts";
@@ -107,6 +107,22 @@ export function AgentDock({
       : `Message room, or @${agentHandle} / @a to ask the agent…`
     : "Tell it what you have in mind…";
 
+  const modelInfo = state.model ?? {
+    name: `${label(settings.agent)} ${settings.model ?? ""}`.trim(),
+    thinking: settings.effort ?? "auto",
+  };
+  const modelPicker =
+    mp.mode === "guest" ? undefined : (
+      <ModelPicker
+        engines={engines}
+        settings={settings}
+        onChange={(next) => void run(agent.configure(next))}
+      />
+    );
+  const emptyTitle = page === "levels" ? "Explore a level" : "Talk about the story";
+  const emptyDescription =
+    "Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them.";
+
   return (
     <AgentSidebar
       busy={busy}
@@ -131,8 +147,18 @@ export function AgentDock({
         )
       }
       agent={
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <RoomOverlay
+        isMultiplayer ? (
+          <RoomTimelinePanel
+            sessionId={state.current ?? "default"}
+            messages={panelMessages(state.messages, busy)}
+            prompt={prompt}
+            onPromptChange={setPrompt}
+            busy={busy}
+            error={failure ?? state.error}
+            placeholder={placeholder}
+            emptyTitle={emptyTitle}
+            emptyDescription={emptyDescription}
+            suggestions={suggestions[page]}
             composerTarget={composerTarget}
             onToggleTarget={() => setComposerTarget((prev) => (prev === "room" ? "agent" : "room"))}
             onPinView={() =>
@@ -146,43 +172,32 @@ export function AgentDock({
                 },
               })
             }
+            onSend={(text) => sendRoomInput(text, { forceAgent: composerTarget === "agent" })}
+            onAnswerQuestion={(text) => sendRoomInput(text, { forceAgent: true })}
+            onStop={() => {
+              if (mpMode !== "guest") void run(agent.abort());
+            }}
+            model={modelInfo}
+            modelPicker={modelPicker}
           />
+        ) : (
           <AgentPanel
             messages={panelMessages(state.messages, busy)}
             prompt={prompt}
             onPromptChange={setPrompt}
             busy={busy}
-            model={
-              state.model ?? {
-                name: `${label(settings.agent)} ${settings.model ?? ""}`.trim(),
-                thinking: settings.effort ?? "auto",
-              }
-            }
-            modelPicker={
-              mp.mode === "guest" ? undefined : (
-                <ModelPicker
-                  engines={engines}
-                  settings={settings}
-                  onChange={(next) => void run(agent.configure(next))}
-                />
-              )
-            }
+            model={modelInfo}
+            modelPicker={modelPicker}
             error={failure ?? state.error}
             placeholder={placeholder}
-            emptyTitle={page === "levels" ? "Explore a level" : "Talk about the story"}
-            emptyDescription="Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them."
+            emptyTitle={emptyTitle}
+            emptyDescription={emptyDescription}
             suggestions={suggestions[page]}
-            onSend={(text, images) => {
-              if (!isMultiplayer) return run(agent.prompt(text, images));
-              sendRoomInput(text, { forceAgent: composerTarget === "agent" });
-              return Promise.resolve(true);
-            }}
-            onStop={() => {
-              if (mpMode !== "guest") void run(agent.abort());
-            }}
-            acceptImages={!isMultiplayer}
+            onSend={(text, images) => run(agent.prompt(text, images))}
+            onStop={() => void run(agent.abort())}
+            acceptImages
           />
-        </div>
+        )
       }
     >
       {children}

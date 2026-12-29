@@ -448,16 +448,23 @@ export function LevelsPage({
 
   useEffect(() => {
     if (!area || editing || compareMode || mpMode === "solo") return;
+    let lastKey = "";
+    let lastSentAt = 0;
     const timer = window.setInterval(() => {
       const cam = viewerRef.current?.getCurrentCamera();
       if (!cam) return;
+      const key = `${cam.mode}:${cam.position.join(",")}:${cam.lookAt.join(",")}`;
+      const now = performance.now();
+      if (key === lastKey && now - lastSentAt < 1000) return;
+      lastKey = key;
+      lastSentAt = now;
       publishPresence({
         areaId: area.id,
         eye: cam.position,
         target: cam.lookAt,
         mode: cam.mode,
       });
-    }, 120);
+    }, 50);
     return () => window.clearInterval(timer);
   }, [area, compareMode, editing, mpMode, publishPresence]);
 
@@ -465,7 +472,7 @@ export function LevelsPage({
     if (!area || !latestJumpCamera) return;
     if (latestJumpCamera.pose.areaId !== area.id) return;
     const { eye, target, mode } = latestJumpCamera.pose;
-    viewerRef.current?.applyCamera({ position: eye, lookAt: target, mode });
+    viewerRef.current?.applyCamera({ position: eye, lookAt: target, mode }, { smooth: true });
   }, [area, latestJumpCamera]);
 
   const singleViewerActive = Boolean(route.levelId && !compareMode && area);

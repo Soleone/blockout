@@ -66,7 +66,7 @@ export interface AreaViewer {
   setNotes: (notes: AreaNote[], selectedNoteId: string | null) => void;
   setDraftPoint: (point: Vec3 | null) => void;
   setPeers: (peers: PeerMarker[]) => void;
-  applyCamera: (cam: NoteCamera) => void;
+  applyCamera: (cam: NoteCamera, options?: { smooth?: boolean }) => void;
   repaint: () => void;
   dispose: () => void;
 }
@@ -957,8 +957,237 @@ export function createAreaViewer(
     };
   };
 
-  const applyCamera = (cam: NoteCamera) => {
+  type PeerMarkerState = {
+    group: THREE.Group;
+    cone: THREE.Mesh;
+    color: string;
+    currentEye: THREE.Vector3;
+    targetEye: THREE.Vector3;
+    currentDir: THREE.Vector3;
+    targetDir: THREE.Vector3;
+  };
+  type SmoothCameraGoal =
+    | { mode: "above"; yaw: number; pitch: number; dist: number; target: THREE.Vector3 }
+    | { mode: "walk"; eye: THREE.Vector3; lookAt: THREE.Vector3 };
+
+  const UP = new THREE.Vector3(0, 1, 0);
+  const peerMarkers = new Map<string, PeerMarkerState>();
+  let smoothCameraGoal: SmoothCameraGoal | null = null;
+  let smoothRaf: number | null = null;
+  let lastSmoothTick = 0;
+
+  const syncPeerTransform = (entry: PeerMarkerState) => {
+    entry.group.position.copy(entry.currentEye);
+    entry.cone.position.copy(entry.currentDir).multiplyScalar(0.45);
+    entry.cone.quaternion.setFromUnitVectors(UP, entry.currentDir);
+  };
+
+  const disposePeerMarker = (entry: PeerMarkerState) => {
+    peerGroup.remove(entry.group);
+    entry.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+  };
+
+  const stepSmooth = (now: number) => {
+    const dt = Math.min(0.1, Math.max(0.001, (now - lastSmoothTick) / 1000));
+    lastSmoothTick = now;
+    // Exponential damping gives smooth motion across 50-120ms network intervals without overshooting.
+    const alpha = 1 - Math.exp(-14 * dt);
+    let active = false;
+
+    for (const entry of peerMarkers.values()) {
+      const eyeDistSq = entry.currentEye.distanceToSquared(entry.targetEye);
+      const dirDistSq = entry.currentDir.distanceToSquared(entry.targetDir);
+      if (eyeDistSq > 1e-5 || dirDistSq > 1e-5) {
+        entry.currentEye.lerp(entry.targetEye, alpha);
+        entry.currentDir.lerp(entry.targetDir, alpha);
+        if (entry.currentDir.lengthSq() > 1e-6) entry.currentDir.normalize();
+        else entry.currentDir.copy(entry.targetDir);
+        syncPeerTransform(entry);
+        active = true;
+      } else if (eyeDistSq > 0 || dirDistSq > 0) {
+        entry.currentEye.copy(entry.targetEye);
+        entry.currentDir.copy(entry.targetDir);
+        syncPeerTransform(entry);
+      }
+    }
+
+    if (smoothCameraGoal) {
+      if (smoothCameraGoal.mode === "above" && mode === "above") {
+        const dy = Math.atan2(
+          Math.sin(smoothCameraGoal.yaw - yaw),
+          Math.cos(smoothCameraGoal.yaw - yaw),
+        );
+        const dp = smoothCameraGoal.pitch - pitch;
+        const dd = smoothCameraGoal.dist - dist;
+        const targetDistSq = targetVec.distanceToSquared(smoothCameraGoal.target);
+        if (
+          Math.abs(dy) > 1e-4 ||
+          Math.abs(dp) > 1e-4 ||
+          Math.abs(dd) > 1e-3 ||
+          targetDistSq > 1e-4
+        ) {
+          yaw += dy * alpha;
+          pitch += dp * alpha;
+          dist += dd * alpha;
+          targetVec.lerp(smoothCameraGoal.target, alpha);
+          active = true;
+        } else {
+          yaw = smoothCameraGoal.yaw;
+          pitch = smoothCameraGoal.pitch;
+          dist = smoothCameraGoal.dist;
+          targetVec.copy(smoothCameraGoal.target);
+          smoothCameraGoal = null;
+        }
+      } else if (smoothCameraGoal.mode === "walk" && mode === "walk" && captured) {
+        const curEye = v3(captured.position);
+        const curLook = v3(captured.lookAt);
+        const eyeDistSq = curEye.distanceToSquared(smoothCameraGoal.eye);
+        const lookDistSq = curLook.distanceToSquared(smoothCameraGoal.lookAt);
+        if (eyeDistSq > 1e-4 || lookDistSq > 1e-4) {
+          curEye.lerp(smoothCameraGoal.eye, alpha);
+          curLook.lerp(smoothCameraGoal.lookAt, alpha);
+          captured = {
+            mode: "walk",
+            position: [curEye.x, curEye.y, curEye.z],
+            lookAt: [curLook.x, curLook.y, curLook.z],
+          };
+          active = true;
+        } else {
+          captured = {
+            mode: "walk",
+            position: [smoothCameraGoal.eye.x, smoothCameraGoal.eye.y, smoothCameraGoal.eye.z],
+            lookAt: [
+              smoothCameraGoal.lookAt.x,
+              smoothCameraGoal.lookAt.y,
+              smoothCameraGoal.lookAt.z,
+            ],
+          };
+          smoothCameraGoal = null;
+        }
+      } else {
+        smoothCameraGoal = null;
+      }
+    }
+
+    draw();
+    if (active) {
+      smoothRaf = requestAnimationFrame(stepSmooth);
+    } else {
+      smoothRaf = null;
+    }
+  };
+
+  const ensureSmoothLoop = () => {
+    if (smoothRaf === null) {
+      lastSmoothTick = performance.now();
+      smoothRaf = requestAnimationFrame(stepSmooth);
+    }
+  };
+
+  const setPeers = (peers: PeerMarker[]) => {
+    const nextIds = new Set(peers.map((p) => p.id));
+    let changed = false;
+    for (const [id, entry] of peerMarkers) {
+      if (!nextIds.has(id)) {
+        disposePeerMarker(entry);
+        peerMarkers.delete(id);
+        changed = true;
+      }
+    }
+    let needsSmooth = false;
+    for (const peer of peers) {
+      const eye = v3(peer.eye);
+      const dir = v3(peer.target).sub(eye);
+      if (dir.lengthSq() > 1e-4) dir.normalize();
+      else dir.set(0, 0, -1);
+
+      const existing = peerMarkers.get(peer.id);
+      if (existing && existing.color === peer.color) {
+        existing.targetEye.copy(eye);
+        existing.targetDir.copy(dir);
+        needsSmooth = true;
+        continue;
+      }
+      if (existing) {
+        disposePeerMarker(existing);
+        peerMarkers.delete(peer.id);
+      }
+      const group = new THREE.Group();
+      const mat = new THREE.MeshBasicMaterial({ color: peer.color, toneMapped: false });
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), mat);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.55, 8), mat.clone());
+      group.add(head, cone);
+      peerGroup.add(group);
+      const entry: PeerMarkerState = {
+        group,
+        cone,
+        color: peer.color,
+        currentEye: eye.clone(),
+        targetEye: eye.clone(),
+        currentDir: dir.clone(),
+        targetDir: dir.clone(),
+      };
+      syncPeerTransform(entry);
+      peerMarkers.set(peer.id, entry);
+      changed = true;
+    }
+    if (needsSmooth) ensureSmoothLoop();
+    else if (changed) draw();
+  };
+
+  const applyCamera = (cam: NoteCamera, options?: { smooth?: boolean }) => {
     pauseTour();
+    if (options?.smooth && mode === cam.mode) {
+      if (cam.mode === "above") {
+        let nextYaw: number;
+        let nextPitch: number;
+        let nextDist: number;
+        let nextTarget: THREE.Vector3;
+        if (cam.orbit) {
+          nextYaw = cam.orbit.yaw;
+          nextPitch = cam.orbit.pitch;
+          nextDist = cam.orbit.dist;
+          nextTarget = v3(cam.orbit.target);
+        } else {
+          nextTarget = v3(cam.lookAt);
+          const offset = v3(cam.position).sub(nextTarget);
+          nextDist = Math.max(MIN_ORBIT_DIST, Math.min(MAX_ORBIT_DIST, offset.length()));
+          nextPitch = Math.max(
+            0.02,
+            Math.min(1.52, Math.asin(Math.max(-1, Math.min(1, offset.y / nextDist)))),
+          );
+          nextYaw = Math.atan2(offset.x, offset.z);
+        }
+        smoothCameraGoal = {
+          mode: "above",
+          yaw: nextYaw,
+          pitch: nextPitch,
+          dist: nextDist,
+          target: nextTarget,
+        };
+        ensureSmoothLoop();
+        return;
+      }
+      walkFreePos = null;
+      if (!captured) {
+        const cur = getCurrentCamera();
+        captured = { mode: "walk", position: [...cur.position], lookAt: [...cur.lookAt] };
+      }
+      smoothCameraGoal = {
+        mode: "walk",
+        eye: v3(cam.position),
+        lookAt: v3(cam.lookAt),
+      };
+      ensureSmoothLoop();
+      return;
+    }
+    smoothCameraGoal = null;
     mode = cam.mode;
     walkFreePos = null;
     captured = cam.mode === "walk" ? cam : null;
@@ -1072,6 +1301,7 @@ export function createAreaViewer(
 
   const onPointerDown = (e: PointerEvent) => {
     pauseTour();
+    smoothCameraGoal = null;
     if ((e.target as HTMLElement).closest(".ld-pin, .ld-note-pin")) return;
     activePointers.add(e.pointerId);
     if (activePointers.size > 1) {
@@ -1139,6 +1369,7 @@ export function createAreaViewer(
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    smoothCameraGoal = null;
     if (mode === "walk") {
       pauseTour();
       if (walkFreePos) {
@@ -1232,6 +1463,7 @@ export function createAreaViewer(
     shiftHeld = e.shiftKey;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
     if (!MOVE_KEYS.has(e.code)) return;
+    smoothCameraGoal = null;
     if (mode === "walk") pauseTour();
     if (!heldKeys.has(e.code)) {
       heldKeys.add(e.code);
@@ -1276,6 +1508,7 @@ export function createAreaViewer(
   const dispose = () => {
     if (tourFrame !== null) cancelAnimationFrame(tourFrame);
     if (moveRaf !== null) cancelAnimationFrame(moveRaf);
+    if (smoothRaf !== null) cancelAnimationFrame(smoothRaf);
     container.removeEventListener("contextmenu", onContextMenu);
     container.removeEventListener("pointerdown", onPointerDown);
     container.removeEventListener("pointermove", onPointerMove);
@@ -1303,36 +1536,6 @@ export function createAreaViewer(
     plainMat.dispose();
     renderer.dispose();
     renderer.domElement.remove();
-  };
-
-  const setPeers = (peers: PeerMarker[]) => {
-    while (peerGroup.children.length > 0) {
-      const child = peerGroup.children.pop()!;
-      child.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
-          else obj.material.dispose();
-        }
-      });
-    }
-    for (const peer of peers) {
-      const marker = new THREE.Group();
-      const eye = v3(peer.eye);
-      marker.position.copy(eye);
-      const mat = new THREE.MeshBasicMaterial({ color: peer.color, toneMapped: false });
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 8), mat);
-      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.55, 8), mat.clone());
-      const dir = v3(peer.target).sub(eye);
-      if (dir.lengthSq() > 1e-4) {
-        dir.normalize();
-        cone.position.copy(dir).multiplyScalar(0.45);
-        cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-      }
-      marker.add(head, cone);
-      peerGroup.add(marker);
-    }
-    draw();
   };
 
   return {

@@ -18,6 +18,7 @@ import { BeatDot } from "@/story/BeatDot.tsx";
 import { stopSlot } from "@/story/palette.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { Input } from "@/components/ui/input";
 import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
@@ -1111,11 +1112,12 @@ export function LevelsPage({
             </div>
 
             <aside className="flex flex-col gap-3">
-              <div className="flex items-center gap-2">
+              <ButtonGroup aria-label="Sidebar panel">
                 <HotkeyTooltip label="Stops list (J/K or 1-9)" shortcut="n">
                   <Button
                     variant={sidebarTab === "stops" ? "default" : "outline"}
                     size="sm"
+                    aria-pressed={sidebarTab === "stops"}
                     onClick={() => setSidebarTab("stops")}
                   >
                     Stops ({area.stops.length})
@@ -1125,13 +1127,14 @@ export function LevelsPage({
                   <Button
                     variant={sidebarTab === "notes" ? "default" : "outline"}
                     size="sm"
+                    aria-pressed={sidebarTab === "notes"}
                     onClick={() => setSidebarTab("notes")}
                   >
                     <span className="size-1.5 rounded-full bg-chart-2" />
                     Notes ({openNoteCount > 0 ? `${openNoteCount} open` : notes.length})
                   </Button>
                 </HotkeyTooltip>
-              </div>
+              </ButtonGroup>
 
               {sidebarTab === "notes" ? (
                 <NotesPanel

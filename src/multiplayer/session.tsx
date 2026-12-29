@@ -21,6 +21,7 @@ import {
   type PeerInfo,
   type PeerMessage,
   type PeerPermissions,
+  type PeerPing,
   type PeerPresence,
   parseInviteHash,
   randomToken,
@@ -162,6 +163,8 @@ export interface MultiplayerContextValue {
   undoActivity: (kind: "area" | "notes" | "story", targetId: string) => Promise<void>;
   jumpToPin: (pin: ChatPin) => void;
   latestJumpCamera: { pose: CameraPose; seq: number } | null;
+  sendPing: (areaId: string, point: [number, number, number]) => void;
+  latestPing: PeerPing | null;
 }
 
 const MultiplayerContext = createContext<MultiplayerContextValue | null>(null);
@@ -219,6 +222,7 @@ export function MultiplayerProvider({
     pose: CameraPose;
     seq: number;
   } | null>(null);
+  const [latestPing, setLatestPing] = useState<PeerPing | null>(null);
 
   const transportRef = useRef<RoomTransport | null>(null);
   const sessionSeqRef = useRef(0);
@@ -468,6 +472,17 @@ export function MultiplayerProvider({
     async (msg: PeerMessage, peerId: string) => {
       const transport = transportRef.current;
       if (!transport) return;
+
+      if (msg.type === "ping") {
+        setLatestPing({
+          id: msg.id,
+          areaId: msg.areaId,
+          point: msg.point,
+          author: msg.author,
+          color: msg.color,
+        });
+        return;
+      }
 
       if (msg.type === "bring_all") {
         const sender = peersRef.current.find((p) => p.peerId === peerId);
@@ -799,6 +814,7 @@ export function MultiplayerProvider({
     updateFollow({ mode: "free" });
     lastSyncedRouteRef.current = null;
     latestLocalCameraRef.current = null;
+    setLatestPing(null);
     setRoomFeed([]);
     setRemoteAgentState(null);
     setAccess(FULL_ACCESS);
@@ -1369,6 +1385,21 @@ export function MultiplayerProvider({
     [onNavigate],
   );
 
+  const sendPing = useCallback((areaId: string, point: [number, number, number]) => {
+    const transport = transportRef.current;
+    if (!transport || connectionRef.current.status === "solo") return;
+    const ping: PeerPing = {
+      id: randomToken(8),
+      areaId,
+      point,
+      author:
+        nameRef.current.trim() || (isHostConnection(connectionRef.current) ? "Director" : "Guest"),
+      color: colorFor(transport.selfId),
+    };
+    setLatestPing(ping);
+    transport.sendMessage({ type: "ping", ...ping });
+  }, []);
+
   const value = useMemo<MultiplayerContextValue>(
     () => ({
       mode,
@@ -1409,6 +1440,8 @@ export function MultiplayerProvider({
       undoActivity,
       jumpToPin,
       latestJumpCamera,
+      sendPing,
+      latestPing,
     }),
     [
       mode,
@@ -1450,6 +1483,8 @@ export function MultiplayerProvider({
       undoActivity,
       jumpToPin,
       latestJumpCamera,
+      sendPing,
+      latestPing,
     ],
   );
 

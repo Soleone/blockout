@@ -8,7 +8,6 @@ import {
   Pause,
   Play,
   Plus,
-  X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -326,6 +325,8 @@ export function LevelsPage({
     syncVersion,
     presences,
     latestJumpCamera,
+    sendPing,
+    latestPing,
     sendMutation,
   } = mp;
   const canEdit = mpMode !== "guest" || myPermissions.canEdit;
@@ -333,6 +334,14 @@ export function LevelsPage({
   const [storageMode, setStorageMode] = useState<StorageMode>("browser");
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [sidebarTab, setSidebarTab] = useState<"stops" | "notes">("stops");
+  const sidebarTabRef = useRef(sidebarTab);
+  const mpModeRef = useRef(mpMode);
+  const sendPingRef = useRef(sendPing);
+  useEffect(() => {
+    sidebarTabRef.current = sidebarTab;
+    mpModeRef.current = mpMode;
+    sendPingRef.current = sendPing;
+  });
   const [draftPick, setDraftPick] = useState<SpotPick | null>(null);
   const [draftText, setDraftText] = useState("");
   const [busyNoteId, setBusyNoteId] = useState<string | null>(null);
@@ -413,7 +422,14 @@ export function LevelsPage({
     const viewer = createAreaViewer(el, area, {
       eyeHeight: game.player?.eyeHeight,
       onStateChange: (next) => setViewerState(next),
+      onPing: (point, altKey) => {
+        if (mpModeRef.current === "solo") return false;
+        if (sidebarTabRef.current === "notes" && !altKey) return false;
+        sendPingRef.current(area.id, point);
+        return true;
+      },
       onPickSpot: (pick) => {
+        setSidebarTab("notes");
         setDraftPick(pick);
         setDraftText("");
       },
@@ -474,6 +490,12 @@ export function LevelsPage({
     const { eye, target, mode } = latestJumpCamera.pose;
     viewerRef.current?.applyCamera({ position: eye, lookAt: target, mode }, { smooth: true });
   }, [area, latestJumpCamera]);
+
+  useEffect(() => {
+    if (!area || !latestPing) return;
+    if (latestPing.areaId !== area.id) return;
+    viewerRef.current?.addPing(latestPing);
+  }, [area, latestPing]);
 
   const singleViewerActive = Boolean(route.levelId && !compareMode && area);
 
@@ -1056,51 +1078,13 @@ export function LevelsPage({
                 {viewerState.mode === "walk"
                   ? "Drag to look · WASD / Q,E to move freely (Shift faster) · Scroll to step along route · Slider or stops snap back"
                   : "Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move"}{" "}
-                · Click a spot to leave a note
+                ·{" "}
+                {mpMode !== "solo"
+                  ? sidebarTab === "notes"
+                    ? "Click a spot to leave a note · Alt+click to ping"
+                    : "Click a spot to ping · Switch to Notes to annotate"
+                  : "Click a spot to leave a note"}
               </p>
-
-              {draftPick ? (
-                <form
-                  className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-card p-2.5"
-                  onSubmit={(e) => {
-                    void handleSaveDraft(e);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") setDraftPick(null);
-                  }}
-                >
-                  <img
-                    src={draftPick.beforeImage}
-                    alt="Captured view"
-                    className="h-10 w-16 shrink-0 rounded border border-border object-cover"
-                  />
-                  <div className="min-w-[180px] flex-1 space-y-1">
-                    <div className="text-xs text-muted-foreground">
-                      {draftPick.pieceId ?? "Spot"} · [{draftPick.point.join(", ")}]
-                    </div>
-                    <input
-                      ref={draftInputRef}
-                      type="text"
-                      value={draftText}
-                      onChange={(e) => setDraftText(e.target.value)}
-                      placeholder="Type a note for this spot (Enter to save, Esc to cancel)"
-                      className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                    />
-                  </div>
-                  <Button type="submit" size="sm" disabled={!draftText.trim()}>
-                    Save note
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Cancel note"
-                    onClick={() => setDraftPick(null)}
-                  >
-                    <X className="size-4" />
-                  </Button>
-                </form>
-              ) : null}
             </div>
 
             <aside className="flex flex-col gap-3">
@@ -1120,6 +1104,7 @@ export function LevelsPage({
                     size="sm"
                     onClick={() => setSidebarTab("notes")}
                   >
+                    <span className="size-1.5 rounded-full bg-chart-2" />
                     Notes ({openNoteCount > 0 ? `${openNoteCount} open` : notes.length})
                   </Button>
                 </HotkeyTooltip>
@@ -1132,6 +1117,14 @@ export function LevelsPage({
                   selectedNoteId={selectedNoteId}
                   storageMode={storageMode}
                   busyNoteId={busyNoteId}
+                  draftPick={draftPick}
+                  draftText={draftText}
+                  draftInputRef={draftInputRef}
+                  onDraftTextChange={setDraftText}
+                  onSaveDraft={(e) => {
+                    void handleSaveDraft(e);
+                  }}
+                  onCancelDraft={() => setDraftPick(null)}
                   onSelectNote={handleSelectNote}
                   onAnswerQuestion={handleAnswerQuestion}
                   onRevertNote={(id) => {

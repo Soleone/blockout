@@ -74,6 +74,14 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     camera: CameraPoseSchema.optional(),
   }),
   z.object({
+    type: z.literal("ping"),
+    id: z.string().max(64),
+    areaId: z.string().min(1).max(120),
+    point: Vec3Schema,
+    author: z.string().min(1).max(40),
+    color: z.string().min(3).max(20),
+  }),
+  z.object({
     type: z.literal("peers"),
     peers: z.array(PeerInfoSchema),
     allowAllEdit: z.boolean(),
@@ -173,6 +181,7 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
 ]);
 
 export type PeerMessage = z.infer<typeof PeerMessageSchema>;
+export type PeerPing = Omit<Extract<PeerMessage, { type: "ping" }>, "type">;
 
 export function parsePeerMessage(
   raw: unknown,

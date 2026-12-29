@@ -50,6 +50,13 @@ interface PeerMarker {
   target: Vec3;
 }
 
+interface PingMarker {
+  id: string;
+  point: Vec3;
+  author: string;
+  color: string;
+}
+
 export interface AreaViewer {
   getCurrentCamera: () => NoteCamera;
   highlight: (id?: string) => void;
@@ -66,6 +73,7 @@ export interface AreaViewer {
   setNotes: (notes: AreaNote[], selectedNoteId: string | null) => void;
   setDraftPoint: (point: Vec3 | null) => void;
   setPeers: (peers: PeerMarker[]) => void;
+  addPing: (ping: PingMarker) => void;
   applyCamera: (cam: NoteCamera, options?: { smooth?: boolean }) => void;
   repaint: () => void;
   dispose: () => void;
@@ -77,6 +85,7 @@ interface ViewerCallbacks {
   eyeHeight?: number;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
+  onPing?: (point: Vec3, altKey: boolean) => boolean;
   onStop?: (stop: Stop) => void;
   onSelectNote?: (noteId: string) => void;
 }
@@ -559,6 +568,20 @@ export function createAreaViewer(
 
   const peerGroup = new THREE.Group();
   scene.add(peerGroup);
+  const pingGroup = new THREE.Group();
+  scene.add(pingGroup);
+
+  type ActivePing = {
+    group: THREE.Group;
+    ring: THREE.Mesh;
+    ringMat: THREE.MeshBasicMaterial;
+    dotMat: THREE.MeshBasicMaterial;
+    beamMat: THREE.MeshBasicMaterial;
+    point: THREE.Vector3;
+    el: HTMLDivElement;
+    startedAt: number;
+  };
+  const activePings: ActivePing[] = [];
 
   const draw = () => {
     const w = container.clientWidth;
@@ -682,6 +705,19 @@ export function createAreaViewer(
       }
     } else {
       draftPinEl.style.display = "none";
+    }
+
+    // Project active multiplayer ping labels
+    for (const ping of activePings) {
+      const projected = ping.point
+        .clone()
+        .add(new THREE.Vector3(0, 0.7, 0))
+        .project(camera);
+      const visible = projected.z >= -1 && projected.z < 1;
+      ping.el.style.display = visible ? "" : "none";
+      if (visible) {
+        ping.el.style.transform = `translate(-50%, 0) translate(${((projected.x + 1) / 2) * w}px, ${((1 - projected.y) / 2) * h}px)`;
+      }
     }
   };
 
@@ -993,12 +1029,45 @@ export function createAreaViewer(
     });
   };
 
+  const PING_DURATION_MS = 3200;
+
+  const disposePing = (ping: ActivePing) => {
+    pingGroup.remove(ping.group);
+    ping.el.remove();
+    ping.group.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.geometry.dispose();
+        if (Array.isArray(obj.material)) obj.material.forEach((m) => m.dispose());
+        else obj.material.dispose();
+      }
+    });
+  };
+
   const stepSmooth = (now: number) => {
     const dt = Math.min(0.1, Math.max(0.001, (now - lastSmoothTick) / 1000));
     lastSmoothTick = now;
     // Exponential damping gives smooth motion across 50-120ms network intervals without overshooting.
     const alpha = 1 - Math.exp(-14 * dt);
     let active = false;
+
+    for (let i = activePings.length - 1; i >= 0; i--) {
+      const ping = activePings[i];
+      const t = (now - ping.startedAt) / PING_DURATION_MS;
+      if (t >= 1) {
+        disposePing(ping);
+        activePings.splice(i, 1);
+        continue;
+      }
+      const easeOut = 1 - (1 - t) * (1 - t);
+      const scale = 0.5 + 3.2 * easeOut;
+      ping.ring.scale.set(scale, scale, 1);
+      ping.ringMat.opacity = Math.max(0, 0.9 * (1 - t * 1.1));
+      const fade = t < 0.6 ? 1 : (1 - t) / 0.4;
+      ping.dotMat.opacity = fade;
+      ping.beamMat.opacity = 0.45 * fade;
+      ping.el.style.opacity = String(fade);
+      active = true;
+    }
 
     for (const entry of peerMarkers.values()) {
       const eyeDistSq = entry.currentEye.distanceToSquared(entry.targetEye);
@@ -1141,6 +1210,68 @@ export function createAreaViewer(
     else if (changed) draw();
   };
 
+  const addPing = (ping: PingMarker) => {
+    const point = v3(ping.point);
+    const group = new THREE.Group();
+    group.position.copy(point);
+
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: ping.color,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.9,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.44, 32), ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.04;
+    ring.renderOrder = 95;
+
+    const dotMat = new THREE.MeshBasicMaterial({
+      color: ping.color,
+      transparent: true,
+      opacity: 1,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.14, 12, 8), dotMat);
+    dot.renderOrder = 96;
+
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: ping.color,
+      transparent: true,
+      opacity: 0.45,
+      depthTest: false,
+      toneMapped: false,
+    });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 2.2, 8), beamMat);
+    beam.position.y = 1.1;
+    beam.renderOrder = 94;
+
+    group.add(ring, dot, beam);
+    pingGroup.add(group);
+
+    const el = document.createElement("div");
+    el.className = "ld-ping-pin";
+    el.style.setProperty("--ping-color", ping.color);
+    el.textContent = ping.author;
+    container.append(el);
+
+    activePings.push({
+      group,
+      ring,
+      ringMat,
+      dotMat,
+      beamMat,
+      point,
+      el,
+      startedAt: performance.now(),
+    });
+    draw();
+    ensureSmoothLoop();
+  };
+
   const applyCamera = (cam: NoteCamera, options?: { smooth?: boolean }) => {
     pauseTour();
     if (options?.smooth && mode === cam.mode) {
@@ -1258,8 +1389,8 @@ export function createAreaViewer(
     draw();
   }
 
-  const pickSpot = (clientX: number, clientY: number) => {
-    if (!callbacks.onPickSpot && !callbacks.onPiece) return;
+  const pickSpot = (clientX: number, clientY: number, altKey = false) => {
+    if (!callbacks.onPickSpot && !callbacks.onPiece && !callbacks.onPing) return;
     const rect = renderer.domElement.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
@@ -1284,6 +1415,7 @@ export function createAreaViewer(
       callbacks.onPiece(pieceId, point, hit.object.userData.bounds);
       return;
     }
+    if (callbacks.onPing?.(point, altKey)) return;
     if (!callbacks.onPickSpot) return;
     renderer.render(scene, camera);
     const beforeImage = renderer.domElement.toDataURL("image/png");
@@ -1364,7 +1496,7 @@ export function createAreaViewer(
     drag = null;
     tapStart = null;
     if (wasTap) {
-      pickSpot(e.clientX, e.clientY);
+      pickSpot(e.clientX, e.clientY, e.altKey);
     }
   };
   const onWheel = (e: WheelEvent) => {
@@ -1523,6 +1655,7 @@ export function createAreaViewer(
     for (const p of pinEls) p.remove();
     for (const { el } of interactiveEls) el.remove();
     for (const { el } of notePinEls) el.remove();
+    for (const ping of activePings.splice(0)) disposePing(ping);
     draftPinEl.remove();
     outline.dispose();
     sun.shadow.dispose();
@@ -1554,6 +1687,7 @@ export function createAreaViewer(
     setNotes,
     setDraftPoint,
     setPeers,
+    addPing,
     applyCamera,
     repaint,
     dispose,

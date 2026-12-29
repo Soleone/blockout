@@ -163,6 +163,16 @@ describe("multiplayer and history", () => {
     });
     expect(bringAll.ok).toBe(true);
 
+    const ping = parsePeerMessage({
+      type: "ping",
+      id: "p1",
+      areaId: "sunken-bell",
+      point: [1, 2, 3],
+      author: "Alex",
+      color: "#38bdf8",
+    });
+    expect(ping.ok).toBe(true);
+
     const invalidType = parsePeerMessage({ type: "exec_shell", cmd: "rm -rf /" });
     expect(invalidType.ok).toBe(false);
 

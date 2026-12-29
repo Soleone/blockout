@@ -1,8 +1,10 @@
-import { useState } from "react";
-import { Check, Copy, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { type FormEvent, type RefObject, useState } from "react";
+import { Check, Copy, MapPin, RefreshCw, RotateCcw, Trash2, X } from "lucide-react";
 import type { Area } from "@/area/types.ts";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+import type { SpotPick } from "@/viewer/scene.ts";
 import { resolveNoteAssetUrl, type StorageMode } from "./api.ts";
 import { formatNotesAsText } from "./patch.ts";
 import type { AreaNote } from "./types.ts";
@@ -13,6 +15,12 @@ interface NotesPanelProps {
   selectedNoteId: string | null;
   storageMode: StorageMode;
   busyNoteId: string | null;
+  draftPick: SpotPick | null;
+  draftText: string;
+  draftInputRef: RefObject<HTMLInputElement | null>;
+  onDraftTextChange: (value: string) => void;
+  onSaveDraft: (e: FormEvent) => void;
+  onCancelDraft: () => void;
   onSelectNote: (note: AreaNote) => void;
   onAnswerQuestion: (noteId: string, answer: string) => void;
   onRevertNote: (noteId: string) => void;
@@ -26,6 +34,12 @@ export function NotesPanel({
   selectedNoteId,
   storageMode,
   busyNoteId,
+  draftPick,
+  draftText,
+  draftInputRef,
+  onDraftTextChange,
+  onSaveDraft,
+  onCancelDraft,
   onSelectNote,
   onAnswerQuestion,
   onRevertNote,
@@ -57,13 +71,16 @@ export function NotesPanel({
   };
 
   return (
-    <div className="flex flex-col gap-3 border-t border-border pt-3">
+    <div className="flex flex-col gap-3 rounded-lg border border-chart-2/35 bg-card/70 p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          {storageMode === "local"
-            ? `Saved to ${area.id}.notes.json`
-            : "Saved in browser. Copy notes to share."}
-        </p>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="size-2 shrink-0 rounded-full bg-chart-2" />
+          <p className="truncate text-xs text-muted-foreground">
+            {storageMode === "local"
+              ? `${area.id}.notes.json`
+              : "Saved in browser. Copy notes to share."}
+          </p>
+        </div>
         <div className="flex items-center gap-1.5">
           {storageMode === "local" ? (
             <HotkeyTooltip label="Reload area and notes from disk" shortcut="r">
@@ -83,18 +100,67 @@ export function NotesPanel({
               }}
             >
               {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
-              {copied ? "Copied" : "Copy notes"}
+              {copied ? "Copied" : "Copy"}
             </Button>
           </HotkeyTooltip>
         </div>
       </div>
 
-      {notes.length === 0 ? (
-        <p className="py-4 text-sm text-muted-foreground">
-          Click or tap any spot on the sketch (from above or while walking) to leave a note.
+      {draftPick ? (
+        <form
+          className="space-y-2.5 rounded-md border border-chart-2/45 bg-background/90 p-2.5 shadow-xs"
+          onSubmit={onSaveDraft}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") onCancelDraft();
+          }}
+        >
+          <div className="flex items-start gap-2.5">
+            <img
+              src={draftPick.beforeImage}
+              alt="Captured view"
+              className="h-11 w-16 shrink-0 rounded border border-border object-cover"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1 text-xs font-medium text-foreground">
+                <MapPin className="size-3 shrink-0 text-chart-2" />
+                <span className="truncate">{draftPick.pieceId ?? "Pinned spot"}</span>
+              </div>
+              <div className="mt-0.5 font-mono text-2xs text-muted-foreground">
+                [{draftPick.point.join(", ")}]
+              </div>
+            </div>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Cancel note"
+              onClick={onCancelDraft}
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <Input
+              ref={draftInputRef}
+              type="text"
+              value={draftText}
+              onChange={(e) => onDraftTextChange(e.target.value)}
+              placeholder="Note for this spot..."
+            />
+            <Button type="submit" size="sm" disabled={!draftText.trim()}>
+              Save
+            </Button>
+          </div>
+          <p className="text-2xs text-muted-foreground">Enter to save · Esc to cancel</p>
+        </form>
+      ) : null}
+
+      {notes.length === 0 && !draftPick ? (
+        <p className="py-3 text-xs text-muted-foreground">
+          Click any spot on the 3D view to drop a note here.
         </p>
-      ) : (
-        <ol className="divide-y divide-border border-t border-border">
+      ) : notes.length === 0 ? null : (
+        <ol className="divide-y divide-border border-t border-border/80">
           {notes.map((note, idx) => {
             const active = note.id === selectedNoteId;
             const pieceMissing = Boolean(note.pieceId && !pieceIds.has(note.pieceId));
@@ -105,7 +171,7 @@ export function NotesPanel({
                 ? "text-destructive"
                 : note.status === "done"
                   ? "text-muted-foreground"
-                  : "text-primary";
+                  : "text-chart-2";
 
             return (
               <li key={note.id} className="py-2.5">
@@ -115,10 +181,11 @@ export function NotesPanel({
                   onClick={() => onSelectNote(note)}
                 >
                   <div className="flex items-baseline justify-between gap-2">
-                    <span className={`text-sm font-medium ${statusClass}`}>
+                    <span className={`text-xs font-semibold ${statusClass}`}>
                       N{idx + 1} · {note.status}
+                      {note.author ? ` · ${note.author}` : ""}
                     </span>
-                    <span className="truncate text-xs text-muted-foreground">
+                    <span className="truncate font-mono text-2xs text-muted-foreground">
                       {note.pieceId
                         ? `${note.pieceId}${pieceMissing ? " (removed)" : ""}`
                         : `[${note.point.join(", ")}]`}

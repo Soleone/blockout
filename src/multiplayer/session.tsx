@@ -203,6 +203,9 @@ export function MultiplayerProvider({
   const pendingRequests = useRef(
     new Map<string, { resolve: (v: unknown) => void; reject: (e: Error) => void }>(),
   );
+  const hostReadyWaiters = useRef<
+    Array<{ resolve: (peerId: string) => void; reject: (e: Error) => void }>
+  >([]);
   const followingPeerIdRef = useRef(followingPeerId);
 
   useEffect(() => {
@@ -577,6 +580,9 @@ export function MultiplayerProvider({
         switch (msg.type) {
           case "welcome": {
             hostPeerIdRef.current = peerId;
+            const waiters = hostReadyWaiters.current.splice(0);
+            for (const waiter of waiters) waiter.resolve(peerId);
+            setConnecting(false);
             setMyPermissions(msg.permissions);
             setAllowAllEditState(msg.allowAllEdit);
             setPeers(msg.peers);
@@ -588,6 +594,7 @@ export function MultiplayerProvider({
               msg.globalPalette,
               msg.agentHandle,
             );
+            setSyncVersion((v) => v + 1);
             return;
           }
           case "peers": {
@@ -675,9 +682,13 @@ export function MultiplayerProvider({
 
   const leaveSession = useCallback(() => {
     const wasGuest = modeRef.current === "guest";
+    modeRef.current = "solo";
     transportRef.current?.leave();
     transportRef.current = null;
     hostPeerIdRef.current = null;
+    for (const waiter of hostReadyWaiters.current.splice(0)) {
+      waiter.reject(new Error("Left multiplayer session"));
+    }
     for (const [, pending] of pendingRequests.current) {
       pending.reject(new Error("Left multiplayer session"));
     }
@@ -705,6 +716,7 @@ export function MultiplayerProvider({
     setError(null);
     const roomId = randomToken(10);
     const key = randomToken(24);
+    modeRef.current = "host";
     try {
       const transport = await connectRoom({
         roomId,
@@ -748,6 +760,7 @@ export function MultiplayerProvider({
       setMyPermissions({ canEdit: true, canPromptAgent: true });
       setInviteUrl(formatInviteUrl(window.location.href, roomId, key));
     } catch (err) {
+      modeRef.current = "solo";
       setError(err instanceof Error ? err.message : "Could not start room");
     } finally {
       setConnecting(false);
@@ -769,12 +782,13 @@ export function MultiplayerProvider({
       setError(null);
       const guestName = loadDisplayName() || "Guest";
       if (nameRef.current === "Director") setDisplayName(guestName);
+      modeRef.current = "guest";
       try {
         const transport = await connectRoom({
           roomId: invite.roomId,
           key: invite.key,
           onPeerJoin: (peerId) => {
-            transport.sendMessage(
+            transportRef.current?.sendMessage(
               { type: "hello", name: (nameRef.current.trim() || guestName).slice(0, 40) },
               peerId,
             );
@@ -797,9 +811,9 @@ export function MultiplayerProvider({
         setMyPermissions({ canEdit: false, canPromptAgent: false });
         setInviteUrl(formatInviteUrl(window.location.href, invite.roomId, invite.key));
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Could not join room");
-      } finally {
+        modeRef.current = "solo";
         setConnecting(false);
+        setError(err instanceof Error ? err.message : "Could not join room");
       }
     },
     [handleMessage, handleRemotePresence, leaveSession, setDisplayName],
@@ -999,10 +1013,34 @@ export function MultiplayerProvider({
     [],
   );
 
+  const waitForHost = useCallback((): Promise<string> => {
+    if (hostPeerIdRef.current) return Promise.resolve(hostPeerIdRef.current);
+    if (modeRef.current !== "guest") return Promise.reject(new Error("Not connected to host"));
+    return new Promise<string>((resolve, reject) => {
+      const waiter = {
+        resolve: (peerId: string) => {
+          window.clearTimeout(timer);
+          resolve(peerId);
+        },
+        reject: (err: Error) => {
+          window.clearTimeout(timer);
+          reject(err);
+        },
+      };
+      const timer = window.setTimeout(() => {
+        const idx = hostReadyWaiters.current.indexOf(waiter);
+        if (idx >= 0) hostReadyWaiters.current.splice(idx, 1);
+        reject(new Error("Timed out connecting to host"));
+      }, 10000);
+      hostReadyWaiters.current.push(waiter);
+    });
+  }, []);
+
   const fetchRemoteResource = useCallback(
-    <T,>(kind: "area" | "notes" | "story", id: string): Promise<T> => {
+    async <T,>(kind: "area" | "notes" | "story", id: string): Promise<T> => {
+      const hostId = await waitForHost();
       return new Promise<T>((resolve, reject) => {
-        if (!transportRef.current || !hostPeerIdRef.current) {
+        if (!transportRef.current) {
           reject(new Error("Not connected to host"));
           return;
         }
@@ -1011,23 +1049,21 @@ export function MultiplayerProvider({
           resolve: resolve as (v: unknown) => void,
           reject,
         });
-        transportRef.current.sendMessage(
-          { type: "fetch_resource", requestId, kind, id },
-          hostPeerIdRef.current,
-        );
+        transportRef.current.sendMessage({ type: "fetch_resource", requestId, kind, id }, hostId);
       });
     },
-    [],
+    [waitForHost],
   );
 
   const sendMutation = useCallback(
-    <T = unknown,>(
+    async <T = unknown,>(
       action: Extract<PeerMessage, { type: "mutate" }>["action"],
       targetId: string,
       payload: unknown,
     ): Promise<T> => {
+      const hostId = await waitForHost();
       return new Promise<T>((resolve, reject) => {
-        if (!transportRef.current || !hostPeerIdRef.current) {
+        if (!transportRef.current) {
           reject(new Error("Not connected to host"));
           return;
         }
@@ -1038,11 +1074,11 @@ export function MultiplayerProvider({
         });
         transportRef.current.sendMessage(
           { type: "mutate", requestId, action, targetId, payload },
-          hostPeerIdRef.current,
+          hostId,
         );
       });
     },
-    [],
+    [waitForHost],
   );
 
   const undoActivity = useCallback(

@@ -434,11 +434,7 @@ function RoomTimelinePanelInner({
                       const isSelf = item.author === selfName;
                       const time = formatShortTime(item.timestamp);
                       return (
-                        <MessageScrollerItem
-                          key={`room-${item.id}`}
-                          messageId={`room-${item.id}`}
-                          scrollAnchor={isSelf}
-                        >
+                        <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
                           <Message align={isSelf ? "end" : "start"}>
                             <MessageContent>
                               <MessageHeader>
@@ -569,11 +565,7 @@ function RoomTimelinePanelInner({
                     const displayPrompt = parsed?.prompt ?? rawText;
                     const isSelf = !author || author === selfName;
                     return (
-                      <MessageScrollerItem
-                        key={`agent-${turn.id}`}
-                        messageId={`agent-${turn.id}`}
-                        scrollAnchor
-                      >
+                      <MessageScrollerItem key={`agent-${turn.id}`} messageId={`agent-${turn.id}`}>
                         <Message align={isSelf ? "end" : "start"}>
                           <MessageContent>
                             <MessageHeader>

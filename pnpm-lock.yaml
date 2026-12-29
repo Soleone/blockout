@@ -207,8 +207,8 @@ importers:
         specifier: ^0.3.1
         version: 0.3.1(@types/react@19.3.4)(react@19.3.1)
       '@soleone/agent-host':
-        specifier: ^0.3.1
-        version: 0.3.1
+        specifier: ^0.4.0
+        version: 0.4.0
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1427,8 +1427,8 @@ packages:
     resolution: {integrity: sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ==}
     engines: {node: '>=18'}
 
-  '@soleone/agent-host@0.3.1':
-    resolution: {integrity: sha512-8jmobHOwQbVSKQteDDXaFhy94digu+kRM6JMpFy8WqnBM4GyHjHdKAgp3a9epTmXzbgi/Dwte0fVHAiAFpQhxw==}
+  '@soleone/agent-host@0.4.0':
+    resolution: {integrity: sha512-0vwWl5fRd+qOJ2b6U4B7OJ02PFPFCLaJfd+kJNzM/WGYZN4QAW4SCaeVwsBC5NTlOQ8HrrO8jLp2NncGVYO05w==}
     engines: {node: '>=22'}
 
   '@standard-schema/spec@1.1.0':
@@ -4717,7 +4717,7 @@ snapshots:
 
   '@sindresorhus/merge-streams@4.0.0': {}
 
-  '@soleone/agent-host@0.3.1': {}
+  '@soleone/agent-host@0.4.0': {}
 
   '@standard-schema/spec@1.1.0': {}
 

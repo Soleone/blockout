@@ -319,6 +319,7 @@ export function LevelsPage({
     mode: mpMode,
     displayName,
     myPermissions,
+    pendingMyRequests,
     requestAccess,
     fetchRemoteResource,
     publishPresence,
@@ -897,9 +898,14 @@ export function LevelsPage({
                 Edit pieces
               </Button>
             ) : (
-              <Button size="sm" variant="outline" onClick={() => requestAccess("edit")}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pendingMyRequests.edit}
+                onClick={() => requestAccess("edit")}
+              >
                 <Lock data-icon="inline-start" />
-                Request edit access
+                {pendingMyRequests.edit ? "Edit access requested…" : "Request edit access"}
               </Button>
             ))}
           {level ? (

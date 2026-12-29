@@ -255,6 +255,7 @@ export function StoryPage({
   const {
     mode: mpMode,
     myPermissions,
+    pendingMyRequests,
     requestAccess,
     fetchRemoteResource,
     sendMutation,
@@ -475,9 +476,14 @@ export function StoryPage({
 
         <div className="flex flex-wrap items-center gap-2">
           {!canEdit ? (
-            <Button variant="outline" size="sm" onClick={() => requestAccess("edit")}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={pendingMyRequests.edit}
+              onClick={() => requestAccess("edit")}
+            >
               <Lock data-icon="inline-start" />
-              Request edit access
+              {pendingMyRequests.edit ? "Edit access requested…" : "Request edit access"}
             </Button>
           ) : null}
           <HotkeyTooltip label="Undo last change" shortcut="mod+z">

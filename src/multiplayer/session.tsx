@@ -122,6 +122,7 @@ export interface MultiplayerContextValue {
   bringEveryoneHere: () => void;
   allowAllEdit: boolean;
   myPermissions: PeerPermissions;
+  pendingMyRequests: { edit: boolean; agent: boolean };
   roomFeed: RoomFeedItem[];
   remoteAgentState: unknown;
   syncVersion: number;
@@ -129,6 +130,7 @@ export interface MultiplayerContextValue {
   joinRoomByUrl: (urlOrHash: string) => Promise<void>;
   leaveSession: () => void;
   setPeerPermission: (peerId: string, patch: Partial<PeerPermissions>) => void;
+  dismissAccessRequest: (id: string) => void;
   setAllowAllEdit: (allow: boolean) => void;
   requestAccess: (kind: "edit" | "agent") => void;
   sendRoomInput: (raw: string, options?: { forceAgent?: boolean; pin?: ChatPin }) => void;
@@ -203,6 +205,7 @@ export function MultiplayerProvider({
     canEdit: true,
     canPromptAgent: true,
   });
+  const [pendingMyRequests, setPendingMyRequests] = useState({ edit: false, agent: false });
   const [roomFeed, setRoomFeed] = useState<RoomFeedItem[]>([]);
   const [remoteAgentState, setRemoteAgentState] = useState<unknown>(null);
   const [syncVersion, setSyncVersion] = useState(0);
@@ -661,7 +664,13 @@ export function MultiplayerProvider({
             setAllowAllEditState(msg.allowAllEdit);
             setRoomAgentHandle(msg.agentHandle);
             const me = msg.peers.find((p) => p.peerId === transport.selfId);
-            if (me) setMyPermissions(me.permissions);
+            if (me) {
+              setMyPermissions(me.permissions);
+              setPendingMyRequests((prev) => ({
+                edit: me.permissions.canEdit ? false : prev.edit,
+                agent: me.permissions.canPromptAgent ? false : prev.agent,
+              }));
+            }
             return;
           }
           case "chat": {
@@ -767,6 +776,7 @@ export function MultiplayerProvider({
     setRoomFeed([]);
     setRemoteAgentState(null);
     setMyPermissions({ canEdit: true, canPromptAgent: true });
+    setPendingMyRequests({ edit: false, agent: false });
     setRoomAgentHandle(agentHandleRef.current);
     if (window.location.hash.includes("room=")) {
       window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}`);
@@ -905,7 +915,10 @@ export function MultiplayerProvider({
       setPeers(nextPeers);
       setRoomFeed((prev) =>
         prev.map((item) =>
-          item.kind === "access_request" && item.peerId === peerId
+          item.kind === "access_request" &&
+          item.peerId === peerId &&
+          ((item.requestKind === "edit" && patch.canEdit) ||
+            (item.requestKind === "agent" && patch.canPromptAgent))
             ? { ...item, resolved: true }
             : item,
         ),
@@ -915,6 +928,14 @@ export function MultiplayerProvider({
     [broadcastPeers],
   );
 
+  const dismissAccessRequest = useCallback((id: string) => {
+    setRoomFeed((prev) =>
+      prev.map((item) =>
+        item.kind === "access_request" && item.id === id ? { ...item, resolved: true } : item,
+      ),
+    );
+  }, []);
+
   const setAllowAllEdit = useCallback(
     (allow: boolean) => {
       if (modeRef.current !== "host") return;
@@ -923,18 +944,68 @@ export function MultiplayerProvider({
         p.role === "guest" ? { ...p, permissions: { ...p.permissions, canEdit: allow } } : p,
       );
       setPeers(nextPeers);
+      if (allow) {
+        setRoomFeed((prev) =>
+          prev.map((item) =>
+            item.kind === "access_request" && item.requestKind === "edit"
+              ? { ...item, resolved: true }
+              : item,
+          ),
+        );
+      }
       broadcastPeers(nextPeers, allow);
     },
     [broadcastPeers],
   );
 
-  const requestAccess = useCallback((kind: "edit" | "agent") => {
-    if (modeRef.current !== "guest" || !hostPeerIdRef.current) return;
-    transportRef.current?.sendMessage(
-      { type: "request_access", kind, author: nameRef.current.trim() || "Guest" },
-      hostPeerIdRef.current,
-    );
+  const waitForHost = useCallback((): Promise<string> => {
+    if (hostPeerIdRef.current) return Promise.resolve(hostPeerIdRef.current);
+    if (modeRef.current !== "guest") return Promise.reject(new Error("Not connected to host"));
+    return new Promise<string>((resolve, reject) => {
+      const waiter = {
+        resolve: (peerId: string) => {
+          window.clearTimeout(timer);
+          resolve(peerId);
+        },
+        reject: (err: Error) => {
+          window.clearTimeout(timer);
+          reject(err);
+        },
+      };
+      const timer = window.setTimeout(() => {
+        const idx = hostReadyWaiters.current.indexOf(waiter);
+        if (idx >= 0) hostReadyWaiters.current.splice(idx, 1);
+        reject(new Error("Timed out connecting to host"));
+      }, 10000);
+      hostReadyWaiters.current.push(waiter);
+    });
   }, []);
+
+  const requestAccess = useCallback(
+    (kind: "edit" | "agent") => {
+      if (modeRef.current !== "guest") return;
+      const author = nameRef.current.trim() || "Guest";
+      setPendingMyRequests((prev) => ({ ...prev, [kind]: true }));
+      appendFeed({
+        kind: "activity",
+        id: randomToken(8),
+        author,
+        summary: kind === "edit" ? "requested edit access" : "requested agent access",
+        timestamp: new Date().toISOString(),
+      });
+      const sendTo = (hostId: string) => {
+        transportRef.current?.sendMessage({ type: "request_access", kind, author }, hostId);
+      };
+      if (hostPeerIdRef.current) {
+        sendTo(hostPeerIdRef.current);
+      } else {
+        void waitForHost()
+          .then(sendTo)
+          .catch(() => {});
+      }
+    },
+    [appendFeed, waitForHost],
+  );
 
   const sendRoomInput = useCallback(
     (raw: string, options?: { forceAgent?: boolean; pin?: ChatPin }) => {
@@ -1125,29 +1196,6 @@ export function MultiplayerProvider({
     [],
   );
 
-  const waitForHost = useCallback((): Promise<string> => {
-    if (hostPeerIdRef.current) return Promise.resolve(hostPeerIdRef.current);
-    if (modeRef.current !== "guest") return Promise.reject(new Error("Not connected to host"));
-    return new Promise<string>((resolve, reject) => {
-      const waiter = {
-        resolve: (peerId: string) => {
-          window.clearTimeout(timer);
-          resolve(peerId);
-        },
-        reject: (err: Error) => {
-          window.clearTimeout(timer);
-          reject(err);
-        },
-      };
-      const timer = window.setTimeout(() => {
-        const idx = hostReadyWaiters.current.indexOf(waiter);
-        if (idx >= 0) hostReadyWaiters.current.splice(idx, 1);
-        reject(new Error("Timed out connecting to host"));
-      }, 10000);
-      hostReadyWaiters.current.push(waiter);
-    });
-  }, []);
-
   const fetchRemoteResource = useCallback(
     async <T,>(kind: "area" | "notes" | "story", id: string): Promise<T> => {
       const hostId = await waitForHost();
@@ -1252,6 +1300,7 @@ export function MultiplayerProvider({
       bringEveryoneHere,
       allowAllEdit,
       myPermissions,
+      pendingMyRequests,
       roomFeed,
       remoteAgentState,
       syncVersion,
@@ -1259,6 +1308,7 @@ export function MultiplayerProvider({
       joinRoomByUrl,
       leaveSession,
       setPeerPermission,
+      dismissAccessRequest,
       setAllowAllEdit,
       requestAccess,
       sendRoomInput,
@@ -1290,6 +1340,7 @@ export function MultiplayerProvider({
       bringEveryoneHere,
       allowAllEdit,
       myPermissions,
+      pendingMyRequests,
       roomFeed,
       remoteAgentState,
       syncVersion,
@@ -1297,6 +1348,7 @@ export function MultiplayerProvider({
       joinRoomByUrl,
       leaveSession,
       setPeerPermission,
+      dismissAccessRequest,
       setAllowAllEdit,
       requestAccess,
       sendRoomInput,

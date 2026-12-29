@@ -93,9 +93,13 @@ def simulate_jump(world, start_x, start_y, start_foot_z, dx, dy, player, ignore)
     """Simulates a 60 Hz parabolic jump arc with Unreal gravity and capsule sweeps."""
     r = player["radiusCm"]
     hh = player["halfHeightCm"]
-    speed = player["walkSpeedCmS"]
     jump_z = math.sqrt(2.0 * GRAVITY_CM_S2 * player["maxJumpHeightCm"])
 
+    # Choose a takeoff speed that respects the configured level-ground range.
+    flight_time = 2 * jump_z / GRAVITY_CM_S2
+    if flight_time <= 0 or player["maxJumpDistCm"] <= 0:
+        return {"ok": False, "reason": "jumping disabled"}
+    speed = min(player["walkSpeedCmS"], player["maxJumpDistCm"] / flight_time)
     x, y = start_x, start_y
     z = start_foot_z + hh + GROUND_SNAP_EPS
     vz = jump_z

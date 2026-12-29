@@ -5,6 +5,17 @@ import type { Area, ExpandedArea, Vec3 } from "./types.ts";
 export function analyzeDesign(area: Area, expanded: ExpandedArea, { player, routes }: CheckReport) {
   const main = area.routes.find((r) => r.kind === "main");
   const items: ReviewItem[] = [];
+  for (const route of routes) {
+    for (const point of route.unsupportedTurns) {
+      items.push({
+        rule: "route.landing",
+        subject: route.id,
+        source: "candidate",
+        point,
+        prompt: `${route.id} turns over a gap or drop at [${point.join(", ")}]. Is there room to land before changing direction?`,
+      });
+    }
+  }
   const locate = (point: Vec3) => main && locateOnRoute(main, point, area.interactives, expanded);
   const ordered = area.stops
     .flatMap((stop) => {

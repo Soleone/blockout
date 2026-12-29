@@ -35,7 +35,12 @@ export interface CheckReport {
   ok: boolean;
   player: PlayerSpec;
   checks: CheckResult[];
-  routes: { id: string; opened: string[]; problems: Record<string, string> }[];
+  routes: {
+    id: string;
+    opened: string[];
+    unsupportedTurns: Vec3[];
+    problems: Record<string, string>;
+  }[];
   profile?: {
     points: { distance: number; height: number }[];
     stops: { name: string; distance: number }[];
@@ -412,6 +417,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
     }));
     const opened = new Set<string>();
     let active = activeBoxes(expanded, opened);
+    const unsupportedTurns: Vec3[] = [];
     let gapStart: Vec3 | null = null;
     let prevGroundY: number | null = null;
     let prevWasSupported = false;
@@ -480,6 +486,18 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
           boxes = active.filter(nearby);
         }
         const groundY = hasSupport(pos, boxes, area.interactives, player);
+        // A short jump can span a gap, but turning midair may require a landing.
+        if (s === 0 && i > 0 && (groundY === null || Math.abs(groundY - a[1]) > player.maxStep)) {
+          const prev = route.points[i - 1];
+          const lengths = dist2XZ(prev, a) * dist2XZ(a, b);
+          const dot = (a[0] - prev[0]) * (b[0] - a[0]) + (a[2] - prev[2]) * (b[2] - a[2]);
+          if (
+            lengths > 0 &&
+            dot < Math.cos(Math.PI / 6) * lengths &&
+            !unsupportedTurns.some((point) => dist3(point, a) < 0.01)
+          )
+            unsupportedTurns.push(a);
+        }
 
         if (groundY !== null) {
           if (gapStart !== null) {
@@ -561,6 +579,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
     routes.push({
       id: route.id,
       opened: [...opened],
+      unsupportedTurns,
       problems: Object.fromEntries(
         counts.filter((g) => g.issues.length > g.start).map((g) => [g.category, g.issues[g.start]]),
       ),

@@ -274,3 +274,21 @@ test("area.regression: losing access to another route is visible even with an ex
     ),
   ).toBe(true);
 });
+
+test("area.choices: flag a turn over a short gap while allowing a straight jump", () => {
+  const a = hall();
+  a.pieces = [
+    { id: "start", type: "box", bounds: [-1, 1, -1, 0, -1, 1] },
+    { id: "end", type: "box", bounds: [3, 5, -1, 0, -1, 3] },
+  ];
+  a.interactives = [];
+  a.routes[0].points = [
+    [0, 0, 0],
+    [2, 0, 0],
+    [4, 0, 2],
+  ];
+  const turns = () => snapshot(a).review.items.filter((i) => i.rule === "route.landing");
+  expect(turns()[0]?.point).toEqual([2, 0, 0]);
+  a.routes[0].points[2] = [4, 0, 0];
+  expect(turns()).toEqual([]);
+});

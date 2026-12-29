@@ -394,9 +394,9 @@ export function storyTools({
           throw new Error("sketch must be a JSON string or object");
         }
         const input = source ? reviseSketch(levels.read(source), changes) : changes;
-        const { area, issues, summary } = reviewSketch(input, current.player);
+        const { area, issues, summary, advisory } = reviewSketch(input, current.player);
         notify({ type: "sketch", game, levelId: level, source, area } satisfies StoryEvent);
-        return { preview: area.title, issues, summary };
+        return { preview: area.title, issues, summary, advisory };
       },
     },
     {

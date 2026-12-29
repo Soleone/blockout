@@ -375,6 +375,7 @@ function checkRoutesAndGeometry(
   // 2. Walk every route and verify steps, jump gaps, headroom, and obstructions
   for (const route of area.routes) {
     const opened = new Set<string>();
+    let active = activeBoxes(expanded, opened);
     let gapStart: Vec3 | null = null;
     let prevGroundY: number | null = null;
     let prevWasSupported = false;
@@ -394,7 +395,7 @@ function checkRoutesAndGeometry(
           gapStart = null;
         }
         if (ladder) {
-          const boxes = activeBoxes(expanded, opened);
+          const boxes = active;
           const bottom = a[1] <= b[1] ? a : b;
           const top = a[1] <= b[1] ? b : a;
           if (hasSupport(bottom, boxes, area.interactives, player) === null) {
@@ -416,10 +417,21 @@ function checkRoutesAndGeometry(
 
       const segLen = dist3(a, b);
       const samples = Math.max(1, Math.ceil(segLen / 0.25));
+      // Both support and body tests stay inside this swept XZ rectangle.
+      // Keep expansion order for overlapping floors and first-hit diagnostics.
+      const margin = player.radius + 1e-8;
+      const minX = Math.min(a[0], b[0]) - margin;
+      const maxX = Math.max(a[0], b[0]) + margin;
+      const minZ = Math.min(a[2], b[2]) - margin;
+      const maxZ = Math.max(a[2], b[2]) + margin;
+      const nearby = ({ bounds }: ExpandedBox) =>
+        bounds[1] >= minX && bounds[0] <= maxX && bounds[5] >= minZ && bounds[4] <= maxZ;
+      let boxes = active.filter(nearby);
       for (let s = 0; s <= samples; s++) {
         const pos = lerp3(a, b, s / samples);
 
         // Activate any nearby trigger/lever along the route (e.g. drawbridge lever, secret brick)
+        const previousCount = opened.size;
         for (const inter of area.interactives) {
           if (!inter.opens || opened.has(inter.opens)) continue;
           if (dist2XZ(pos, inter.at) <= 2.0 && Math.abs(pos[1] - inter.at[1]) <= 2.2) {
@@ -427,7 +439,10 @@ function checkRoutesAndGeometry(
           }
         }
 
-        const boxes = activeBoxes(expanded, opened);
+        if (opened.size !== previousCount) {
+          active = activeBoxes(expanded, opened);
+          boxes = active.filter(nearby);
+        }
         const groundY = hasSupport(pos, boxes, area.interactives, player);
 
         if (groundY !== null) {

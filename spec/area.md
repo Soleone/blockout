@@ -1,5 +1,10 @@
 # Area format and checks
 
+| Rule           | When                                  | Then                                                                                                                                                           |
+| -------------- | ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `area.review`  | A draft is reviewed                   | Geometry failures, candidate rules and playtest prompts stay separate. Local verdicts and evidence can be exported with the sketch without affecting approval. |
+| `area.project` | A game review has a BuildYard adapter | The report compares player measurements in metres and can verify the linked project and Interactives status with local Supplydrop.                             |
+
 | Rule              | When                                                                                                          | Then                                                                                                                                                                                |
 | ----------------- | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `area.expand`     | An area JSON file uses semantic pieces (`wall`, `bridge`, `stairs`, `tower`, `room`, `ladder`, `prop`, `box`) | Expanding it produces axis-aligned geometry tagged with each piece's stable ID, and converts coordinates to Unreal centimetres `(x*100, z*100, y*100)`                              |

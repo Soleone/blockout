@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
+import { formatInviteMessage, isLocalInvite } from "./protocol.ts";
 import { useMultiplayer } from "./session.tsx";
 
 export function SharePopover() {
@@ -34,7 +35,7 @@ export function SharePopover() {
   async function copyInvite() {
     if (!mp.inviteUrl) return;
     try {
-      await navigator.clipboard.writeText(mp.inviteUrl);
+      await navigator.clipboard.writeText(formatInviteMessage(mp.inviteUrl));
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -135,13 +136,13 @@ export function SharePopover() {
                     if (joinInput.trim()) void mp.joinRoomByUrl(joinInput.trim());
                   }}
                 >
-                  <Label htmlFor="mp-join">Join an invite link</Label>
+                  <Label htmlFor="mp-join">Join a room</Label>
                   <div className="flex gap-1.5">
                     <Input
                       id="mp-join"
                       value={joinInput}
                       onChange={(e) => setJoinInput(e.target.value)}
-                      placeholder="Paste #room=... link"
+                      placeholder="Paste an invite"
                     />
                     <Button size="sm" variant="outline" type="submit" disabled={mp.connecting}>
                       <Link2 className="size-3.5" />
@@ -151,7 +152,21 @@ export function SharePopover() {
               </>
             ) : (
               <>
-                {mp.inviteUrl ? (
+                {mp.inviteUrl && isLocalInvite(mp.inviteUrl) ? (
+                  <div className="flex flex-col gap-1.5">
+                    <Button size="sm" className="w-full" onClick={() => void copyInvite()}>
+                      {copied ? (
+                        <Check className="size-3.5" data-icon="inline-start" />
+                      ) : (
+                        <Copy className="size-3.5" data-icon="inline-start" />
+                      )}
+                      {copied ? "Copied" : "Copy invite"}
+                    </Button>
+                    <p className="text-xs text-muted-foreground">
+                      Send it to someone with Blockout. They paste it under Share.
+                    </p>
+                  </div>
+                ) : mp.inviteUrl ? (
                   <div className="flex items-center gap-1.5">
                     <Input readOnly value={mp.inviteUrl} />
                     <Button size="icon-sm" variant="outline" onClick={() => void copyInvite()}>

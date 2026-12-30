@@ -12,7 +12,7 @@ import type { AreaNote, NotesFile } from "@/annotations/types.ts";
 import { normalizePalette, type Palette } from "@/story/palette.ts";
 import type { StoryEvent, StorySummary } from "@/story/types.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
-import { changeWorld, undoWorld } from "@/world/api.ts";
+import { changeWorld, redoWorld, undoWorld } from "@/world/api.ts";
 import type { WorldChange } from "@/world/types.ts";
 import { formatAgentContext, parseRoomInput } from "./mention.ts";
 import {
@@ -418,7 +418,8 @@ export function MultiplayerProvider({
         case "story_duplicate":
         case "story_expand_beat":
         case "story_link_level":
-        case "story_undo": {
+        case "story_undo":
+        case "story_redo": {
           const pathMap: Record<string, string> = {
             story_update: "/api/story/update",
             story_change_draft: "/api/story/change-draft",
@@ -428,6 +429,7 @@ export function MultiplayerProvider({
             story_expand_beat: "/api/story/expand-beat",
             story_link_level: "/api/story/link-level",
             story_undo: "/api/story/undo",
+            story_redo: "/api/story/redo",
           };
           const res = await fetch(`${pathMap[action]}?id=${encodeURIComponent(targetId)}`, {
             method: "POST",
@@ -436,24 +438,28 @@ export function MultiplayerProvider({
           });
           const body = (await res.json()) as { error?: string };
           if (!res.ok) throw new Error(body.error ?? `Story edit failed (${res.status})`);
+          const stepped = { story_undo: "Undid", story_redo: "Redid" }[action as string];
           return {
             data: body,
-            summary: action === "story_undo" ? "Undid storyboard edit" : "Edited storyboard",
+            summary: stepped ? `${stepped} storyboard edit` : "Edited storyboard",
             syncKind: "story",
-            undoKind: action === "story_undo" ? undefined : "story",
+            undoKind: stepped ? undefined : "story",
           };
         }
         case "world_change":
-        case "world_undo": {
-          const undoing = action === "world_undo";
-          const data = undoing
-            ? await undoWorld(targetId)
+        case "world_undo":
+        case "world_redo": {
+          const step = { world_undo: undoWorld, world_redo: redoWorld }[action as string];
+          const data = step
+            ? await step(targetId)
             : await changeWorld(targetId, payload as WorldChange);
           return {
             data,
-            summary: undoing ? "Undid world edit" : "Edited the world map",
+            summary: !step
+              ? "Edited the world map"
+              : `${action === "world_undo" ? "Undid" : "Redid"} world edit`,
             syncKind: "world",
-            undoKind: undoing ? undefined : "world",
+            undoKind: step ? undefined : "world",
           };
         }
         case "level_duplicate_variant": {

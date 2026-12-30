@@ -20,3 +20,4 @@ async function call(path: string, gameId: string, body?: object): Promise<OpenWo
 export const loadWorld = (gameId: string) => call("", gameId);
 export const changeWorld = (gameId: string, change: WorldChange) => call("/change", gameId, change);
 export const undoWorld = (gameId: string) => call("/undo", gameId, {});
+export const redoWorld = (gameId: string) => call("/redo", gameId, {});

@@ -165,7 +165,11 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
     ],
   });
 
-  const full = (id: string) => ({ story: stories.read(id), canUndo: stories.canUndo(id) });
+  const full = (id: string) => ({
+    story: stories.read(id),
+    canUndo: stories.canUndo(id),
+    canRedo: stories.canRedo(id),
+  });
   const pickDir = options.pickDirectory ?? nativePickDirectory;
   const actions: Record<string, (id: string, body: unknown) => unknown> = {
     "GET /api/app/info": () => ({ version, desktop }),
@@ -256,6 +260,7 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
     "GET /api/world": (id) => worlds.read(id),
     "POST /api/world/change": (id, body) => worlds.change(id, body),
     "POST /api/world/undo": (id) => worlds.undo(id),
+    "POST /api/world/redo": (id) => worlds.redo(id),
     "GET /api/stories": () =>
       stories.list().map((s) => ({
         id: s.id,
@@ -311,6 +316,10 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
     },
     "POST /api/story/undo": (id) => {
       stories.undo(id);
+      return full(id);
+    },
+    "POST /api/story/redo": (id) => {
+      stories.redo(id);
       return full(id);
     },
     "POST /api/story/update": (id, body) => {

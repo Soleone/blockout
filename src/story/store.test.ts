@@ -136,6 +136,18 @@ test("story.undo: undo takes back one change at a time", () => {
   expect(stories.read(id)).toEqual(before);
 });
 
+test("story.redo: redo brings an undone change back until a new change is made", () => {
+  const stories = makeStories();
+  stories.pick(id, "draft-b");
+  const picked = stories.read(id);
+  stories.undo(id);
+  stories.redo(id);
+  expect(stories.read(id)).toEqual(picked);
+  stories.undo(id);
+  stories.unpick(id);
+  expect(stories.canRedo(id)).toBe(false);
+});
+
 test("agent.follow: the page hears what the agent changed or wants to show", async () => {
   const stories = makeStories();
   const heard: unknown[] = [];

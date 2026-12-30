@@ -48,7 +48,7 @@ function checkReferences({ places, links }: World, game: Game): void {
   }
 }
 
-/** One world map per game. Every change can be undone. */
+/** One world map per game. Every change can be undone and redone. */
 export function worldStore(folder: string, games: () => Game[]) {
   const history = historyStore(folder);
 
@@ -77,7 +77,16 @@ export function worldStore(folder: string, games: () => Game[]) {
 
   function read(gameId: string): OpenWorld {
     gameOf(gameId);
-    return { world: load(gameId), canUndo: history.canUndo("world", gameId) };
+    return {
+      world: load(gameId),
+      canUndo: history.canUndo("world", gameId),
+      canRedo: history.canRedo("world", gameId),
+    };
+  }
+
+  function step(direction: "undo" | "redo", gameId: string): OpenWorld {
+    gameOf(gameId);
+    return write(gameId, history.step(direction, "world", gameId, load(gameId)));
   }
 
   return {
@@ -97,10 +106,8 @@ export function worldStore(folder: string, games: () => Game[]) {
       history.record({ kind: "world", targetId: gameId, summary: "Changed the world", before });
       return write(gameId, next);
     },
-    undo(gameId: string): OpenWorld {
-      gameOf(gameId);
-      return write(gameId, history.pop<World>("world", gameId).entry.before);
-    },
+    undo: (gameId: string) => step("undo", gameId),
+    redo: (gameId: string) => step("redo", gameId),
   };
 }
 

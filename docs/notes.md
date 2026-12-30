@@ -158,3 +158,7 @@ For now: SoulsLoop's prison gate follows the picked draft, high on the north sid
 Proposed next: the locked variants stand together in 3D, with checks for exits that don't meet, overlaps, long empty walks and shortcuts that save nothing.
 
 Also open: storyboard beats pointing to places on the map, and reading places from an existing Unreal level inside the app.
+
+## Redo, 2026-12-29
+
+Soleone wants redo wherever there is undo, after pressing Undo too often and losing the whole world map.

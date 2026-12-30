@@ -4,6 +4,7 @@ import type { Storyboard, StorySummary, View } from "./types.ts";
 export interface OpenStory {
   story: Storyboard;
   canUndo: boolean;
+  canRedo: boolean;
 }
 
 async function call<T>(path: string, body?: object): Promise<T> {
@@ -30,6 +31,7 @@ export const loadStory = (id: string) => call<OpenStory>(at("", id));
 export const createStory = (gameId: string, title: string, brief: string, levelId?: string) =>
   call<{ storyId: string; games?: Game[] }>("/api/story/create", { gameId, title, brief, levelId });
 export const undoStory = (id: string) => call<OpenStory>(at("/undo", id), {});
+export const redoStory = (id: string) => call<OpenStory>(at("/redo", id), {});
 export const updateStoryMeta = (id: string, edit: { title?: string; brief?: string }) =>
   call<OpenStory>(at("/update", id), edit);
 export const updateDraft = (

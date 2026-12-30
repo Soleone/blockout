@@ -4,6 +4,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -35,13 +36,14 @@ function changedDraft(draft: Draft, change: DraftChange): Draft {
   return { ...draft, ...fields, id: draft.id, moments };
 }
 
-/** Storyboards as files, one each. Every change can be undone. */
+/** Storyboards as files, one each. Every change can be undone and redone. */
 export function storyStore(folder: string) {
   const fileOf = (id: string) => {
     checkSlug(id, "A storyboard");
     return join(folder, `${id}.json`);
   };
   const historyOf = (id: string) => join(folder, ".history", `${id}.json`);
+  const redoOf = (id: string) => join(folder, ".history", `${id}.redo.json`);
 
   function writeJson(path: string, value: unknown): void {
     mkdirSync(dirname(path), { recursive: true });
@@ -55,21 +57,27 @@ export function storyStore(folder: string) {
     return JSON.parse(readFileSync(file, "utf8")) as Storyboard;
   }
 
-  function history(id: string): Storyboard[] {
-    return existsSync(historyOf(id))
-      ? (JSON.parse(readFileSync(historyOf(id), "utf8")) as Storyboard[])
-      : [];
+  function stepsIn(file: string): Storyboard[] {
+    return existsSync(file) ? (JSON.parse(readFileSync(file, "utf8")) as Storyboard[]) : [];
   }
 
-  function writeHistory(id: string, steps: Storyboard[]): void {
-    mkdirSync(join(folder, ".history"), { recursive: true });
-    writeJson(historyOf(id), steps);
+  /** Moves the story one step along one stack and keeps the current one on the other. */
+  function step(id: string, direction: "undo" | "redo"): void {
+    const [from, to] =
+      direction === "undo" ? [historyOf(id), redoOf(id)] : [redoOf(id), historyOf(id)];
+    const steps = stepsIn(from);
+    const next = steps.pop();
+    if (!next) throw new Error(`Nothing to ${direction}`);
+    writeJson(to, [...stepsIn(to), read(id)]);
+    writeJson(fileOf(id), next);
+    writeJson(from, steps);
   }
 
   function change(id: string, edit: (story: Storyboard) => Partial<Storyboard>): Storyboard {
     const before = read(id);
     const after = { ...before, ...edit(before), id };
-    writeHistory(id, [...history(id), before].slice(-UNDO_STEPS));
+    writeJson(historyOf(id), [...stepsIn(historyOf(id)), before].slice(-UNDO_STEPS));
+    rmSync(redoOf(id), { force: true });
     writeJson(fileOf(id), after);
     return after;
   }
@@ -90,7 +98,8 @@ export function storyStore(folder: string) {
             .sort()
             .map((file) => read(file.slice(0, -".json".length)))
         : [],
-    canUndo: (id: string) => history(id).length > 0,
+    canUndo: (id: string) => stepsIn(historyOf(id)).length > 0,
+    canRedo: (id: string) => stepsIn(redoOf(id)).length > 0,
     create(id: string, title: string, brief: string, parent?: StoryParent): void {
       if (existsSync(fileOf(id))) throw new Error(`There already is a storyboard ${id}`);
       const story: Storyboard = {
@@ -105,13 +114,8 @@ export function storyStore(folder: string) {
       };
       writeJson(fileOf(id), story);
     },
-    undo(id: string): void {
-      const steps = history(id);
-      const last = steps.pop();
-      if (!last) throw new Error("Nothing to undo");
-      writeJson(fileOf(id), last);
-      writeHistory(id, steps);
-    },
+    undo: (id: string) => step(id, "undo"),
+    redo: (id: string) => step(id, "redo"),
     /** Adds a draft, or replaces the one with the same id. */
     saveDraft(id: string, draft: Draft): void {
       checkDraft(draft);

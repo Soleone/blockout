@@ -1,4 +1,4 @@
-import { Box, GitFork, Lock, Plus, Undo2 } from "lucide-react";
+import { Box, GitFork, Lock, Plus, Redo2, Undo2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
 import { Badge } from "@/components/ui/badge";
@@ -18,6 +18,7 @@ import {
   linkLevel,
   type OpenStory,
   pickDraft,
+  redoStory,
   undoStory,
   unpickDraft,
   updateDraft,
@@ -299,6 +300,23 @@ export function StoryPage({
       : undoStory(storyId);
   }
 
+  function doRedo(storyId: string) {
+    return mpMode === "guest"
+      ? sendMutation<OpenStory>("story_redo", storyId, {})
+      : redoStory(storyId);
+  }
+
+  useHotkey({
+    id: "story.redo",
+    shortcut: "mod+shift+z",
+    label: "Redo storyboard change",
+    group: "Storyboard",
+    enabled: Boolean(loadedStory?.canRedo && !busy && canEdit),
+    handler: () => {
+      if (loadedStory) void run(doRedo(loadedStory.story.id));
+    },
+  });
+
   useHotkey({
     id: "story.undo",
     shortcut: "mod+z",
@@ -392,7 +410,7 @@ export function StoryPage({
               draft: variantId,
             })
           : await duplicateDraft(storyId, variantId);
-      setOpen({ story: result.story, canUndo: result.canUndo });
+      setOpen({ story: result.story, canUndo: result.canUndo, canRedo: result.canRedo });
       setFailure(undefined);
       onStoriesChange();
       onNavigate({
@@ -445,7 +463,7 @@ export function StoryPage({
 
   if (failure) return <p className="text-sm text-destructive">{failure}</p>;
   if (!open || open.story.id !== id) return null;
-  const { story, canUndo } = open;
+  const { story, canUndo, canRedo } = open;
 
   // Unified default: locked-in storyboards open straight to the locked variant; exploring ones open Compare.
   const compareMode = Boolean(
@@ -505,6 +523,17 @@ export function StoryPage({
             >
               <Undo2 data-icon="inline-start" />
               Undo
+            </Button>
+          </HotkeyTooltip>
+          <HotkeyTooltip label="Redo" shortcut="mod+shift+z">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!canRedo || busy || !canEdit}
+              onClick={() => void run(doRedo(story.id))}
+            >
+              <Redo2 data-icon="inline-start" />
+              Redo
             </Button>
           </HotkeyTooltip>
           <VariantMenu

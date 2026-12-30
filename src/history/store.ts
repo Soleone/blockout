@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const MAX_STEPS = 30;
@@ -32,7 +32,7 @@ function writeAtomic(filePath: string, value: unknown): void {
   renameSync(tmp, filePath);
 }
 
-/** Disk-backed undo stack for area and notes files under `<root>/.history/`. */
+/** Disk-backed undo and redo stacks under `<root>/.history/`. */
 export function historyStore(root: string) {
   function fileOf(kind: HistoryKind, targetId: string): string {
     if (!SAFE_SEGMENT.test(targetId) || targetId.includes("..")) {
@@ -41,8 +41,14 @@ export function historyStore(root: string) {
     return join(root, ".history", `${kind}-${targetId}.json`);
   }
 
-  function readEntries<T = unknown>(kind: HistoryKind, targetId: string): HistoryEntry<T>[] {
-    const file = fileOf(kind, targetId);
+  const redoFileOf = (kind: HistoryKind, targetId: string) =>
+    fileOf(kind, targetId).replace(/json$/, "redo.json");
+
+  function readEntries<T = unknown>(
+    kind: HistoryKind,
+    targetId: string,
+    file = fileOf(kind, targetId),
+  ): HistoryEntry<T>[] {
     if (!existsSync(file)) return [];
     return JSON.parse(readFileSync(file, "utf8")) as HistoryEntry<T>[];
   }
@@ -69,6 +75,7 @@ export function historyStore(root: string) {
     };
     const next = [...readEntries<T>(input.kind, input.targetId), entry].slice(-MAX_STEPS);
     writeAtomic(fileOf(input.kind, input.targetId), next);
+    rmSync(redoFileOf(input.kind, input.targetId), { force: true });
     return entry;
   }
 
@@ -83,7 +90,24 @@ export function historyStore(root: string) {
     return { entry, remaining: steps.length };
   }
 
+  /**
+   * Undoes or redoes one step and returns the state to restore. `current` goes on the other stack.
+   */
+  function step<T>(direction: "undo" | "redo", kind: HistoryKind, targetId: string, current: T): T {
+    const files = { undo: fileOf(kind, targetId), redo: redoFileOf(kind, targetId) };
+    const source = readEntries<T>(kind, targetId, files[direction]);
+    const entry = source.pop();
+    if (!entry) throw new Error(`Nothing to ${direction}`);
+    const other = files[direction === "undo" ? "redo" : "undo"];
+    writeAtomic(other, [...readEntries<T>(kind, targetId, other), { ...entry, before: current }]);
+    writeAtomic(files[direction], source);
+    return entry.before;
+  }
+
   return {
+    step,
+    canRedo: (kind: HistoryKind, targetId: string) =>
+      readEntries(kind, targetId, redoFileOf(kind, targetId)).length > 0,
     list,
     record,
     pop,

@@ -61,5 +61,19 @@ test("world.undo: takes back changes one at a time, down to an empty world", () 
   const worlds = store();
   worlds.change("tower", { removePlaces: ["hall"] });
   expect(worlds.undo("tower").world.places).toHaveLength(3);
-  expect(worlds.undo("tower")).toEqual({ world: { places: [], links: [] }, canUndo: false });
+  expect(worlds.undo("tower")).toEqual({
+    world: { places: [], links: [] },
+    canUndo: false,
+    canRedo: true,
+  });
+});
+
+test("world.redo: brings undone changes back until a new change is made", () => {
+  const worlds = store();
+  const built = worlds.read("tower").world;
+  worlds.undo("tower");
+  expect(worlds.redo("tower")).toEqual({ world: built, canUndo: true, canRedo: false });
+  worlds.undo("tower");
+  worlds.change("tower", { places: [placed("shed")] });
+  expect(() => worlds.redo("tower")).toThrow("Nothing to redo");
 });

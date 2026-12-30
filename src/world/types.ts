@@ -73,4 +73,5 @@ export type WorldChange = z.infer<typeof worldChange>;
 export interface OpenWorld {
   world: World;
   canUndo: boolean;
+  canRedo: boolean;
 }

@@ -1,4 +1,4 @@
-import { Plus, Undo2 } from "lucide-react";
+import { Plus, Redo2, Undo2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
@@ -6,7 +6,7 @@ import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { IndexHeader } from "@/workspace/IndexCard.tsx";
 import type { AppRoute, Game } from "@/workspace/types.ts";
-import { changeWorld, undoWorld } from "./api.ts";
+import { changeWorld, redoWorld, undoWorld } from "./api.ts";
 import { PlacePanel } from "./PlacePanel.tsx";
 import type { OpenWorld, World, WorldChange } from "./types.ts";
 import { useWorld } from "./useWorld.ts";
@@ -67,6 +67,8 @@ export function WorldPage({
     );
   const undo = () =>
     run(isGuest ? sendMutation<OpenWorld>("world_undo", game.id, {}) : undoWorld(game.id));
+  const redo = () =>
+    run(isGuest ? sendMutation<OpenWorld>("world_redo", game.id, {}) : redoWorld(game.id));
 
   function addPlace() {
     if (!open) return;
@@ -103,6 +105,14 @@ export function WorldPage({
     handler: () => void undo(),
   });
   useHotkey({
+    id: "world.redo",
+    shortcut: "mod+shift+z",
+    label: "Redo world change",
+    group: "World",
+    enabled: ready && Boolean(open?.canRedo),
+    handler: () => void redo(),
+  });
+  useHotkey({
     id: "world.cancel-link",
     shortcut: "escape",
     label: "Stop linking",
@@ -131,6 +141,17 @@ export function WorldPage({
                 >
                   <Undo2 data-icon="inline-start" />
                   Undo
+                </Button>
+              </HotkeyTooltip>
+              <HotkeyTooltip label="Redo" shortcut="mod+shift+z">
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={!ready || !open?.canRedo}
+                  onClick={() => void redo()}
+                >
+                  <Redo2 data-icon="inline-start" />
+                  Redo
                 </Button>
               </HotkeyTooltip>
               <HotkeyTooltip label="Add place" shortcut="n">

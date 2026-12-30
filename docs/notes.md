@@ -1,5 +1,9 @@
 # Notes
 
+## Geometry checks stay out of the way, 2026-12-29
+
+Soleone finds the geometry checks not important enough to show all the time, and wants them concise and unified. They are now one collapsed line under the level, with a red count when some fail.
+
 ## Secret access, 2026-12-29
 
 Soleone wants Blockout to catch secret entrances that players can bypass before pressing the switch, across all levels. A successful walk after activation alone misses this.

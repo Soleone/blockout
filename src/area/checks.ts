@@ -656,7 +656,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       id: "geo:steps",
       category: "steps",
       label: "Step height",
-      detail: stepIssues.length === 0 ? `All steps <= ${player.maxStep} m` : listIssues(stepIssues),
+      detail: stepIssues.length === 0 ? `All steps ≤ ${player.maxStep} m` : listIssues(stepIssues),
       ok: stepIssues.length === 0,
     },
     {
@@ -665,7 +665,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       label: "Jumpable gaps",
       detail:
         gapIssues.length === 0
-          ? `All gaps <= ${player.maxJumpDist} m across, ${player.maxJumpHeight} m up`
+          ? `All gaps ≤ ${player.maxJumpDist} m across, ${player.maxJumpHeight} m up`
           : listIssues(gapIssues),
       ok: gapIssues.length === 0,
     },

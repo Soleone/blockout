@@ -42,6 +42,8 @@ import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
+import type { Visit } from "./DesignReadout.tsx";
+import { GeometryChecks } from "./GeometryChecks.tsx";
 import { ReviewPanel } from "./ReviewPanel.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import { stopPoseFromWalkCamera } from "@/viewer/cameraMath.ts";
@@ -847,6 +849,21 @@ export function LevelsPage({
     void persistNotes(nextNotes);
   };
 
+  const visit: Visit = ({ stopId, look, point }) => {
+    const viewer = viewerRef.current;
+    if (!viewer || !area) return;
+    if (stopId)
+      viewer.selectStop(
+        area.stops.findIndex((s) => s.id === stopId),
+        look,
+      );
+    else if (point) {
+      viewer.setMode("above");
+      viewer.setOrbit({ target: point, dist: 12, pitch: 0.65 });
+    }
+    stageRef.current?.scrollIntoView({ block: "center" });
+  };
+
   const canEditStops = Boolean(canEdit && area && (mpMode === "guest" || storageMode === "local"));
 
   const handleUpdateStop = async (
@@ -1453,76 +1470,19 @@ export function LevelsPage({
             </aside>
           </main>
 
-          <section className="mt-8 border-t border-border pt-6 pb-8">
-            <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-heading text-xl font-semibold">Checked against the geometry</h2>
-              <p className="text-sm text-muted-foreground">
-                {game.playerSource && <>{game.playerSource} · </>}Player: {report.player.height} m
-                tall, {report.player.radius} m radius, {report.player.walkSpeed} m/s walk,{" "}
-                {report.player.maxStep} m step, {report.player.maxJumpDist} m jump
-              </p>
-            </div>
+          <section className="mt-8 border-t border-border pt-4 pb-8">
+            <GeometryChecks report={report} playerSource={game.playerSource} visit={visit} />
             {worldFailure ? (
               <p role="status" className="mt-2 text-sm text-muted-foreground">
                 Not checked against the world map: {worldFailure}
               </p>
             ) : null}
-            <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
-              {report.checks.map((c) => (
-                <div key={c.id} className="border-t border-border py-2">
-                  <dt className="text-xs text-muted-foreground">
-                    {c.focus ? (
-                      <button
-                        type="button"
-                        className="text-left underline underline-offset-4 hover:text-foreground"
-                        onClick={() => {
-                          const viewer = viewerRef.current;
-                          if (!viewer || !c.focus) return;
-                          const focus = c.focus;
-                          if ("stopId" in focus)
-                            viewer.selectStop(
-                              area.stops.findIndex((s) => s.id === focus.stopId),
-                              focus.look,
-                            );
-                          else {
-                            viewer.setMode("above");
-                            viewer.setOrbit({ target: focus.point, dist: 12, pitch: 0.65 });
-                          }
-                          stageRef.current?.scrollIntoView({ block: "center" });
-                        }}
-                      >
-                        {c.label} ↗
-                      </button>
-                    ) : (
-                      c.label
-                    )}
-                  </dt>
-                  <dd
-                    className={`text-sm font-semibold ${c.ok ? "text-foreground" : "text-destructive"}`}
-                  >
-                    {c.detail}
-                  </dd>
-                </div>
-              ))}
-            </dl>
             <ReviewPanel
               game={game.id}
               area={area}
               report={report}
               openNotes={notes.filter((n) => n.status !== "done").length}
-              visit={({ stopId, look, point }) => {
-                const viewer = viewerRef.current;
-                if (stopId)
-                  viewer?.selectStop(
-                    area.stops.findIndex((s) => s.id === stopId),
-                    look,
-                  );
-                else if (point) {
-                  viewer?.setMode("above");
-                  viewer?.setOrbit({ target: point, dist: 12, pitch: 0.65 });
-                }
-                stageRef.current?.scrollIntoView({ block: "center" });
-              }}
+              visit={visit}
             />
           </section>
         </>

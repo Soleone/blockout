@@ -91,7 +91,7 @@ function ReviewForm({
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   }
   return (
-    <details className="mt-6 border-t border-border pt-4">
+    <details className="mt-4 border-t border-border pt-4">
       <summary className="cursor-pointer font-semibold">
         Design review · {pending} of {items.length} pending · {openNotes} unresolved notes
       </summary>

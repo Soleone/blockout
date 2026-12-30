@@ -131,3 +131,7 @@ Soleone wants route and discovery analysis, visual storytelling review and autom
 ## Walking a level before Unreal, 2026-12-29
 
 Soleone asked for a walkable version of a level, not a camera on a route. An exported page has **Walk freely**: the game's body size, step and jump, closed doors that block, switches that open them, and a way back to the start with the doors left as they are. The player can also skip an ordinary switch, so checks now ask about that too, not only about secret ones.
+
+## Connecting areas, 2026-12-29
+
+Soleone feels there is no real way yet to connect areas and build out a larger world, and is open to ideas on how. Nothing is decided.

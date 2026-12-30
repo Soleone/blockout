@@ -26,6 +26,12 @@ import type { StorySummary } from "@/story/types.ts";
 import { BoardLevelLink } from "./BoardLevelLink.tsx";
 import type { AppRoute, Game } from "./types.ts";
 
+const SECTIONS = [
+  { id: "stories", label: "Storyboards", shortcut: "g s", icon: BookOpen },
+  { id: "world", label: "World", shortcut: "g w", icon: MapIcon },
+  { id: "levels", label: "Levels", shortcut: "g l", icon: Box },
+] as const;
+
 interface BreadcrumbItem {
   label: string;
   onClick?: () => void;
@@ -174,42 +180,23 @@ export function AppHeader({
       <Separator orientation="vertical" className="mx-1 hidden h-5 sm:block" />
 
       <nav aria-label="Sections" className="flex items-center gap-1">
-        <HotkeyTooltip label="Storyboards" shortcut="g s" side="bottom">
-          <Button
-            variant={route.section === "stories" ? "secondary" : "ghost"}
-            size="sm"
-            aria-current={route.section === "stories" ? "page" : undefined}
-            aria-label="Storyboards"
-            onClick={() => onSelectTab("stories")}
-          >
-            <BookOpen data-icon="inline-start" />
-            <span className="hidden sm:inline">Storyboards</span>
-          </Button>
-        </HotkeyTooltip>
-        <HotkeyTooltip label="World" shortcut="g w" side="bottom">
-          <Button
-            variant={route.section === "world" ? "secondary" : "ghost"}
-            size="sm"
-            aria-current={route.section === "world" ? "page" : undefined}
-            aria-label="World"
-            onClick={() => onSelectTab("world")}
-          >
-            <MapIcon data-icon="inline-start" />
-            <span className="hidden sm:inline">World</span>
-          </Button>
-        </HotkeyTooltip>
-        <HotkeyTooltip label="Levels" shortcut="g l" side="bottom">
-          <Button
-            variant={route.section === "levels" ? "secondary" : "ghost"}
-            size="sm"
-            aria-current={route.section === "levels" ? "page" : undefined}
-            aria-label="Levels"
-            onClick={() => onSelectTab("levels")}
-          >
-            <Box data-icon="inline-start" />
-            <span className="hidden sm:inline">Levels</span>
-          </Button>
-        </HotkeyTooltip>
+        {SECTIONS.map(({ id, label, shortcut, icon: Icon }) => {
+          const active = route.section === id;
+          return (
+            <HotkeyTooltip key={id} label={label} shortcut={shortcut} side="bottom">
+              <Button
+                variant={active ? "default" : "ghost"}
+                size="sm"
+                aria-current={active ? "page" : undefined}
+                aria-label={label}
+                onClick={() => onSelectTab(id)}
+              >
+                <Icon data-icon="inline-start" />
+                <span className="hidden sm:inline">{label}</span>
+              </Button>
+            </HotkeyTooltip>
+          );
+        })}
       </nav>
 
       {breadcrumbs.length > 0 ? (

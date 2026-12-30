@@ -26,7 +26,7 @@ import {
   type StorageMode,
 } from "@/annotations/api.ts";
 import { NotesPanel } from "@/annotations/NotesPanel.tsx";
-import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
+import type { AreaNote, NoteCamera, NotesFile } from "@/annotations/types.ts";
 import { checkArea } from "@/area/checks.ts";
 import { exportAreaHtml } from "@/area/exportHtml.ts";
 import { DEFAULT_PLAYER, type Area, type Stop } from "@/area/types.ts";
@@ -867,7 +867,9 @@ export function LevelsPage({
     if (!area) return;
     setBusyNoteId(noteId);
     try {
-      const { area: revertedArea, notesFile } = await revertNoteOnDisk(area.id, noteId);
+      const { area: revertedArea, notesFile } = await (mpMode === "guest"
+        ? sendMutation<{ area: Area; notesFile: NotesFile }>("note_revert", area.id, { noteId })
+        : revertNoteOnDisk(area.id, noteId));
       setArea(revertedArea);
       setNotes(notesFile.notes);
       setLoadError(null);
@@ -960,7 +962,13 @@ export function LevelsPage({
     if (!level || busyAction) return;
     setBusyAction(true);
     try {
-      const nextGames = await pickLevelVariant(game.id, level.id, variantId);
+      const nextGames = await (mpMode === "guest"
+        ? sendMutation<Game[]>("level_pick", level.id, {
+            gameId: game.id,
+            levelId: level.id,
+            variantId,
+          })
+        : pickLevelVariant(game.id, level.id, variantId));
       onGamesChange(nextGames);
       setLoadError(null);
       onNavigate({
@@ -980,7 +988,9 @@ export function LevelsPage({
     if (!level || busyAction) return;
     setBusyAction(true);
     try {
-      const nextGames = await unpickLevelVariant(game.id, level.id);
+      const nextGames = await (mpMode === "guest"
+        ? sendMutation<Game[]>("level_unpick", level.id, { gameId: game.id, levelId: level.id })
+        : unpickLevelVariant(game.id, level.id));
       onGamesChange(nextGames);
       setLoadError(null);
       onNavigate({
@@ -1028,7 +1038,13 @@ export function LevelsPage({
     if (!level || busyAction) return;
     setBusyAction(true);
     try {
-      const nextGames = await updateLevel(game.id, level.id, edit);
+      const nextGames = await (mpMode === "guest"
+        ? sendMutation<Game[]>("level_update", level.id, {
+            gameId: game.id,
+            levelId: level.id,
+            ...edit,
+          })
+        : updateLevel(game.id, level.id, edit));
       onGamesChange(nextGames);
       setLoadError(null);
     } catch (err) {

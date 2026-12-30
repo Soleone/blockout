@@ -1,5 +1,5 @@
 import { Check, Copy, Eye, Link2, LogOut, MapPin, Pencil, Sparkles, Users, X } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { type CSSProperties, type ReactNode, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,6 +9,32 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Separator } from "@/components/ui/separator";
 import { formatInvite, isLocalInvite } from "./protocol.ts";
 import { useMultiplayer } from "./session.tsx";
+
+/** An icon that fills with the accent color while it is on. */
+function PeerToggle({
+  on,
+  label,
+  onToggle,
+  children,
+}: {
+  on: boolean;
+  label: string;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      size="icon-xs"
+      variant={on ? "default" : "outline"}
+      aria-pressed={on}
+      aria-label={label}
+      title={label}
+      onClick={onToggle}
+    >
+      {children}
+    </Button>
+  );
+}
 
 export function SharePopover() {
   const mp = useMultiplayer();
@@ -29,7 +55,13 @@ export function SharePopover() {
             i.kind === "prompt_request" && i.status === "pending",
         )
       : [];
-  const pendingCount = pendingAccess.length + pendingPrompts.length;
+  const pendingKeeps = mp.roomFeed.filter(
+    (i) =>
+      i.kind === "keep_request" &&
+      !i.resolved &&
+      mp.sketches.some(({ area }) => area.id === i.sketchId),
+  );
+  const pendingCount = pendingAccess.length + pendingPrompts.length + pendingKeeps.length;
   const firstPending = pendingAccess[0];
 
   async function copyInvite() {
@@ -217,10 +249,10 @@ export function SharePopover() {
                     ) : null}
                     <label className="flex items-center gap-2 text-xs">
                       <Checkbox
-                        checked={mp.allowAllEdit}
-                        onCheckedChange={(checked) => mp.setAllowAllEdit(Boolean(checked))}
+                        checked={mp.fullAccess}
+                        onCheckedChange={(checked) => mp.setFullAccess(Boolean(checked))}
                       />
-                      Let everyone edit pieces and storyboards
+                      Full access for everyone: edit, and use the agent on your account
                     </label>
                   </>
                 ) : (
@@ -263,6 +295,7 @@ export function SharePopover() {
                   </div>
                   <div className="flex max-h-48 flex-col gap-1.5 overflow-y-auto">
                     {mp.peers.map((peer) => {
+                      const { canEdit, canPromptAgent } = peer.permissions;
                       const following = mp.followingPeerId === peer.peerId;
                       const isRemote = Boolean(mp.presences[peer.peerId]);
                       return (
@@ -281,51 +314,42 @@ export function SharePopover() {
                           </div>
                           <div className="flex shrink-0 items-center gap-1">
                             {isRemote ? (
-                              <Button
-                                size="icon-xs"
-                                variant={following ? "secondary" : "ghost"}
-                                title={following ? "Stop following" : `Follow ${peer.name}`}
-                                onClick={() =>
+                              <PeerToggle
+                                on={following}
+                                label={following ? "Stop following" : `Follow ${peer.name}`}
+                                onToggle={() =>
                                   mp.setFollowingPeerId(following ? null : peer.peerId)
                                 }
                               >
                                 <Eye className="size-3" />
-                              </Button>
+                              </PeerToggle>
                             ) : null}
                             {mp.mode === "host" && peer.role === "guest" ? (
                               <>
-                                <Button
-                                  size="icon-xs"
-                                  variant={peer.permissions.canEdit ? "secondary" : "ghost"}
-                                  title={
-                                    peer.permissions.canEdit
-                                      ? "Revoke edit access"
-                                      : "Allow editing"
-                                  }
-                                  onClick={() =>
-                                    mp.setPeerPermission(peer.peerId, {
-                                      canEdit: !peer.permissions.canEdit,
-                                    })
+                                <PeerToggle
+                                  on={canEdit}
+                                  label={canEdit ? "Can edit. Click to revoke" : "Allow editing"}
+                                  onToggle={() =>
+                                    mp.setPeerPermission(peer.peerId, { canEdit: !canEdit })
                                   }
                                 >
                                   <Pencil className="size-3" />
-                                </Button>
-                                <Button
-                                  size="icon-xs"
-                                  variant={peer.permissions.canPromptAgent ? "secondary" : "ghost"}
-                                  title={
-                                    peer.permissions.canPromptAgent
-                                      ? "Revoke agent prompting"
-                                      : "Allow direct agent prompting"
+                                </PeerToggle>
+                                <PeerToggle
+                                  on={canPromptAgent}
+                                  label={
+                                    canPromptAgent
+                                      ? "Can use the agent. Click to revoke"
+                                      : "Allow using the agent without approval"
                                   }
-                                  onClick={() =>
+                                  onToggle={() =>
                                     mp.setPeerPermission(peer.peerId, {
-                                      canPromptAgent: !peer.permissions.canPromptAgent,
+                                      canPromptAgent: !canPromptAgent,
                                     })
                                   }
                                 >
                                   <Sparkles className="size-3" />
-                                </Button>
+                                </PeerToggle>
                               </>
                             ) : null}
                           </div>

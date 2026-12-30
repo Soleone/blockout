@@ -2,7 +2,7 @@ import type { AgentEntry, AgentPart } from "@soleone/agent-host/client";
 import { type AgentMessage, type AgentTool, piStep, type PiStep } from "@/components/soleone/agent";
 
 const step = (running: string, complete: string, subject: string): PiStep => ({
-  verbs: { running, complete, error: `${complete}, but it failed:` },
+  verbs: { running, complete, error: `Failed ${running.toLowerCase()}` },
   subject: () => subject,
 });
 
@@ -12,6 +12,11 @@ const steps: Record<string, PiStep> = {
   get_storyboard: step("Reading", "Read", "the storyboard"),
   preview_level: step("Sketching", "Sketched", "a 3D preview"),
   get_level: step("Reading", "Read", "the level"),
+  check_level: step("Checking", "Checked", "the level"),
+  list_notes: step("Reading", "Read", "the spot notes"),
+  update_note: step("Updating", "Updated", "a spot note"),
+  get_world: step("Reading", "Read", "the world map"),
+  change_world: step("Changing", "Changed", "the world map"),
   create_storyboard: step("Starting", "Started", "a storyboard"),
   save_notes: step("Updating", "Updated", "the notes"),
   save_draft: {
@@ -32,18 +37,22 @@ function textOf(content: string | AgentPart[]): string {
   return content.flatMap((part) => (part?.type === "text" ? [part.text] : [])).join("\n\n");
 }
 
+/** `timestamp` is in milliseconds; messages from older chats have none. */
+export type PanelMessage = AgentMessage & { timestamp?: number };
+
 /** The conversation as the panel draws it: tool results move into the call they answer. */
-export function panelMessages(entries: AgentEntry[], busy: boolean): AgentMessage[] {
+export function panelMessages(entries: AgentEntry[], busy: boolean): PanelMessage[] {
   const results = new Map(
     entries.flatMap((entry) => (entry.role === "toolResult" ? [[entry.toolCallId, entry]] : [])),
   );
-  return entries.flatMap((entry, index): AgentMessage[] => {
+  return entries.flatMap((entry, index): PanelMessage[] => {
     if (entry.role === "toolResult") return [];
     const id = String(index);
+    const { timestamp } = entry;
     if (entry.role === "user") {
       const parts = typeof entry.content === "string" ? [] : entry.content;
       const images = parts.flatMap((part) => (part.type === "image" ? [part] : []));
-      return [{ id, role: "user", text: textOf(entry.content), images }];
+      return [{ id, role: "user", text: textOf(entry.content), images, timestamp }];
     }
     const tools = entry.content.flatMap((part): AgentTool[] => {
       if (part?.type !== "toolCall") return [];
@@ -65,6 +74,6 @@ export function panelMessages(entries: AgentEntry[], busy: boolean): AgentMessag
     });
     const error = entry.stopReason === "error" && `**Error:** ${entry.errorMessage}`;
     const text = [textOf(entry.content), error].filter(Boolean).join("\n\n");
-    return [{ id, role: "assistant", text, tools }];
+    return [{ id, role: "assistant", text, tools, timestamp }];
   });
 }

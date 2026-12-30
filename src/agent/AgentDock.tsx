@@ -8,7 +8,6 @@ import { AgentSidebar } from "@/components/soleone/agent/agent-sidebar";
 import { RoomTimelinePanel } from "@/multiplayer/RoomTimelinePanel.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StoryEvent, View } from "@/story/types.ts";
-import type { AppRoute } from "@/workspace/types.ts";
 
 import { DraftPrompt } from "./draftPrompt.ts";
 
@@ -38,12 +37,10 @@ const suggestions: Record<View["page"], string[]> = {
 /** The app with an agent docked beside it that talks about the story and changes the storyboards. */
 export function AgentDock({
   page,
-  route,
   onEvent,
   children,
 }: {
   page: View["page"];
-  route: AppRoute;
   onEvent: (event: StoryEvent) => void;
   children: ReactNode;
 }) {
@@ -162,7 +159,6 @@ export function AgentDock({
       agent={
         isMultiplayer ? (
           <RoomTimelinePanel
-            sessionId={state.current ?? "default"}
             messages={panelMessages(state.messages, busy)}
             prompt={prompt}
             onPromptChange={setPrompt}
@@ -174,20 +170,12 @@ export function AgentDock({
             suggestions={suggestions[page]}
             composerTarget={composerTarget}
             onToggleTarget={() => setComposerTarget((prev) => (prev === "room" ? "agent" : "room"))}
-            onPinView={() =>
-              mp.sendRoomInput("Look here", {
-                pin: {
-                  label:
-                    route.section === "world"
-                      ? "World"
-                      : route.section === "levels"
-                        ? (route.levelId ?? "Levels")
-                        : (route.storyId ?? "Storyboards"),
-                  route,
-                },
-              })
-            }
-            onSend={(text) => sendRoomInput(text, { forceAgent: composerTarget === "agent" })}
+            onPinView={mp.pinView}
+            onSend={(text) => {
+              sendRoomInput(text, { forceAgent: composerTarget === "agent" });
+              // Back to the room, so the next line of small talk doesn't reach the agent.
+              setComposerTarget("room");
+            }}
             onAnswerQuestion={(text) => sendRoomInput(text, { forceAgent: true })}
             onStop={() => {
               if (mpMode !== "guest") void run(agent.abort());

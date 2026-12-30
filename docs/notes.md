@@ -1,5 +1,14 @@
 # Notes
 
+## First multiplayer session, 2026-12-30
+
+After the first session with a friend, Soleone decided:
+
+- Guests with edit access keep and apply the agent's sketches directly. Others can ask the host.
+- One "full access" switch gives everyone editing and the agent, which runs on the host's account.
+- Follow and the two permissions show clearly, in the accent color, when they are on.
+- Moving forward in Walk it goes where the camera looks, also up and down.
+
 ## Enemies, traps and loot, 2026-12-29
 
 Soleone wants to place enemies, items and traps in an area and to edit the game's loot tables here. Supplydrop makes the enemies, items and traps. A lever, plate, trigger or zone can also fire a trap. Levers and what they do get a visual editor in Edit pieces, in the same step. The plan is `${DATA:-$HOME/data}/plans/game-library`, stream `gameplay`; nothing is built yet.

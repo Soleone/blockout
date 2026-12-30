@@ -60,6 +60,27 @@ describe("multiplayer and history", () => {
       { author: "Sam", text: "needs a broken arch" },
     ]);
     expect(ctx).toContain("Sam: needs a broken arch");
+    // The chat's title is the first line.
+    expect(ctx.split("\n")[0]).toBe("[Alex]: build that bridge");
+
+    const route = { game: "sandbox", section: "levels" as const, levelId: "prison" };
+    const camera = {
+      areaId: "prison-v2",
+      eye: [1, 2, 3] as [number, number, number],
+      target: [4, 5, 6] as [number, number, number],
+      mode: "walk" as const,
+    };
+    const pointed = formatAgentContext(
+      "Alex",
+      "move this lever",
+      [{ author: "Sam", text: "Look here", pin: { route, camera } }],
+      { route },
+    );
+    expect(pointed).toContain("Open on their screen: level prison");
+    expect(pointed).toContain(
+      "Sam: Look here (level prison, variant prison-v2, camera at [1, 2, 3] looking at [4, 5, 6])",
+    );
+    expect(parseAgentContext(pointed)).toEqual({ author: "Alex", prompt: "move this lever" });
     expect(ctx).toContain("[Alex]: build that bridge");
     expect(parseAgentContext(ctx)).toEqual({ author: "Alex", prompt: "build that bridge" });
     expect(parseAgentContext("[Alex]: solo prompt")).toEqual({
@@ -115,6 +136,9 @@ describe("multiplayer and history", () => {
     expect(canPerformMutation(reviewOnly, "level_keep")).toBe(false);
     expect(canPerformMutation(reviewOnly, "story_change_draft")).toBe(false);
     expect(canPerformMutation(reviewOnly, "story_pick")).toBe(false);
+    expect(canPerformMutation(reviewOnly, "sketch_keep")).toBe(false);
+    expect(canPerformMutation(reviewOnly, "level_pick")).toBe(false);
+    expect(canPerformMutation(editor, "sketch_keep")).toBe(true);
     expect(canPerformMutation(editor, "save_area")).toBe(true);
     expect(canPerformMutation(editor, "level_keep")).toBe(true);
     expect(canPerformMutation(editor, "story_change_draft")).toBe(true);

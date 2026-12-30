@@ -7,6 +7,7 @@ import { MultiplayerProvider } from "@/multiplayer/session.tsx";
 import { listStories, reportView } from "@/story/api.ts";
 import { type Palette, paletteStyle } from "@/story/palette.ts";
 import { StoryPage } from "@/story/StoryPage.tsx";
+import type { Sketch } from "@/multiplayer/protocol.ts";
 import type { StoryEvent, StorySummary, View } from "@/story/types.ts";
 import { listBundledGames, loadGames, loadGlobalPalette, loadSettings } from "@/workspace/api.ts";
 import { AppHeader } from "@/workspace/AppHeader.tsx";
@@ -133,6 +134,16 @@ function GlobalNavHotkeys({
   });
 
   return null;
+}
+
+/** The agent corrects a sketch by previewing it again under the same title. */
+function isRetryOf(next: Sketch, earlier: Sketch): boolean {
+  return (
+    next.game === earlier.game &&
+    next.levelId === earlier.levelId &&
+    next.source === earlier.source &&
+    next.area.title === earlier.area.title
+  );
 }
 
 export function App() {
@@ -279,12 +290,14 @@ export function App() {
   );
 
   const [batch, setBatch] = useState(0);
-  const [previews, setPreviews] = useState<Extract<StoryEvent, { type: "sketch" }>[]>([]);
+  const [previews, setPreviews] = useState<Sketch[]>([]);
+  /** The host's list while visiting its room; this person's own previews wait until they leave. */
+  const [roomSketches, setRoomSketches] = useState<Sketch[]>([]);
+  const sketches = isRemoteSession ? roomSketches : previews;
   const follow = useCallback(
     (event: StoryEvent) => {
       if (event.type === "sketch") {
-        const proposal = { ...event, area: { ...event.area, id: crypto.randomUUID() } };
-        setPreviews((old) => [proposal, ...old]);
+        setPreviews((old) => [event, ...old.filter((p) => !isRetryOf(event, p))]);
         setBatch((b) => b + 1);
         return;
       }
@@ -326,6 +339,17 @@ export function App() {
     [activeGame.id, games, navigate],
   );
 
+  const receiveRoomSketches = useCallback((next: Sketch[]) => {
+    setRoomSketches((old) => {
+      if (next[0] && !old.some(({ area }) => area.id === next[0].area.id)) setBatch((b) => b + 1);
+      return next;
+    });
+  }, []);
+  const settleSketch = useCallback(
+    (id: string) => setPreviews((old) => old.filter((p) => p.area.id !== id)),
+    [],
+  );
+
   const page: View["page"] = route.section === "stories" ? "story" : route.section;
 
   const bumpChanges = useCallback(() => setChanges((count) => count + 1), []);
@@ -351,6 +375,7 @@ export function App() {
 
   const handleLeaveRemoteGame = useCallback(() => {
     setIsRemoteSession(false);
+    setRoomSketches([]);
     setChanges((count) => count + 1);
   }, []);
 
@@ -370,6 +395,9 @@ export function App() {
           onLeaveRemoteGame={handleLeaveRemoteGame}
           onRemoteAgentEvent={follow}
           onBumpChanges={bumpChanges}
+          sketches={sketches}
+          onRoomSketches={receiveRoomSketches}
+          onSketchSettled={settleSketch}
         >
           <GlobalNavHotkeys
             activeGame={activeGame}
@@ -379,7 +407,7 @@ export function App() {
             onSelectTab={selectTab}
             onOpenGames={() => setGamesOpen(true)}
           />
-          <AgentDock page={page} route={route} onEvent={follow}>
+          <AgentDock page={page} onEvent={follow}>
             <div
               data-beat-palette=""
               className="flex min-h-svh w-full flex-col"
@@ -401,19 +429,15 @@ export function App() {
 
               <div className="ld-scroll-pane min-w-0 flex-1 overflow-y-auto">
                 <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-5 sm:px-6">
-                  {previews.length > 0 && (
+                  {sketches.length > 0 && (
                     <Suspense fallback={<p>Loading sketches…</p>}>
                       <SketchReview
                         changes={changes}
                         key={batch}
                         game={activeGame}
-                        previews={previews.filter((p) => p.game === activeGame.id)}
-                        onDiscard={(id) =>
-                          setPreviews((old) => old.filter((p) => p.area.id !== id))
-                        }
-                        onKeep={(id, result) => {
+                        previews={sketches.filter((p) => p.game === activeGame.id)}
+                        onKeep={(result) => {
                           setGames(result.games);
-                          setPreviews((old) => old.filter((p) => p.area.id !== id));
                           navigate({
                             game: activeGame.id,
                             section: "levels",
@@ -421,9 +445,7 @@ export function App() {
                             variantId: result.variantId,
                           });
                         }}
-                        onApply={(id, sourceVariantId) => {
-                          setPreviews((old) => old.filter((p) => p.area.id !== id));
-                          setChanges((count) => count + 1);
+                        onApply={(sourceVariantId) => {
                           const hit = findLevelByVariant(games, sourceVariantId);
                           if (hit) {
                             navigate({

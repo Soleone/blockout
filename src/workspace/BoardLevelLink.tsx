@@ -12,6 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { createStory } from "@/story/api.ts";
 import type { StorySummary } from "@/story/types.ts";
 import { createLevel, setLevelStory } from "./api.ts";
@@ -33,10 +34,16 @@ export function BoardLevelLink({
   onGamesChange: (games: Game[]) => void;
   onStoriesChange: () => void;
 }) {
+  const { mode, sendMutation } = useMultiplayer();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
 
   const storiesById = new Map(stories.map((s) => [s.id, s]));
+
+  const linkStory = (levelId: string, storyId?: string) =>
+    mode === "guest"
+      ? sendMutation<Game[]>("level_story", levelId, { gameId: game.id, levelId, storyId })
+      : setLevelStory(game.id, levelId, storyId);
 
   async function runAction(fn: () => Promise<void>) {
     if (busy) return;
@@ -64,13 +71,13 @@ export function BoardLevelLink({
 
     const connectLevel = (levelId: string) =>
       void runAction(async () => {
-        const nextGames = await setLevelStory(game.id, levelId, storyId);
+        const nextGames = await linkStory(levelId, storyId);
         onGamesChange(nextGames);
       });
 
     const disconnectLevel = (levelId: string) =>
       void runAction(async () => {
-        const nextGames = await setLevelStory(game.id, levelId, undefined);
+        const nextGames = await linkStory(levelId, undefined);
         onGamesChange(nextGames);
       });
 
@@ -135,10 +142,12 @@ export function BoardLevelLink({
           </DropdownMenuGroup>
         ) : null}
 
-        <DropdownMenuItem onClick={createLinkedLevel}>
-          <Plus className="size-3.5" />
-          New level for this board
-        </DropdownMenuItem>
+        {mode !== "guest" ? (
+          <DropdownMenuItem onClick={createLinkedLevel}>
+            <Plus className="size-3.5" />
+            New level for this board
+          </DropdownMenuItem>
+        ) : null}
 
         {linkedLevels.length > 0 ? (
           <>
@@ -251,13 +260,13 @@ export function BoardLevelLink({
 
     const connectStory = (storyId: string) =>
       void runAction(async () => {
-        const nextGames = await setLevelStory(game.id, level.id, storyId);
+        const nextGames = await linkStory(level.id, storyId);
         onGamesChange(nextGames);
       });
 
     const disconnectStory = () =>
       void runAction(async () => {
-        const nextGames = await setLevelStory(game.id, level.id, undefined);
+        const nextGames = await linkStory(level.id, undefined);
         onGamesChange(nextGames);
       });
 
@@ -309,10 +318,12 @@ export function BoardLevelLink({
 
         {gameStories.length > 0 ? <DropdownMenuSeparator /> : null}
 
-        <DropdownMenuItem onClick={createLinkedStory}>
-          <Plus className="size-3.5" />
-          New storyboard for this level
-        </DropdownMenuItem>
+        {mode !== "guest" ? (
+          <DropdownMenuItem onClick={createLinkedStory}>
+            <Plus className="size-3.5" />
+            New storyboard for this level
+          </DropdownMenuItem>
+        ) : null}
 
         {linkedStoryId ? (
           <>

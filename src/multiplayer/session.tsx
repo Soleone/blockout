@@ -8,9 +8,11 @@ import {
   useRef,
   useState,
 } from "react";
+import { revertNoteOnDisk, saveAreaToDisk } from "@/annotations/api.ts";
 import type { AreaNote, NotesFile } from "@/annotations/types.ts";
 import { normalizePalette, type Palette } from "@/story/palette.ts";
 import type { StoryEvent, StorySummary } from "@/story/types.ts";
+import { keepSketch } from "@/workspace/api.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
 import { changeWorld, redoWorld, undoWorld } from "@/world/api.ts";
 import type { WorldChange } from "@/world/types.ts";
@@ -25,8 +27,10 @@ import {
   type PeerPermissions,
   type PeerPing,
   type PeerPresence,
+  type PeerView,
   parseInviteHash,
   randomToken,
+  type Sketch,
   validateGuestNotesUpdate,
 } from "./protocol.ts";
 import { connectRoom, type RoomTransport } from "./transport.ts";
@@ -81,8 +85,30 @@ export type RoomFeedItem =
       author: string;
       prompt: string;
       timestamp: string;
+      view?: PeerView;
       status: "pending" | "approved" | "dismissed";
+    }
+  | {
+      kind: "keep_request";
+      id: string;
+      author: string;
+      sketchId: string;
+      title: string;
+      levelId?: string;
+      timestamp: string;
+      resolved?: boolean;
     };
+
+type Mutation = Extract<PeerMessage, { type: "mutate" }>["action"];
+
+interface MutationResult {
+  data: unknown;
+  summary: string;
+  syncKind: "area" | "notes" | "story" | "world" | "game";
+  undoKind?: "area" | "notes" | "story" | "world";
+  /** What was changed, when it isn't the mutation's own target. */
+  changedId?: string;
+}
 
 const PEER_COLORS = ["#f59e0b", "#38bdf8", "#a78bfa", "#34d399", "#fb7185", "#f97316"];
 const NAME_STORAGE_KEY = "blockout:displayName";
@@ -99,6 +125,14 @@ function colorFor(seed: string): string {
   let hash = 0;
   for (let i = 0; i < seed.length; i++) hash = (hash * 31 + seed.charCodeAt(i)) | 0;
   return PEER_COLORS[Math.abs(hash) % PEER_COLORS.length];
+}
+
+/** The variant whose camera belongs to a route, or none while comparing or away from a level. */
+function openVariantOf(route: AppRoute, game: Game): string | undefined {
+  if (route.section !== "levels" || route.compare) return undefined;
+  const level = game.levels.find((l) => l.id === route.levelId);
+  const only = level?.variants.length === 1 ? level.variants[0].id : undefined;
+  return route.variantId ?? level?.picked ?? only;
 }
 
 function sameRoute(a?: AppRoute | null, b?: AppRoute | null): boolean {
@@ -137,7 +171,8 @@ export interface MultiplayerContextValue {
   followingHostRoute: boolean;
   rejoinHostRoute: () => void;
   bringEveryoneHere: () => void;
-  allowAllEdit: boolean;
+  /** Everyone may edit and use the agent. */
+  fullAccess: boolean;
   myPermissions: PeerPermissions;
   pendingMyRequests: { edit: boolean; agent: boolean };
   roomFeed: RoomFeedItem[];
@@ -148,20 +183,28 @@ export interface MultiplayerContextValue {
   leaveSession: () => void;
   setPeerPermission: (peerId: string, patch: Partial<PeerPermissions>) => void;
   dismissAccessRequest: (id: string) => void;
-  setAllowAllEdit: (allow: boolean) => void;
+  setFullAccess: (allow: boolean) => void;
   requestAccess: (kind: "edit" | "agent") => void;
   sendRoomInput: (raw: string, options?: { forceAgent?: boolean; pin?: ChatPin }) => void;
+  /** Posts a link to exactly what this person sees. */
+  pinView: () => void;
   approvePromptRequest: (id: string) => void;
   dismissPromptRequest: (id: string) => void;
   publishPresence: (camera?: CameraPose) => void;
   publishAgentState: (state: unknown, event?: StoryEvent) => void;
   registerHostAgentPrompter: (fn: ((text: string) => Promise<boolean>) | null) => void;
   fetchRemoteResource: <T>(kind: "area" | "notes" | "story" | "world", id: string) => Promise<T>;
-  sendMutation: <T = unknown>(
-    action: Extract<PeerMessage, { type: "mutate" }>["action"],
-    targetId: string,
-    payload: unknown,
+  sendMutation: <T = unknown>(action: Mutation, targetId: string, payload: unknown) => Promise<T>;
+  /** The room's unsaved sketches, or this person's own when alone. */
+  sketches: Sketch[];
+  /** Keeps, applies or discards an unsaved sketch, through the host when a guest does it. */
+  settleSketch: <T = unknown>(
+    action: "sketch_keep" | "sketch_apply" | "sketch_discard",
+    id: string,
+    payload?: { levelId?: string },
   ) => Promise<T>;
+  requestKeep: (sketch: Sketch, levelId?: string) => void;
+  answerKeepRequest: (id: string, keep: boolean) => Promise<void>;
   undoActivity: (kind: "area" | "notes" | "story" | "world", targetId: string) => Promise<void>;
   jumpToPin: (pin: ChatPin) => void;
   latestJumpCamera: { pose: CameraPose; seq: number } | null;
@@ -193,6 +236,9 @@ interface ProviderProps {
   onLeaveRemoteGame: () => void;
   onRemoteAgentEvent: (event: StoryEvent) => void;
   onBumpChanges: () => void;
+  sketches: Sketch[];
+  onRoomSketches: (sketches: Sketch[]) => void;
+  onSketchSettled: (id: string) => void;
   children: ReactNode;
 }
 
@@ -207,6 +253,9 @@ export function MultiplayerProvider({
   onLeaveRemoteGame,
   onRemoteAgentEvent,
   onBumpChanges,
+  sketches,
+  onRoomSketches,
+  onSketchSettled,
   children,
 }: ProviderProps) {
   const [connection, setConnection] = useState<ConnectionState>({ status: "solo" });
@@ -216,7 +265,7 @@ export function MultiplayerProvider({
   const [roomAgentHandle, setRoomAgentHandle] = useState(agentHandle);
   const [peers, setPeers] = useState<PeerInfo[]>([]);
   const [presences, setPresences] = useState<Record<string, PeerPresence>>({});
-  const [allowAllEdit, setAllowAllEditState] = useState(false);
+  const [fullAccess, setFullAccessState] = useState(false);
   const [roomFeed, setRoomFeed] = useState<RoomFeedItem[]>([]);
   const [remoteAgentState, setRemoteAgentState] = useState<unknown>(null);
   const [syncVersion, setSyncVersion] = useState(0);
@@ -231,7 +280,8 @@ export function MultiplayerProvider({
   const connectionRef = useRef<ConnectionState>(connection);
   const followRef = useRef<FollowState>(followState);
   const peersRef = useRef<PeerInfo[]>(peers);
-  const allowAllEditRef = useRef(allowAllEdit);
+  const fullAccessRef = useRef(fullAccess);
+  const sketchesRef = useRef(sketches);
   const latestAgentStateRef = useRef<unknown>(null);
   const hostPrompterRef = useRef<((text: string) => Promise<boolean>) | null>(null);
   const routeRef = useRef(route);
@@ -291,7 +341,8 @@ export function MultiplayerProvider({
 
   useEffect(() => {
     peersRef.current = peers;
-    allowAllEditRef.current = allowAllEdit;
+    fullAccessRef.current = fullAccess;
+    sketchesRef.current = sketches;
     routeRef.current = route;
     gameRef.current = activeGame;
     storiesRef.current = stories;
@@ -301,9 +352,32 @@ export function MultiplayerProvider({
     feedRef.current = roomFeed;
   });
 
+  const broadcastPeers = useCallback((nextPeers: PeerInfo[], nextFullAccess: boolean) => {
+    transportRef.current?.sendMessage({
+      type: "peers",
+      peers: nextPeers,
+      allowAllEdit: nextFullAccess,
+      agentHandle: agentHandleRef.current,
+    });
+  }, []);
+
+  /** The host's list of people is the one everyone shows, and edits are signed with its names. */
+  const renamePeer = useCallback(
+    (peerId: string, name: string) => {
+      const known = peersRef.current.find((p) => p.peerId === peerId);
+      if (!isHostConnection(connectionRef.current) || !known || known.name === name) return;
+      const nextPeers = peersRef.current.map((p) => (p.peerId === peerId ? { ...p, name } : p));
+      peersRef.current = nextPeers;
+      setPeers(nextPeers);
+      broadcastPeers(nextPeers, fullAccessRef.current);
+    },
+    [broadcastPeers],
+  );
+
   const handleRemotePresence = useCallback(
     (presence: PeerPresence, peerId: string) => {
       setPresences((prev) => ({ ...prev, [peerId]: presence }));
+      renamePeer(peerId, presence.name);
       const follow = followRef.current;
       const followCamera = follow.mode === "peer_camera" && follow.peerId === peerId;
       const followRoute =
@@ -322,45 +396,73 @@ export function MultiplayerProvider({
         setLatestJumpCamera((prev) => ({ pose: cam, seq: (prev?.seq ?? 0) + 1 }));
       }
     },
-    [onNavigate],
+    [onNavigate, renamePeer],
   );
 
-  const setDisplayName = useCallback((next: string) => {
-    const clean = next.slice(0, 40);
-    setDisplayNameState(clean);
-    try {
-      localStorage.setItem(NAME_STORAGE_KEY, clean.trim());
-    } catch {
-      // Ignore storage errors.
-    }
+  const selfName = useCallback(
+    () =>
+      nameRef.current.trim() || (isHostConnection(connectionRef.current) ? "Director" : "Guest"),
+    [],
+  );
+
+  /** What this person is looking at, down to the camera while a single level is open. */
+  const currentView = useCallback((): PeerView => {
+    const camera = latestLocalCameraRef.current;
+    const matches = camera?.areaId === openVariantOf(routeRef.current, gameRef.current);
+    return { route: routeRef.current, camera: camera && matches ? camera : undefined };
   }, []);
+
+  const publishPresence = useCallback(
+    (camera?: CameraPose) => {
+      const transport = transportRef.current;
+      if (!transport) return;
+      if (camera) latestLocalCameraRef.current = camera;
+      transport.sendPresence({
+        name: selfName(),
+        color: colorFor(transport.selfId),
+        route: routeRef.current,
+        camera,
+      });
+    },
+    [selfName],
+  );
+
+  const setDisplayName = useCallback(
+    (next: string) => {
+      const clean = next.slice(0, 40);
+      setDisplayNameState(clean);
+      nameRef.current = clean;
+      const transport = transportRef.current;
+      if (transport) {
+        publishPresence();
+        renamePeer(transport.selfId, selfName());
+      }
+      try {
+        localStorage.setItem(NAME_STORAGE_KEY, clean.trim());
+      } catch {
+        // Ignore storage errors.
+      }
+    },
+    [publishPresence, renamePeer, selfName],
+  );
 
   const appendFeed = useCallback((item: RoomFeedItem) => {
     setRoomFeed((prev) => [...prev.slice(-120), item]);
   }, []);
 
-  const broadcastPeers = useCallback((nextPeers: PeerInfo[], nextAllowAll: boolean) => {
-    transportRef.current?.sendMessage({
-      type: "peers",
-      peers: nextPeers,
-      allowAllEdit: nextAllowAll,
-      agentHandle: agentHandleRef.current,
-    });
-  }, []);
-
   const executeHostMutation = useCallback(
     async (
       author: string,
-      action: Extract<PeerMessage, { type: "mutate" }>["action"],
+      action: Mutation,
       targetId: string,
       payload: unknown,
       isGuest = false,
-    ): Promise<{
-      data: unknown;
-      summary: string;
-      syncKind: "area" | "notes" | "story" | "world" | "game";
-      undoKind?: "area" | "notes" | "story" | "world";
-    }> => {
+    ): Promise<MutationResult> => {
+      // The room shares one game; the host's others stay private.
+      const sharedGames = <T extends { games?: Game[] }>(body: T): T =>
+        isGuest
+          ? { ...body, games: body.games?.filter(({ id }) => id === gameRef.current.id) }
+          : body;
       const qs = (summary: string) =>
         `author=${encodeURIComponent(author)}&summary=${encodeURIComponent(summary)}`;
 
@@ -407,9 +509,13 @@ export function MultiplayerProvider({
             headers: { "content-type": "application/json" },
             body: JSON.stringify(payload),
           });
-          const body = (await res.json()) as { error?: string };
+          const body = (await res.json()) as { games?: Game[]; error?: string };
           if (!res.ok) throw new Error(body.error ?? `Save variant failed (${res.status})`);
-          return { data: body, summary: "Saved edited level variant", syncKind: "game" };
+          return {
+            data: sharedGames(body),
+            summary: "Saved edited level variant",
+            syncKind: "game",
+          };
         }
         case "story_update":
         case "story_change_draft":
@@ -468,9 +574,63 @@ export function MultiplayerProvider({
             headers: { "content-type": "application/json" },
             body: JSON.stringify(payload),
           });
-          const body = (await res.json()) as { error?: string };
+          const body = (await res.json()) as { games?: Game[]; error?: string };
           if (!res.ok) throw new Error(body.error ?? `Duplicate failed (${res.status})`);
-          return { data: body, summary: "Duplicated level variant", syncKind: "game" };
+          return { data: sharedGames(body), summary: "Duplicated level variant", syncKind: "game" };
+        }
+        case "level_pick":
+        case "level_unpick":
+        case "level_update":
+        case "level_story": {
+          const [path, summary] = {
+            level_pick: ["pick", "Locked in a level variant"],
+            level_unpick: ["unpick", "Unlocked a level"],
+            level_update: ["update", "Edited a level's title or description"],
+            level_story: ["story", "Changed a level's storyboard"],
+          }[action];
+          const res = await fetch(`/api/level/${path}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          const body = (await res.json()) as Game[] | { error?: string };
+          if (!Array.isArray(body)) throw new Error(body.error ?? `Level edit failed`);
+          return { data: sharedGames({ games: body }).games, summary, syncKind: "game" };
+        }
+        case "note_revert": {
+          const { noteId } = payload as { noteId: string };
+          const data = await revertNoteOnDisk(targetId, noteId);
+          return { data, summary: "Reverted a note's changes", syncKind: "area" };
+        }
+        case "sketch_keep":
+        case "sketch_apply":
+        case "sketch_discard": {
+          const sketch = sketchesRef.current.find(({ area }) => area.id === targetId);
+          if (!sketch) throw new Error("Someone already kept or discarded this sketch");
+          const { area, game, source } = sketch;
+          let result: MutationResult = {
+            data: null,
+            summary: `Discarded “${area.title}”`,
+            syncKind: "game",
+          };
+          if (action === "sketch_keep") {
+            const { levelId } = (payload ?? {}) as { levelId?: string };
+            const kept = await keepSketch(game, levelId, area);
+            result = { data: sharedGames(kept), summary: `Kept “${area.title}”`, syncKind: "game" };
+          } else if (action === "sketch_apply") {
+            if (!source) throw new Error("This sketch has no source to change");
+            const summary = `Applied “${area.title}”`;
+            await saveAreaToDisk({ ...area, id: source }, { summary, author });
+            result = {
+              data: null,
+              summary,
+              syncKind: "area",
+              undoKind: "area",
+              changedId: source,
+            };
+          }
+          onSketchSettled(targetId);
+          return result;
         }
         case "history_undo": {
           const { kind } = (payload ?? {}) as { kind?: "area" | "notes" };
@@ -486,8 +646,43 @@ export function MultiplayerProvider({
         }
       }
     },
-    [],
+    [onSketchSettled],
   );
+
+  /** Tells the room about a change the host made, for itself or for a guest. */
+  const announceMutation = useCallback(
+    (author: string, targetId: string, result: MutationResult) => {
+      const activity: PeerMessage = {
+        type: "activity",
+        id: randomToken(8),
+        author,
+        summary: result.summary.slice(0, 200),
+        timestamp: new Date().toISOString(),
+        undoKind: result.undoKind,
+        targetId: result.changedId ?? targetId,
+      };
+      const transport = transportRef.current;
+      if (transport) {
+        appendFeed({ kind: "activity", ...activity });
+        transport.sendMessage(activity);
+        transport.sendMessage({
+          type: "sync_update",
+          kind: result.syncKind,
+          id: targetId,
+          data: null,
+        });
+      }
+      setSyncVersion((v) => v + 1);
+      onBumpChanges();
+    },
+    [appendFeed, onBumpChanges],
+  );
+
+  /** Runs an agent prompt on the host, with what the room was just talking about. */
+  const promptHostAgent = useCallback((author: string, prompt: string, view?: PeerView) => {
+    const recentChat = feedRef.current.filter((item) => item.kind === "chat");
+    void hostPrompterRef.current?.(formatAgentContext(author, prompt, recentChat, view));
+  }, []);
 
   const handleMessage = useCallback(
     async (msg: PeerMessage, peerId: string) => {
@@ -532,8 +727,8 @@ export function MultiplayerProvider({
         switch (msg.type) {
           case "hello": {
             const guestPermissions: PeerPermissions = {
-              canEdit: allowAllEditRef.current,
-              canPromptAgent: false,
+              canEdit: fullAccessRef.current,
+              canPromptAgent: fullAccessRef.current,
             };
             const guestInfo: PeerInfo = {
               peerId,
@@ -552,14 +747,22 @@ export function MultiplayerProvider({
                 globalPalette: paletteRef.current,
                 agentHandle: agentHandleRef.current,
                 hostRoute: routeRef.current,
-                allowAllEdit: allowAllEditRef.current,
+                allowAllEdit: fullAccessRef.current,
                 permissions: guestPermissions,
                 peers: nextPeers,
                 agentState: latestAgentStateRef.current ?? undefined,
+                sketches: sketchesRef.current,
+                history: feedRef.current
+                  .filter((item) => item.kind === "chat" || item.kind === "activity")
+                  .map((item) =>
+                    item.kind === "chat"
+                      ? { ...item, type: "chat" }
+                      : { ...item, type: "activity" },
+                  ),
               },
               peerId,
             );
-            broadcastPeers(nextPeers, allowAllEditRef.current);
+            broadcastPeers(nextPeers, fullAccessRef.current);
             appendFeed({
               kind: "activity",
               id: randomToken(8),
@@ -597,14 +800,23 @@ export function MultiplayerProvider({
               timestamp: msg.timestamp,
               status,
             };
-            appendFeed({ kind: "prompt_request", ...statusMsg });
+            appendFeed({ kind: "prompt_request", ...statusMsg, view: msg.view });
             transport.sendMessage(statusMsg);
-            if (allowed && hostPrompterRef.current) {
-              const recentChat = feedRef.current
-                .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
-                .map(({ author, text }) => ({ author, text }));
-              void hostPrompterRef.current(formatAgentContext(msg.author, msg.prompt, recentChat));
-            }
+            if (allowed) promptHostAgent(msg.author, msg.prompt, msg.view);
+            return;
+          }
+          case "request_keep": {
+            const sketch = sketchesRef.current.find(({ area }) => area.id === msg.sketchId);
+            if (!sketch) return;
+            appendFeed({
+              kind: "keep_request",
+              id: randomToken(8),
+              author: peersRef.current.find((p) => p.peerId === peerId)?.name ?? "Guest",
+              sketchId: msg.sketchId,
+              title: sketch.area.title,
+              levelId: msg.levelId,
+              timestamp: new Date().toISOString(),
+            });
             return;
           }
           case "fetch_resource": {
@@ -670,25 +882,7 @@ export function MultiplayerProvider({
                 { type: "mutate_result", requestId: msg.requestId, ok: true, data: result.data },
                 peerId,
               );
-              const activity: PeerMessage = {
-                type: "activity",
-                id: randomToken(8),
-                author,
-                summary: result.summary,
-                timestamp: new Date().toISOString(),
-                undoKind: result.undoKind,
-                targetId: msg.targetId,
-              };
-              appendFeed({ kind: "activity", ...activity });
-              transport.sendMessage(activity);
-              transport.sendMessage({
-                type: "sync_update",
-                kind: result.syncKind,
-                id: msg.targetId,
-                data: result.data,
-              });
-              setSyncVersion((v) => v + 1);
-              onBumpChanges();
+              announceMutation(author, msg.targetId, result);
             } catch (err) {
               transport.sendMessage(
                 {
@@ -713,10 +907,20 @@ export function MultiplayerProvider({
             const waiters = hostReadyWaiters.current.splice(0);
             for (const waiter of waiters) waiter.resolve(peerId);
             setAccess((prev) => applyPermissions(prev, msg.permissions));
-            setAllowAllEditState(msg.allowAllEdit);
+            setFullAccessState(msg.allowAllEdit);
             setPeers(msg.peers);
             setRoomAgentHandle(msg.agentHandle);
             if (msg.agentState !== undefined) setRemoteAgentState(msg.agentState);
+            onRoomSketches(msg.sketches);
+            setRoomFeed((prev) => {
+              const seen = new Set(prev.map((item) => item.id));
+              const earlier = msg.history
+                .filter((item) => !seen.has(item.id))
+                .map((item): RoomFeedItem =>
+                  item.type === "chat" ? { kind: "chat", ...item } : { kind: "activity", ...item },
+                );
+              return [...earlier, ...prev];
+            });
             onRemoteGame(
               msg.game as Game,
               msg.stories as StorySummary[],
@@ -734,7 +938,7 @@ export function MultiplayerProvider({
           }
           case "peers": {
             setPeers(msg.peers);
-            setAllowAllEditState(msg.allowAllEdit);
+            setFullAccessState(msg.allowAllEdit);
             setRoomAgentHandle(msg.agentHandle);
             const me = msg.peers.find((p) => p.peerId === transport.selfId);
             if (me) setAccess((prev) => applyPermissions(prev, me.permissions));
@@ -762,7 +966,13 @@ export function MultiplayerProvider({
           }
           case "agent_state": {
             setRemoteAgentState(msg.state);
-            if (msg.event) onRemoteAgentEvent(msg.event as StoryEvent);
+            const event = msg.event as StoryEvent | undefined;
+            // The host shares its list of sketches itself.
+            if (event && event.type !== "sketch") onRemoteAgentEvent(event);
+            return;
+          }
+          case "sketches": {
+            onRoomSketches(msg.sketches);
             return;
           }
           case "resource_data": {
@@ -806,6 +1016,7 @@ export function MultiplayerProvider({
       }
     },
     [
+      announceMutation,
       appendFeed,
       broadcastPeers,
       dispatchConnection,
@@ -814,6 +1025,8 @@ export function MultiplayerProvider({
       onNavigate,
       onRemoteAgentEvent,
       onRemoteGame,
+      onRoomSketches,
+      promptHostAgent,
       updateFollow,
     ],
   );
@@ -874,7 +1087,7 @@ export function MultiplayerProvider({
             delete copy[peerId];
             return copy;
           });
-          broadcastPeers(next, allowAllEditRef.current);
+          broadcastPeers(next, fullAccessRef.current);
           if (leaving) {
             appendFeed({
               kind: "activity",
@@ -1061,7 +1274,7 @@ export function MultiplayerProvider({
             : item,
         ),
       );
-      broadcastPeers(nextPeers, allowAllEditRef.current);
+      broadcastPeers(nextPeers, fullAccessRef.current);
     },
     [broadcastPeers],
   );
@@ -1074,21 +1287,17 @@ export function MultiplayerProvider({
     );
   }, []);
 
-  const setAllowAllEdit = useCallback(
+  const setFullAccess = useCallback(
     (allow: boolean) => {
       if (!isHostConnection(connectionRef.current)) return;
-      setAllowAllEditState(allow);
+      setFullAccessState(allow);
       const nextPeers = peersRef.current.map((p) =>
-        p.role === "guest" ? { ...p, permissions: { ...p.permissions, canEdit: allow } } : p,
+        p.role === "guest" ? { ...p, permissions: { canEdit: allow, canPromptAgent: allow } } : p,
       );
       setPeers(nextPeers);
       if (allow) {
         setRoomFeed((prev) =>
-          prev.map((item) =>
-            item.kind === "access_request" && item.requestKind === "edit"
-              ? { ...item, resolved: true }
-              : item,
-          ),
+          prev.map((item) => (item.kind === "access_request" ? { ...item, resolved: true } : item)),
         );
       }
       broadcastPeers(nextPeers, allow);
@@ -1183,18 +1392,20 @@ export function MultiplayerProvider({
       const id = randomToken(8);
       const timestamp = new Date().toISOString();
       if (isHost) {
-        const recentChat = feedRef.current
-          .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
-          .map(({ author: a, text }) => ({ author: a, text }));
-        if (hostPrompterRef.current) {
-          void hostPrompterRef.current(formatAgentContext(author, parsed.prompt, recentChat));
-        }
+        promptHostAgent(author, parsed.prompt);
         return;
       }
 
       const sendPrompt = (hostId: string) => {
         transportRef.current?.sendMessage(
-          { type: "agent_prompt", id, author, prompt: parsed.prompt, timestamp },
+          {
+            type: "agent_prompt",
+            id,
+            author,
+            prompt: parsed.prompt,
+            timestamp,
+            view: currentView(),
+          },
           hostId,
         );
       };
@@ -1207,37 +1418,47 @@ export function MultiplayerProvider({
           .catch(() => {});
       }
     },
-    [appendFeed, roomAgentHandle, waitForHost],
+    [appendFeed, currentView, promptHostAgent, roomAgentHandle, waitForHost],
   );
 
-  const approvePromptRequest = useCallback((id: string) => {
-    if (!isHostConnection(connectionRef.current)) return;
-    const target = feedRef.current.find(
-      (i): i is Extract<RoomFeedItem, { kind: "prompt_request" }> =>
-        i.kind === "prompt_request" && i.id === id,
-    );
-    if (!target || target.status !== "pending") return;
-    setRoomFeed((prev) =>
-      prev.map((i) =>
-        i.kind === "prompt_request" && i.id === id ? { ...i, status: "approved" } : i,
-      ),
-    );
-    transportRef.current?.sendMessage({
-      type: "agent_prompt_status",
-      id: target.id,
-      peerId: target.peerId,
-      author: target.author,
-      prompt: target.prompt,
-      timestamp: target.timestamp,
-      status: "approved",
-    });
-    if (hostPrompterRef.current) {
-      const recentChat = feedRef.current
-        .filter((i): i is Extract<RoomFeedItem, { kind: "chat" }> => i.kind === "chat")
-        .map(({ author, text }) => ({ author, text }));
-      void hostPrompterRef.current(formatAgentContext(target.author, target.prompt, recentChat));
-    }
-  }, []);
+  const pinView = useCallback(() => {
+    const view = currentView();
+    const game = gameRef.current;
+    const { section, levelId, storyId } = view.route;
+    const title = {
+      world: "World",
+      levels: game.levels.find((l) => l.id === levelId)?.title ?? "Levels",
+      stories: storiesRef.current.find((story) => story.id === storyId)?.title ?? "Storyboards",
+    }[section];
+    sendRoomInput("Look here", { pin: { ...view, label: title.slice(0, 80) } });
+  }, [currentView, sendRoomInput]);
+
+  const approvePromptRequest = useCallback(
+    (id: string) => {
+      if (!isHostConnection(connectionRef.current)) return;
+      const target = feedRef.current.find(
+        (i): i is Extract<RoomFeedItem, { kind: "prompt_request" }> =>
+          i.kind === "prompt_request" && i.id === id,
+      );
+      if (!target || target.status !== "pending") return;
+      setRoomFeed((prev) =>
+        prev.map((i) =>
+          i.kind === "prompt_request" && i.id === id ? { ...i, status: "approved" } : i,
+        ),
+      );
+      transportRef.current?.sendMessage({
+        type: "agent_prompt_status",
+        id: target.id,
+        peerId: target.peerId,
+        author: target.author,
+        prompt: target.prompt,
+        timestamp: target.timestamp,
+        status: "approved",
+      });
+      promptHostAgent(target.author, target.prompt, target.view);
+    },
+    [promptHostAgent],
+  );
 
   const dismissPromptRequest = useCallback((id: string) => {
     if (!isHostConnection(connectionRef.current)) return;
@@ -1259,19 +1480,6 @@ export function MultiplayerProvider({
       prompt: target.prompt,
       timestamp: target.timestamp,
       status: "dismissed",
-    });
-  }, []);
-
-  const publishPresence = useCallback((camera?: CameraPose) => {
-    const transport = transportRef.current;
-    if (!transport) return;
-    if (camera) latestLocalCameraRef.current = camera;
-    transport.sendPresence({
-      name:
-        nameRef.current.trim() || (isHostConnection(connectionRef.current) ? "Director" : "Guest"),
-      color: colorFor(transport.selfId),
-      route: routeRef.current,
-      camera,
     });
   }, []);
 
@@ -1304,20 +1512,8 @@ export function MultiplayerProvider({
   const bringEveryoneHere = useCallback(() => {
     const transport = transportRef.current;
     if (!transport || connectionRef.current.status === "solo") return;
-    const author =
-      nameRef.current.trim() || (isHostConnection(connectionRef.current) ? "Director" : "Guest");
-    const cam =
-      routeRef.current.section === "levels" &&
-      latestLocalCameraRef.current?.areaId ===
-        (routeRef.current.variantId ?? routeRef.current.levelId)
-        ? latestLocalCameraRef.current
-        : undefined;
-    transport.sendMessage({
-      type: "bring_all",
-      author,
-      route: routeRef.current,
-      camera: cam ?? undefined,
-    });
+    const author = selfName();
+    transport.sendMessage({ type: "bring_all", author, ...currentView() });
     appendFeed({
       kind: "activity",
       id: randomToken(8),
@@ -1325,7 +1521,7 @@ export function MultiplayerProvider({
       summary: "brought everyone to their view",
       timestamp: new Date().toISOString(),
     });
-  }, [appendFeed]);
+  }, [appendFeed, currentView, selfName]);
 
   // Keep guests synced when the host's active game, stories, palette, or agent handle change.
   useEffect(() => {
@@ -1341,6 +1537,10 @@ export function MultiplayerProvider({
       },
     });
   }, [mode, activeGame, stories, globalPalette, agentHandle]);
+
+  useEffect(() => {
+    if (mode === "host") transportRef.current?.sendMessage({ type: "sketches", sketches });
+  }, [mode, sketches]);
 
   const publishAgentState = useCallback((state: unknown, event?: StoryEvent) => {
     latestAgentStateRef.current = state;
@@ -1375,11 +1575,7 @@ export function MultiplayerProvider({
   );
 
   const sendMutation = useCallback(
-    async <T = unknown,>(
-      action: Extract<PeerMessage, { type: "mutate" }>["action"],
-      targetId: string,
-      payload: unknown,
-    ): Promise<T> => {
+    async <T = unknown,>(action: Mutation, targetId: string, payload: unknown): Promise<T> => {
       const hostId = await waitForHost();
       return new Promise<T>((resolve, reject) => {
         if (!transportRef.current) {
@@ -1398,6 +1594,65 @@ export function MultiplayerProvider({
       });
     },
     [waitForHost],
+  );
+
+  const settleSketch = useCallback(
+    async <T = unknown,>(
+      action: "sketch_keep" | "sketch_apply" | "sketch_discard",
+      id: string,
+      payload?: { levelId?: string },
+    ): Promise<T> => {
+      if (isGuestConnection(connectionRef.current)) return sendMutation<T>(action, id, payload);
+      const author = selfName();
+      const result = await executeHostMutation(author, action, id, payload);
+      announceMutation(author, id, result);
+      return result.data as T;
+    },
+    [announceMutation, executeHostMutation, selfName, sendMutation],
+  );
+
+  const requestKeep = useCallback(
+    (sketch: Sketch, levelId?: string) => {
+      const hostId = hostPeerIdOf(connectionRef.current);
+      if (!hostId) return;
+      transportRef.current?.sendMessage(
+        { type: "request_keep", sketchId: sketch.area.id, levelId },
+        hostId,
+      );
+      appendFeed({
+        kind: "activity",
+        id: randomToken(8),
+        author: selfName(),
+        summary: `asked the host to keep “${sketch.area.title}”`,
+        timestamp: new Date().toISOString(),
+      });
+    },
+    [appendFeed, selfName],
+  );
+
+  const answerKeepRequest = useCallback(
+    async (id: string, keep: boolean) => {
+      const request = feedRef.current.find((i) => i.kind === "keep_request" && i.id === id);
+      if (request?.kind !== "keep_request") return;
+      if (keep) {
+        try {
+          await settleSketch("sketch_keep", request.sketchId, { levelId: request.levelId });
+        } catch (err) {
+          appendFeed({
+            kind: "activity",
+            id: randomToken(8),
+            author: selfName(),
+            summary: `could not keep “${request.title}”: ${(err as Error).message}`,
+            timestamp: new Date().toISOString(),
+          });
+          return;
+        }
+      }
+      setRoomFeed((prev) =>
+        prev.map((i) => (i.kind === "keep_request" && i.id === id ? { ...i, resolved: true } : i)),
+      );
+    },
+    [appendFeed, selfName, settleSketch],
   );
 
   const undoActivity = useCallback(
@@ -1470,7 +1725,7 @@ export function MultiplayerProvider({
       followingHostRoute,
       rejoinHostRoute,
       bringEveryoneHere,
-      allowAllEdit,
+      fullAccess,
       myPermissions,
       pendingMyRequests,
       roomFeed,
@@ -1481,9 +1736,10 @@ export function MultiplayerProvider({
       leaveSession,
       setPeerPermission,
       dismissAccessRequest,
-      setAllowAllEdit,
+      setFullAccess,
       requestAccess,
       sendRoomInput,
+      pinView,
       approvePromptRequest,
       dismissPromptRequest,
       publishPresence,
@@ -1491,6 +1747,10 @@ export function MultiplayerProvider({
       registerHostAgentPrompter,
       fetchRemoteResource,
       sendMutation,
+      sketches,
+      settleSketch,
+      requestKeep,
+      answerKeepRequest,
       undoActivity,
       jumpToPin,
       latestJumpCamera,
@@ -1513,7 +1773,7 @@ export function MultiplayerProvider({
       followingHostRoute,
       rejoinHostRoute,
       bringEveryoneHere,
-      allowAllEdit,
+      fullAccess,
       myPermissions,
       pendingMyRequests,
       roomFeed,
@@ -1524,9 +1784,10 @@ export function MultiplayerProvider({
       leaveSession,
       setPeerPermission,
       dismissAccessRequest,
-      setAllowAllEdit,
+      setFullAccess,
       requestAccess,
       sendRoomInput,
+      pinView,
       approvePromptRequest,
       dismissPromptRequest,
       publishPresence,
@@ -1534,6 +1795,10 @@ export function MultiplayerProvider({
       registerHostAgentPrompter,
       fetchRemoteResource,
       sendMutation,
+      sketches,
+      settleSketch,
+      requestKeep,
+      answerKeepRequest,
       undoActivity,
       jumpToPin,
       latestJumpCamera,

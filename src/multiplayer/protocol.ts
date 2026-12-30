@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { AreaNote } from "@/annotations/types.ts";
+import type { StoryEvent } from "@/story/types.ts";
 
 const Vec3Schema = z.tuple([z.number(), z.number(), z.number()]);
 
@@ -34,11 +35,14 @@ const PeerPresenceSchema = z.object({
 });
 export type PeerPresence = z.infer<typeof PeerPresenceSchema>;
 
-const ChatPinSchema = z.object({
-  label: z.string().max(80),
+const PeerViewSchema = z.object({
   route: PeerRouteSchema,
   camera: CameraPoseSchema.optional(),
 });
+/** What someone is looking at. */
+export type PeerView = z.infer<typeof PeerViewSchema>;
+
+const ChatPinSchema = PeerViewSchema.extend({ label: z.string().max(80) });
 export type ChatPin = z.infer<typeof ChatPinSchema>;
 
 const PeerInfoSchema = z.object({
@@ -49,6 +53,29 @@ const PeerInfoSchema = z.object({
   permissions: PeerPermissionsSchema,
 });
 export type PeerInfo = z.infer<typeof PeerInfoSchema>;
+
+const ChatSchema = z.object({
+  type: z.literal("chat"),
+  id: z.string().max(64),
+  author: z.string().min(1).max(40),
+  text: z.string().min(1).max(4000),
+  timestamp: z.string(),
+  pin: ChatPinSchema.optional(),
+});
+
+const ActivitySchema = z.object({
+  type: z.literal("activity"),
+  id: z.string().max(64),
+  author: z.string().min(1).max(40),
+  summary: z.string().min(1).max(200),
+  timestamp: z.string(),
+  undoKind: z.enum(["area", "notes", "story", "world"]).optional(),
+  targetId: z.string().max(120).optional(),
+});
+
+/** An unsaved 3D proposal from the agent. The host holds the list for the whole room. */
+export type Sketch = Extract<StoryEvent, { type: "sketch" }>;
+const SketchesSchema = z.array(z.custom<Sketch>((value) => typeof value === "object"));
 
 const PeerMessageSchema = z.discriminatedUnion("type", [
   z.object({
@@ -72,6 +99,15 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     permissions: PeerPermissionsSchema,
     peers: z.array(PeerInfoSchema),
     agentState: z.unknown().optional(),
+    // Version 0.5.0 doesn't send these two.
+    sketches: SketchesSchema.default([]),
+    history: z.array(z.discriminatedUnion("type", [ChatSchema, ActivitySchema])).default([]),
+  }),
+  z.object({ type: z.literal("sketches"), sketches: SketchesSchema }),
+  z.object({
+    type: z.literal("request_keep"),
+    sketchId: z.string().max(64),
+    levelId: z.string().max(120).optional(),
   }),
   z.object({
     type: z.literal("bring_all"),
@@ -93,23 +129,8 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     allowAllEdit: z.boolean(),
     agentHandle: z.string(),
   }),
-  z.object({
-    type: z.literal("chat"),
-    id: z.string().max(64),
-    author: z.string().min(1).max(40),
-    text: z.string().min(1).max(4000),
-    timestamp: z.string(),
-    pin: ChatPinSchema.optional(),
-  }),
-  z.object({
-    type: z.literal("activity"),
-    id: z.string().max(64),
-    author: z.string().min(1).max(40),
-    summary: z.string().min(1).max(200),
-    timestamp: z.string(),
-    undoKind: z.enum(["area", "notes", "story", "world"]).optional(),
-    targetId: z.string().max(120).optional(),
-  }),
+  ChatSchema,
+  ActivitySchema,
   z.object({
     type: z.literal("request_access"),
     kind: z.enum(["edit", "agent"]),
@@ -121,6 +142,7 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     author: z.string().min(1).max(40),
     prompt: z.string().min(1).max(4000),
     timestamp: z.string(),
+    view: PeerViewSchema.optional(),
   }),
   z.object({
     type: z.literal("agent_prompt_status"),
@@ -167,6 +189,14 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
       "story_undo",
       "story_redo",
       "level_duplicate_variant",
+      "level_pick",
+      "level_unpick",
+      "level_update",
+      "level_story",
+      "sketch_keep",
+      "sketch_apply",
+      "sketch_discard",
+      "note_revert",
       "world_change",
       "world_undo",
       "world_redo",

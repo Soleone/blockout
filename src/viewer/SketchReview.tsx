@@ -1,32 +1,34 @@
 import { useEffect, useRef, useState } from "react";
-import { saveAreaToDisk } from "@/annotations/api.ts";
 import { Button } from "@/components/ui/button";
-import type { StoryEvent } from "@/story/types.ts";
-import { keepSketch } from "@/workspace/api.ts";
+import type { Sketch } from "@/multiplayer/protocol.ts";
+import { useMultiplayer } from "@/multiplayer/session.tsx";
+import type { keepSketch } from "@/workspace/api.ts";
 import type { Game } from "@/workspace/types.ts";
 import { levelOfVariant } from "@/world/promises.ts";
 import { useWorld } from "@/world/useWorld.ts";
 import { CompareView } from "./CompareView.tsx";
 
-type Proposal = Extract<StoryEvent, { type: "sketch" }>;
+type Kept = Awaited<ReturnType<typeof keepSketch>>;
+
 export function SketchReview({
   game,
   previews,
   changes,
-  onDiscard,
   onKeep,
   onApply,
 }: {
   game: Game;
-  previews: Proposal[];
+  previews: Sketch[];
   changes: number;
-  onDiscard: (id: string) => void;
-  onKeep: (id: string, result: Awaited<ReturnType<typeof keepSketch>>) => void;
-  onApply: (id: string, sourceVariantId: string) => void;
+  onKeep: (result: Kept) => void;
+  onApply: (sourceVariantId: string) => void;
 }) {
   const [selection, setSelection] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+  const [failure, setFailure] = useState<{ id: string; message: string }>();
+  const [asked, setAsked] = useState<string[]>([]);
+  const { mode, myPermissions, settleSketch, requestKeep } = useMultiplayer();
+  const canEdit = mode !== "guest" || myPermissions.canEdit;
   const [destinations, setDestinations] = useState<Record<string, string>>({});
   const [collapsed, setCollapsed] = useState(false);
   const { open } = useWorld(game.id, changes);
@@ -42,43 +44,39 @@ export function SketchReview({
   if (source) variants.unshift({ ...source, label: "Source · " + source.label });
   const chosen = selection.filter((id) => variants.some((v) => v.id === id));
   const selectedIds = chosen.length ? chosen : variants.slice(0, 3).map((v) => v.id);
-  const destination = (p: Proposal) =>
+  const destination = (p: Sketch) =>
     destinations[p.area.id] ??
     game.levels.find((l) => l.id === p.levelId)?.id ??
     game.levels.find((l) => l.variants.some((v) => v.id === p.source))?.id ??
     "";
-  async function save(id: string) {
-    const p = previews.find((p) => p.area.id === id)!;
+  async function settle(id: string, change: () => Promise<void>) {
     setSaving(true);
-    setError("");
+    setFailure(undefined);
     try {
-      const result = await keepSketch(game.id, destination(p) || undefined, p.area);
-      setCollapsed(true);
-      onKeep(id, result);
+      await change();
     } catch (e) {
-      setError((e as Error).message);
+      setFailure({ id, message: (e as Error).message });
     } finally {
       setSaving(false);
     }
   }
-  async function applyToSource(id: string) {
-    const p = previews.find((p) => p.area.id === id)!;
-    if (!p.source) return;
-    setSaving(true);
-    setError("");
-    try {
-      await saveAreaToDisk(
-        { ...p.area, id: p.source },
-        { summary: `Applied preview: ${p.area.title}` },
-      );
+  const keep = (p: Sketch) =>
+    settle(p.area.id, async () => {
+      const levelId = destination(p) || undefined;
+      const result = await settleSketch<Kept>("sketch_keep", p.area.id, { levelId });
       setCollapsed(true);
-      onApply(id, p.source);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSaving(false);
-    }
-  }
+      onKeep(result);
+    });
+  const apply = (p: Sketch, source: string) =>
+    settle(p.area.id, async () => {
+      await settleSketch("sketch_apply", p.area.id);
+      setCollapsed(true);
+      onApply(source);
+    });
+  const discard = (p: Sketch) =>
+    settle(p.area.id, async () => {
+      await settleSketch("sketch_discard", p.area.id);
+    });
   return (
     <section ref={section} className="border-b pb-5">
       <div className="flex items-center justify-between">
@@ -113,6 +111,7 @@ export function SketchReview({
             actions={(id) => {
               const p = previews.find((p) => p.area.id === id);
               if (!p) return <span className="text-sm text-muted-foreground">Saved version</span>;
+              const { source } = p;
               return (
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <label className="min-w-0">
@@ -133,36 +132,51 @@ export function SketchReview({
                       ))}
                     </select>
                   </label>
-                  <Button size="sm" disabled={saving} onClick={() => void save(id)}>
-                    {p.source ? "Keep as variant" : "Keep sketch"}
-                  </Button>
-                  {p.source ? (
+                  {canEdit ? (
+                    <>
+                      <Button size="sm" disabled={saving} onClick={() => void keep(p)}>
+                        {source ? "Keep as variant" : "Keep sketch"}
+                      </Button>
+                      {source ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={saving}
+                          onClick={() => void apply(p, source)}
+                        >
+                          Apply to source
+                        </Button>
+                      ) : null}
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={saving}
+                        onClick={() => void discard(p)}
+                      >
+                        Discard
+                      </Button>
+                    </>
+                  ) : (
                     <Button
                       size="sm"
-                      variant="outline"
-                      disabled={saving}
-                      onClick={() => void applyToSource(id)}
+                      disabled={asked.includes(id)}
+                      onClick={() => {
+                        requestKeep(p, destination(p) || undefined);
+                        setAsked([...asked, id]);
+                      }}
                     >
-                      Apply to source
+                      {asked.includes(id) ? "Asked the host" : "Ask host to keep"}
                     </Button>
+                  )}
+                  {failure?.id === id ? (
+                    <p role="alert" className="w-full text-destructive">
+                      {failure.message}
+                    </p>
                   ) : null}
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={saving}
-                    onClick={() => onDiscard(p.area.id)}
-                  >
-                    Discard
-                  </Button>
                 </div>
               );
             }}
           />
-          {error && (
-            <p role="alert" className="text-destructive">
-              {error}
-            </p>
-          )}
         </>
       )}
     </section>

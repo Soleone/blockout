@@ -11,18 +11,11 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import {
-  type Dispatch,
-  memo,
-  type ReactNode,
-  type SetStateAction,
-  useId,
-  useMemo,
-  useState,
-} from "react";
+import { type Dispatch, memo, type ReactNode, type SetStateAction, useId, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import type { AgentMessage, AgentTool } from "@/components/soleone/agent";
+import type { PanelMessage } from "@/agent/messages.ts";
+import type { AgentTool } from "@/components/soleone/agent";
 import { QuestionCard, questionOf } from "@/components/soleone/agent/agent-question";
 import { askUser } from "@/components/soleone/agent/ask-user";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/soleone/tooltip/tooltip";
@@ -64,10 +57,10 @@ import {
   TraceLine,
   TraceTitle,
 } from "@/components/ui/trace";
-import { agentMentionTriggers, parseAgentContext } from "./mention.ts";
+import { agentMentionTriggers, parseAgentContext, parseRoomInput } from "./mention.ts";
 import { type RoomFeedItem, useMultiplayer } from "./session.tsx";
 
-type AgentTurn = { id: string; role: AgentMessage["role"]; messages: AgentMessage[] };
+type AgentTurn = { id: string; role: PanelMessage["role"]; messages: PanelMessage[] };
 
 type AgentBlock =
   | { type: "text"; text: string }
@@ -76,9 +69,9 @@ type AgentBlock =
 
 type TimelineEntry =
   | { kind: "room"; item: RoomFeedItem }
-  | { kind: "agent"; turn: AgentTurn; turnIndex: number; isLastTurn: boolean };
+  | { kind: "agent"; turn: AgentTurn; isLastTurn: boolean };
 
-function turnsOf(messages: AgentMessage[]): AgentTurn[] {
+function turnsOf(messages: PanelMessage[]): AgentTurn[] {
   const turns: AgentTurn[] = [];
   for (const message of messages) {
     const last = turns.at(-1);
@@ -89,7 +82,7 @@ function turnsOf(messages: AgentMessage[]): AgentTurn[] {
 }
 
 function blocksOf(
-  messages: AgentMessage[],
+  messages: PanelMessage[],
   locked: boolean,
   onAnswer: (text: string) => void,
 ): AgentBlock[] {
@@ -117,10 +110,38 @@ function blocksOf(
   return blocks;
 }
 
-function formatShortTime(iso: string): string {
-  const date = new Date(iso);
+/** Puts each agent turn before the first room item that came after it. Turns without a time are from before the room. */
+function timelineOf(turns: AgentTurn[], feed: RoomFeedItem[]): TimelineEntry[] {
+  const waiting = turns.map((turn, index): TimelineEntry & { kind: "agent" } => ({
+    kind: "agent",
+    turn,
+    isLastTurn: index === turns.length - 1,
+  }));
+  const merged: TimelineEntry[] = [];
+  for (const item of feed) {
+    while (waiting[0] && (waiting[0].turn.messages[0].timestamp ?? 0) <= Date.parse(item.timestamp))
+      merged.push(waiting.shift()!);
+    // Once approved, the prompt shows as the message to the agent.
+    if (item.kind !== "prompt_request" || item.status !== "approved")
+      merged.push({ kind: "room", item });
+  }
+  return [...merged, ...waiting];
+}
+
+function formatShortTime(time: string | number): string {
+  const date = new Date(time);
   if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+function TurnTime({ turn }: { turn: AgentTurn }) {
+  const { timestamp } = turn.messages[0];
+  if (!timestamp) return null;
+  return (
+    <span className="ml-1.5 font-normal text-muted-foreground/75">
+      {formatShortTime(timestamp)}
+    </span>
+  );
 }
 
 function ToolStep({ tool }: { tool: AgentTool }) {
@@ -251,8 +272,7 @@ export function RoomTimelinePanel(props: RoomTimelinePanelProps) {
 }
 
 interface RoomTimelinePanelProps {
-  sessionId: string;
-  messages: AgentMessage[];
+  messages: PanelMessage[];
   prompt: string;
   onPromptChange: Dispatch<SetStateAction<string>>;
   busy: boolean;
@@ -272,7 +292,6 @@ interface RoomTimelinePanelProps {
 }
 
 function RoomTimelinePanelInner({
-  sessionId,
   messages,
   prompt,
   onPromptChange,
@@ -294,55 +313,14 @@ function RoomTimelinePanelInner({
   const mp = useMultiplayer();
   const { scrollToEnd } = useMessageScroller();
   const promptId = useId();
-  const [anchorState, setAnchorState] = useState<{
-    sessionId: string;
-    anchors: Record<string, number>;
-  }>({ sessionId, anchors: {} });
-
   const turns = useMemo(() => turnsOf(messages), [messages]);
   const triggers = agentMentionTriggers(mp.agentHandle);
   const selfName = mp.displayName.trim() || (mp.mode === "host" ? "Director" : "Guest");
 
-  // Anchor each newly observed agent turn to the current roomFeed length so turns interleave chronologically.
-  const switchedSession = anchorState.sessionId !== sessionId;
-  const missingAnchor =
-    switchedSession || turns.some((turn) => anchorState.anchors[turn.id] === undefined);
-  if (missingAnchor) {
-    const base = switchedSession ? {} : anchorState.anchors;
-    const defaultAnchor = switchedSession ? 0 : mp.roomFeed.length;
-    const next = { ...base };
-    for (const turn of turns) {
-      if (next[turn.id] === undefined) next[turn.id] = defaultAnchor;
-    }
-    setAnchorState({ sessionId, anchors: next });
-  }
+  const timeline = useMemo(() => timelineOf(turns, mp.roomFeed), [turns, mp.roomFeed]);
 
-  const timeline = useMemo<TimelineEntry[]>(() => {
-    const switched = anchorState.sessionId !== sessionId;
-    const defaultAnchor = switched ? 0 : mp.roomFeed.length;
-    const buckets = new Map<number, TimelineEntry[]>();
-    turns.forEach((turn, turnIndex) => {
-      const rawAnchor = switched ? 0 : (anchorState.anchors[turn.id] ?? defaultAnchor);
-      const slot = Math.max(0, Math.min(rawAnchor, mp.roomFeed.length));
-      const list = buckets.get(slot);
-      const entry: TimelineEntry = {
-        kind: "agent",
-        turn,
-        turnIndex,
-        isLastTurn: turnIndex === turns.length - 1,
-      };
-      if (list) list.push(entry);
-      else buckets.set(slot, [entry]);
-    });
-
-    const merged: TimelineEntry[] = [];
-    for (let i = 0; i <= mp.roomFeed.length; i++) {
-      const anchored = buckets.get(i);
-      if (anchored) merged.push(...anchored);
-      if (i < mp.roomFeed.length) merged.push({ kind: "room", item: mp.roomFeed[i] });
-    }
-    return merged;
-  }, [anchorState, sessionId, turns, mp.roomFeed]);
+  const toAgent =
+    composerTarget === "agent" || parseRoomInput(prompt, mp.agentHandle).target === "agent";
 
   function submit() {
     const trimmed = prompt.trim();
@@ -384,9 +362,10 @@ function RoomTimelinePanelInner({
           </Button>
           <Button
             size="xs"
-            variant={composerTarget === "agent" ? "secondary" : "outline"}
+            variant={composerTarget === "agent" ? "default" : "outline"}
+            aria-pressed={composerTarget === "agent"}
             onClick={onToggleTarget}
-            title="Switch whether plain messages go to room chat or directly to the agent"
+            title="Send the next message to the agent instead of the room"
           >
             {composerTarget === "agent" ? (
               <>
@@ -526,6 +505,40 @@ function RoomTimelinePanelInner({
                       );
                     }
 
+                    if (item.kind === "keep_request") {
+                      const open =
+                        !item.resolved && mp.sketches.some(({ area }) => area.id === item.sketchId);
+                      return (
+                        <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
+                          <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
+                            <span>
+                              <span className="font-medium">{item.author}</span> wants to keep “
+                              {item.title}”
+                            </span>
+                            {open ? (
+                              <div className="flex gap-1.5">
+                                <Button
+                                  size="xs"
+                                  onClick={() => void mp.answerKeepRequest(item.id, true)}
+                                >
+                                  <Check className="size-3" data-icon="inline-start" />
+                                  Keep
+                                </Button>
+                                <Button
+                                  size="xs"
+                                  variant="ghost"
+                                  onClick={() => void mp.answerKeepRequest(item.id, false)}
+                                >
+                                  <X className="size-3" data-icon="inline-start" />
+                                  Dismiss
+                                </Button>
+                              </div>
+                            ) : null}
+                          </div>
+                        </MessageScrollerItem>
+                      );
+                    }
+
                     return (
                       <MessageScrollerItem key={`room-${item.id}`} messageId={`room-${item.id}`}>
                         <div className="flex flex-col gap-1.5 rounded-lg border border-border bg-card px-2.5 py-2 text-xs">
@@ -573,6 +586,7 @@ function RoomTimelinePanelInner({
                               <span className="ml-1.5 font-normal text-muted-foreground">
                                 → @{mp.agentHandle}
                               </span>
+                              <TurnTime turn={turn} />
                             </MessageHeader>
                             {displayPrompt ? (
                               <Bubble
@@ -597,6 +611,7 @@ function RoomTimelinePanelInner({
                               <Sparkles className="size-3 text-primary" aria-hidden />@
                               {mp.agentHandle}
                             </span>
+                            <TurnTime turn={turn} />
                           </MessageHeader>
                           <div className="flex min-w-0 flex-col gap-3">
                             {blocksOf(turn.messages, !isLastTurn || busy, onAnswerQuestion).map(
@@ -674,8 +689,12 @@ function RoomTimelinePanelInner({
                 variant={prompt.trim() ? "default" : "secondary"}
                 aria-disabled={!prompt.trim()}
               >
-                <ArrowUp data-icon="inline-start" />
-                Send
+                {toAgent ? (
+                  <Sparkles data-icon="inline-start" />
+                ) : (
+                  <ArrowUp data-icon="inline-start" />
+                )}
+                {toAgent ? `Ask @${mp.agentHandle}` : "Send to room"}
               </InputGroupButton>
             )}
           </InputGroupAddon>

@@ -21,7 +21,7 @@ import {
   turnPiece,
 } from "./pieceEdits.ts";
 import { createAreaViewer, type AreaViewer } from "./scene.ts";
-import { LightToggleButton } from "./ViewerControls.tsx";
+import { LightToggle } from "./ViewerControls.tsx";
 
 type Placement = (typeof presets)[number] | "landing";
 
@@ -432,7 +432,7 @@ export function PieceEditor({
             <Button size="sm" variant="outline" onClick={() => viewer.current?.resetOrbit()}>
               Reset view
             </Button>
-            <LightToggleButton lit={lit} onToggle={() => setLit(!lit)} tooltipSide="top" />
+            <LightToggle on={lit} onToggle={() => setLit(!lit)} />
             <span className="ml-auto text-sm">
               {index} unsaved {index === 1 ? "edit" : "edits"}
             </span>

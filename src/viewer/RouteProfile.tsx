@@ -30,7 +30,7 @@ export function RouteProfile({
           </span>
         )}
       </div>
-      <div className="relative h-9 overflow-hidden rounded bg-muted focus-within:ring-2 focus-within:ring-ring">
+      <div className="relative h-8 overflow-hidden rounded bg-muted focus-within:ring-2 focus-within:ring-ring">
         <svg
           aria-hidden="true"
           viewBox="0 0 100 36"

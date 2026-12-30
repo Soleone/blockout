@@ -6,12 +6,13 @@ import { compareReviews, snapshot, type Snapshot } from "@/area/regression.ts";
 import type { Area, Vec3 } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ButtonGroup } from "@/components/ui/button-group";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
-import { CameraModeToggle, LightToggleButton } from "@/viewer/ViewerControls.tsx";
+import { CameraModeToggle, LightToggle, SecretsToggle } from "@/viewer/ViewerControls.tsx";
 import { promisesFor } from "@/world/promises.ts";
 import type { World } from "@/world/types.ts";
 import { gamePlayer, type Game, type LevelVariant } from "@/workspace/types.ts";
@@ -488,23 +489,22 @@ export function CompareView({
               }))
             }
           />
-          <LightToggleButton
-            lit={shared.lit}
-            scopeSuffix=" (all variants)"
-            shortcut="l"
-            tooltipSide="bottom"
-            onToggle={() => setShared((s) => ({ ...s, lit: !s.lit }))}
-          />
-          <HotkeyTooltip label="Show or hide secrets (all variants)" shortcut="h">
-            <Button
-              variant={shared.secrets ? "default" : "outline"}
-              size="sm"
-              aria-pressed={shared.secrets}
-              onClick={() => setShared((s) => ({ ...s, secrets: !s.secrets }))}
-            >
-              Secrets
-            </Button>
-          </HotkeyTooltip>
+          <ButtonGroup aria-label="View">
+            <LightToggle
+              on={shared.lit}
+              scopeSuffix=" (all variants)"
+              shortcut="l"
+              tooltipSide="bottom"
+              onToggle={() => setShared((s) => ({ ...s, lit: !s.lit }))}
+            />
+            <SecretsToggle
+              on={shared.secrets}
+              scopeSuffix=" (all variants)"
+              shortcut="h"
+              tooltipSide="bottom"
+              onToggle={() => setShared((s) => ({ ...s, secrets: !s.secrets }))}
+            />
+          </ButtonGroup>
         </div>
       </div>
 

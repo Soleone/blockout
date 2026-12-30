@@ -7,6 +7,8 @@ import {
   FolderOpen,
   Footprints,
   Lock,
+  Maximize2,
+  Minimize2,
   Pause,
   Play,
   Plus,
@@ -67,7 +69,7 @@ import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspa
 import { IndexCard, IndexGrid, IndexHeader, type IndexCardState } from "@/workspace/IndexCard.tsx";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
 import { LevelPreview, useLevelPreview } from "./LevelPreview.tsx";
-import { CameraModeToggle, LightToggleButton } from "./ViewerControls.tsx";
+import { CameraModeToggle, LabelsToggle, LightToggle, SecretsToggle } from "./ViewerControls.tsx";
 
 type LevelRoute = Extract<AppRoute, { section: "levels" }>;
 
@@ -338,7 +340,8 @@ export function LevelsPage({
       : ids.slice(-3);
   }, [customCompare, level]);
   const [editing, setEditing] = useState(false);
-  const [showConnections, setShowConnections] = useState(true);
+  const [showLabels, setShowLabels] = useState(true);
+  const [expanded, setExpanded] = useState(false);
   const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
@@ -588,10 +591,10 @@ export function LevelsPage({
     viewerRef.current?.addPing(latestPing);
   }, [area, latestPing]);
 
-  useEffect(
-    () => viewerRef.current?.setConnections(showConnections),
-    [showConnections, area, editing, compareMode],
-  );
+  useEffect(() => {
+    viewerRef.current?.setHidePins(!showLabels);
+    viewerRef.current?.setConnections(showLabels);
+  }, [showLabels, area, editing, compareMode]);
 
   const singleViewerActive = Boolean(route.levelId && !compareMode && area);
 
@@ -657,6 +660,33 @@ export function LevelsPage({
     handler: () => {
       viewerRef.current?.setSecrets(!viewerState.secrets);
     },
+  });
+
+  useHotkey({
+    id: "viewer.labels",
+    shortcut: "p",
+    label: "Toggle labels and notes",
+    group: "3D Viewer",
+    enabled: singleViewerActive,
+    handler: () => setShowLabels((on) => !on),
+  });
+
+  useHotkey({
+    id: "viewer.expand",
+    shortcut: "m",
+    label: "Fill the window",
+    group: "3D Viewer",
+    enabled: singleViewerActive && !editing,
+    handler: () => setExpanded((on) => !on),
+  });
+
+  useHotkey({
+    id: "viewer.collapse",
+    shortcut: "escape",
+    label: "Leave the full window",
+    group: "3D Viewer",
+    enabled: singleViewerActive && expanded,
+    handler: () => setExpanded(false),
   });
 
   useHotkey({
@@ -1169,61 +1199,93 @@ export function LevelsPage({
         />
       ) : area && report ? (
         <>
-          <main className="mt-4 grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
-            <div className="flex flex-col gap-3">
+          <main
+            className={
+              expanded
+                ? "fixed inset-0 z-40 flex gap-4 bg-background p-3"
+                : "mt-4 grid flex-1 grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_340px]"
+            }
+          >
+            <div
+              className={`flex flex-col gap-3 ${expanded ? "min-w-0 flex-1 overflow-y-auto" : ""}`}
+            >
               <div
-                ref={stageRef}
-                className="ld-stage h-[64vh] min-h-[360px] w-full rounded-md border border-border"
-                aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
-              />
-              {report.gatePaths.map(({ door, path, secret }) => (
+                className={`relative ${expanded ? "min-h-[240px] flex-1" : "h-[64vh] min-h-[360px]"}`}
+              >
                 <div
-                  key={door}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
-                >
-                  <div>
-                    <strong className={secret ? "text-destructive" : undefined}>
-                      {secret ? "Secret accessible before activation" : "Alternate route found"}
-                    </strong>
-                    <p className="text-muted-foreground">
-                      You can walk around {door} while it’s closed.
-                    </p>
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={!!draftPick}
-                    onClick={() => {
-                      viewerRef.current?.walkFreely(report.player, path);
-                      stageRef.current?.scrollIntoView({ block: "center" });
-                    }}
-                  >
-                    <Footprints />
-                    Try bypass
-                  </Button>
-                </div>
-              ))}
-              <div className="flex flex-wrap items-center gap-2">
-                <CameraModeToggle
-                  mode={viewerState.mode}
-                  onChange={(mode) => viewerRef.current?.setMode(mode)}
-                  tooltipSide="top"
+                  ref={stageRef}
+                  className="ld-stage isolate size-full rounded-md border border-border"
+                  aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
                 />
                 <HotkeyTooltip
-                  label="Walk with the player's size and jump, from the selected stop"
-                  shortcut="f"
-                  side="top"
+                  label={expanded ? "Back to the page" : "Fill the window"}
+                  shortcut="m"
                 >
                   <Button
-                    size="sm"
-                    variant={viewerState.onFoot ? "default" : "outline"}
-                    disabled={!!draftPick}
-                    aria-pressed={viewerState.onFoot}
-                    onClick={() => viewerRef.current?.walkFreely(report.player)}
+                    variant="secondary"
+                    size="icon"
+                    className="absolute top-2 right-2"
+                    aria-label={expanded ? "Back to the page" : "Fill the window"}
+                    onClick={() => setExpanded(!expanded)}
                   >
-                    <Footprints /> {viewerState.onFoot ? "Finish walk" : "Walk freely"}
+                    {expanded ? <Minimize2 /> : <Maximize2 />}
                   </Button>
                 </HotkeyTooltip>
+              </div>
+              {!expanded &&
+                report.gatePaths.map(({ door, path, secret }) => (
+                  <div
+                    key={door}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+                  >
+                    <div>
+                      <strong className={secret ? "text-destructive" : undefined}>
+                        {secret ? "Secret accessible before activation" : "Alternate route found"}
+                      </strong>
+                      <p className="text-muted-foreground">
+                        You can walk around {door} while it’s closed.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={!!draftPick}
+                      onClick={() => {
+                        viewerRef.current?.walkFreely(report.player, path);
+                        stageRef.current?.scrollIntoView({ block: "center" });
+                      }}
+                    >
+                      <Footprints />
+                      Try bypass
+                    </Button>
+                  </div>
+                ))}
+              <div className="flex flex-wrap items-end gap-2">
+                <CameraModeToggle
+                  mode={viewerState.onFoot ? undefined : viewerState.mode}
+                  onChange={(mode) => viewerRef.current?.setMode(mode)}
+                >
+                  <HotkeyTooltip
+                    label={
+                      viewerState.onFoot
+                        ? "Finish walk"
+                        : "Walk freely with the player's size and jump, from the selected stop"
+                    }
+                    shortcut="f"
+                    side="top"
+                  >
+                    <Button
+                      size="icon"
+                      variant={viewerState.onFoot ? "default" : "outline"}
+                      disabled={!!draftPick}
+                      aria-label="Walk freely"
+                      aria-pressed={viewerState.onFoot}
+                      onClick={() => viewerRef.current?.walkFreely(report.player)}
+                    >
+                      <Footprints />
+                    </Button>
+                  </HotkeyTooltip>
+                </CameraModeToggle>
                 <HotkeyTooltip
                   label={
                     viewerState.playing ? "Pause tour" : "Play main route with a pause at each stop"
@@ -1231,7 +1293,7 @@ export function LevelsPage({
                   side="top"
                 >
                   <Button
-                    size="icon-sm"
+                    size="icon"
                     variant={viewerState.playing ? "default" : "outline"}
                     disabled={!!draftPick}
                     aria-label={viewerState.playing ? "Pause tour" : "Play tour"}
@@ -1240,24 +1302,6 @@ export function LevelsPage({
                     {viewerState.playing ? <Pause /> : <Play />}
                   </Button>
                 </HotkeyTooltip>
-                {!!area.exits?.length && (
-                  <div className="space-y-1">
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-pressed={showConnections}
-                      onClick={() => setShowConnections(!showConnections)}
-                    >
-                      Connections
-                    </Button>
-                    {showConnections && (
-                      <ConnectionList
-                        area={area}
-                        focus={(id) => viewerRef.current?.focusExit(id)}
-                      />
-                    )}
-                  </div>
-                )}
                 {report.profile && (
                   <RouteProfile
                     profile={report.profile}
@@ -1266,26 +1310,27 @@ export function LevelsPage({
                     onChange={(t) => viewerRef.current?.setProgress(t)}
                   />
                 )}
-                <LightToggleButton
-                  lit={viewerState.lit}
-                  onToggle={() => viewerRef.current?.setLit(!viewerState.lit)}
-                  shortcut="l"
-                  tooltipSide="top"
-                />
-                <HotkeyTooltip label="Show or hide secrets" shortcut="h" side="top">
-                  <Button
-                    variant={viewerState.secrets ? "default" : "outline"}
-                    size="sm"
-                    aria-pressed={viewerState.secrets}
-                    onClick={() => viewerRef.current?.setSecrets(!viewerState.secrets)}
-                  >
-                    Secrets
-                  </Button>
-                </HotkeyTooltip>
+                <ButtonGroup aria-label="View">
+                  <LightToggle
+                    on={viewerState.lit}
+                    onToggle={() => viewerRef.current?.setLit(!viewerState.lit)}
+                    shortcut="l"
+                  />
+                  <SecretsToggle
+                    on={viewerState.secrets}
+                    onToggle={() => viewerRef.current?.setSecrets(!viewerState.secrets)}
+                    shortcut="h"
+                  />
+                  <LabelsToggle
+                    on={showLabels}
+                    onToggle={() => setShowLabels(!showLabels)}
+                    shortcut="p"
+                  />
+                </ButtonGroup>
               </div>
               {viewerState.onFoot ? (
                 <p className="text-xs text-muted-foreground">
-                  Recording movement locally · Finish walk to review your route and switches
+                  Recording movement locally · Finish the walk (F) to review your route and switches
                 </p>
               ) : (
                 lastWalk?.area === area && (
@@ -1315,7 +1360,15 @@ export function LevelsPage({
               )}
             </div>
 
-            <aside className="flex flex-col gap-3">
+            <aside
+              className={
+                !expanded
+                  ? "flex flex-col gap-3"
+                  : draftPick
+                    ? "flex w-[340px] shrink-0 flex-col gap-3 overflow-y-auto"
+                    : "hidden"
+              }
+            >
               <ButtonGroup aria-label="Sidebar panel">
                 <HotkeyTooltip label="Stops list (J/K or 1-9)" shortcut="n">
                   <Button
@@ -1463,6 +1516,17 @@ export function LevelsPage({
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  ) : null}
+                  {area.exits?.length ? (
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <h2 className="font-heading text-sm font-semibold uppercase tracking-wide text-muted-foreground">
+                        Connections
+                      </h2>
+                      <ConnectionList
+                        area={area}
+                        focus={(id) => viewerRef.current?.focusExit(id)}
+                      />
                     </div>
                   ) : null}
                 </>

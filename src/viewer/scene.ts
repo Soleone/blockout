@@ -859,7 +859,7 @@ export function createAreaViewer(
     }
 
     // Project draft pin
-    if (draftPoint && !hidePins) {
+    if (draftPoint) {
       const projected = v3(draftPoint).project(camera);
       const visible = projected.z >= -1 && projected.z < 1;
       draftPinEl.style.display = visible ? "" : "none";

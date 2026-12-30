@@ -1,70 +1,103 @@
-import { Lightbulb, LightbulbOff } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Lightbulb,
+  LightbulbOff,
+  type LucideIcon,
+  MapPin,
+  MapPinOff,
+  Rotate3d,
+  Route,
+} from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { ButtonGroup } from "@/components/ui/button-group";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
+
+type TooltipSide = "top" | "bottom";
 
 export function CameraModeToggle({
   mode,
   onChange,
   scopeSuffix = "",
   tooltipSide = "top",
+  children,
 }: {
-  mode: "above" | "walk";
+  /** Undefined while another way of moving, passed as children, is active. */
+  mode: "above" | "walk" | undefined;
   onChange: (mode: "above" | "walk") => void;
   scopeSuffix?: string;
-  tooltipSide?: "top" | "bottom";
+  tooltipSide?: TooltipSide;
+  children?: ReactNode;
 }) {
   return (
     <ButtonGroup aria-label="Camera mode">
-      <HotkeyTooltip label={`Overview camera${scopeSuffix}`} shortcut="v" side={tooltipSide}>
+      <HotkeyTooltip label={`From above${scopeSuffix}`} shortcut="v" side={tooltipSide}>
         <Button
           variant={mode === "above" ? "default" : "outline"}
-          size="sm"
+          size="icon"
+          aria-label="From above"
           aria-pressed={mode === "above"}
           onClick={() => onChange("above")}
         >
-          From above
+          <Rotate3d />
         </Button>
       </HotkeyTooltip>
-      <HotkeyTooltip label={`Walk through route${scopeSuffix}`} shortcut="v" side={tooltipSide}>
+      <HotkeyTooltip label={`Walk the route${scopeSuffix}`} shortcut="v" side={tooltipSide}>
         <Button
           variant={mode === "walk" ? "default" : "outline"}
-          size="sm"
+          size="icon"
+          aria-label="Walk the route"
           aria-pressed={mode === "walk"}
           onClick={() => onChange("walk")}
         >
-          Walk it
+          <Route />
         </Button>
       </HotkeyTooltip>
+      {children}
     </ButtonGroup>
   );
 }
 
-export function LightToggleButton({
-  lit,
+interface ToggleProps {
+  on: boolean;
+  onToggle: () => void;
+  scopeSuffix?: string;
+  shortcut?: string;
+  tooltipSide?: TooltipSide;
+}
+
+function ViewToggle({
+  name,
+  iconOn: IconOn,
+  iconOff: IconOff,
+  on,
   onToggle,
   scopeSuffix = "",
   shortcut,
   tooltipSide = "top",
-}: {
-  lit: boolean;
-  onToggle: () => void;
-  scopeSuffix?: string;
-  shortcut?: string;
-  tooltipSide?: "top" | "bottom";
-}) {
-  const label = `${lit ? "Lighting on" : "Lighting off"}${scopeSuffix}`;
+}: ToggleProps & { name: string; iconOn: LucideIcon; iconOff: LucideIcon }) {
   return (
-    <HotkeyTooltip label={label} shortcut={shortcut} side={tooltipSide}>
-      <Button
-        variant={lit ? "default" : "outline"}
-        size="icon-sm"
-        aria-pressed={lit}
-        aria-label={lit ? "Turn lighting off" : "Turn lighting on"}
-        onClick={onToggle}
-      >
-        {lit ? <Lightbulb className="fill-current/25" /> : <LightbulbOff className="opacity-70" />}
+    <HotkeyTooltip
+      label={`${name} ${on ? "on" : "off"}${scopeSuffix}`}
+      shortcut={shortcut}
+      side={tooltipSide}
+    >
+      <Button variant="outline" size="icon" aria-label={name} aria-pressed={on} onClick={onToggle}>
+        {on ? <IconOn /> : <IconOff className="opacity-50" />}
       </Button>
     </HotkeyTooltip>
   );
+}
+
+export function LightToggle(props: ToggleProps) {
+  return <ViewToggle name="Lighting" iconOn={Lightbulb} iconOff={LightbulbOff} {...props} />;
+}
+
+export function SecretsToggle(props: ToggleProps) {
+  return <ViewToggle name="Secrets" iconOn={Eye} iconOff={EyeOff} {...props} />;
+}
+
+export function LabelsToggle(props: ToggleProps) {
+  return <ViewToggle name="Labels and notes" iconOn={MapPin} iconOff={MapPinOff} {...props} />;
 }

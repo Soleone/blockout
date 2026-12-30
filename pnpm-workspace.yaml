@@ -3,11 +3,9 @@ catalog:
   vite-plus: 1.2.0
 minimumReleaseAgeExclude:
   - "@soleone/interactives@0.1.0"
-  - "@soleone/agent-host@0.4.0"
+  - "@soleone/agent-host@0.4.1"
 overrides:
   vite@*: "catalog:"
-patchedDependencies:
-  "@soleone/agent-host@0.4.0": patches/@soleone__agent-host@0.4.0.patch
 peerDependencyRules:
   allowAny:
     - vite

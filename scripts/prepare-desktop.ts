@@ -152,7 +152,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   for (const file of ["package.json", "pnpm-workspace.yaml", "pnpm-lock.yaml", "LICENSE"]) {
     if (existsSync(file)) copyFileSync(file, `${backend}/${file}`);
   }
-  cpSync("patches", `${backend}/patches`, { recursive: true });
   execSync(
     `pnpm --dir ${backend} --config.node-linker=hoisted install --prod --frozen-lockfile --ignore-scripts`,
     { stdio: "inherit" },
@@ -163,7 +162,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (existsSync("areas")) cpSync("areas", `${backend}/areas`, { recursive: true });
   copyBackendSource(".", backend);
 
-  for (const file of ["pnpm-lock.yaml", "pnpm-workspace.yaml", "patches"]) {
+  for (const file of ["pnpm-lock.yaml", "pnpm-workspace.yaml"]) {
     rmSync(`${backend}/${file}`, { recursive: true, force: true });
   }
 

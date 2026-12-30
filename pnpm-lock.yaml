@@ -193,9 +193,6 @@ catalogs:
 overrides:
   vite@*: npm:@voidzero-dev/vite-plus-core@1.2.0
 
-patchedDependencies:
-  '@soleone/agent-host@0.4.0': e03d83d4acf4eaf60ba25af5ff2e29d996cb322d445b4fe9b2be4ba6339b7976
-
 importers:
 
   .:
@@ -210,8 +207,8 @@ importers:
         specifier: ^0.3.1
         version: 0.3.1(@types/react@19.3.4)(react@19.3.1)
       '@soleone/agent-host':
-        specifier: ^0.4.0
-        version: 0.4.0(patch_hash=e03d83d4acf4eaf60ba25af5ff2e29d996cb322d445b4fe9b2be4ba6339b7976)
+        specifier: ^0.4.1
+        version: 0.4.1
       '@soleone/interactives':
         specifier: ^0.1.0
         version: 0.1.0(three@0.188.0)
@@ -1436,8 +1433,8 @@ packages:
     resolution: {integrity: sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ==}
     engines: {node: '>=18'}
 
-  '@soleone/agent-host@0.4.0':
-    resolution: {integrity: sha512-0vwWl5fRd+qOJ2b6U4B7OJ02PFPFCLaJfd+kJNzM/WGYZN4QAW4SCaeVwsBC5NTlOQ8HrrO8jLp2NncGVYO05w==}
+  '@soleone/agent-host@0.4.1':
+    resolution: {integrity: sha512-/8suqyVkKHPUDKFO/rVRzeonVf18+juMy4I/UJ6JgmaL93nKGDHatUm67RQhU051wiU53/ysKdoo0BiHBgCi+w==}
     engines: {node: '>=22'}
 
   '@soleone/interactives@0.1.0':
@@ -4736,7 +4733,7 @@ snapshots:
 
   '@sindresorhus/merge-streams@4.0.0': {}
 
-  '@soleone/agent-host@0.4.0(patch_hash=e03d83d4acf4eaf60ba25af5ff2e29d996cb322d445b4fe9b2be4ba6339b7976)': {}
+  '@soleone/agent-host@0.4.1': {}
 
   '@soleone/interactives@0.1.0(three@0.188.0)':
     dependencies:

@@ -56,8 +56,12 @@ Optional flags:
 
 ## Review a route
 
+Open **Design review** below the geometry checks to record evidence and export a review. Run `pnpm review-game <game-id> --compile --supplydrop` to compile all saved variants offline, review them with the linked BuildYard measurements and check the local Supplydrop project. See the [QA pilot](docs/review.md) for how to compare results and refine the rules.
+
 Click a numbered pin or stop to see its framing at eye height. **Play tour** follows the main route, pausing briefly at each stop. Click the scene to pause and leave a spot note. Select a side-route stop separately. Scrub the elevation profile to move along the main route. Vertical marks are stops, and the shaded stretch is the longest walk between them, including the approach and exit. Walking time excludes lifts and ladders. Click a sightline in the checks to look at its target, or click a failed traversal check to center the overview there.
 
 In Compare, choosing a stop visits the same stop ID in each draft. A draft without that ID keeps its previous position and says so. Select an open note to compare all drafts from the recorded camera. When revising, the agent can change individual pieces by ID and compare the result against the saved source.
 
 A game's optional `player` in `games.json` overrides the default measurements in metres and seconds. Use `height`, `eyeHeight`, `radius`, `walkSpeed`, `maxStep`, `maxJumpDist`, `maxJumpHeight` and `maxWalkBetweenStopsSec`. The older `maxJump` field is treated as horizontal distance unless `maxJumpDist` is present.
+
+Use **Design review** to inspect detours and trace when landmarks disappear and return. In **Compare**, select a baseline to see new failures, fixes and lost coverage. The [review guide](docs/review.md) explains the measurements and how to compare revisions from the CLI.

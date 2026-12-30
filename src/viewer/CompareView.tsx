@@ -2,8 +2,8 @@ import { AlertTriangle, CheckCircle2, GitFork, Lock, Maximize2 } from "lucide-re
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { loadNotes } from "@/annotations/api.ts";
 import type { AreaNote } from "@/annotations/types.ts";
-import { checkArea } from "@/area/checks.ts";
-import type { Area } from "@/area/types.ts";
+import { compareReviews, snapshot, type Snapshot } from "@/area/regression.ts";
+import type { Area, Vec3 } from "@/area/types.ts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
@@ -20,11 +20,13 @@ interface SharedViewControls {
   secrets: boolean;
   progress: number;
   progressRev: number;
-  stop?: { id: string; name: string };
+  stop?: { id: string; name: string; target?: string | Vec3 };
   note?: AreaNote;
 }
 
 interface CompareCardProps {
+  baseline?: Snapshot;
+  publish?: (snapshot: Snapshot) => void;
   player?: Game["player"];
   preview?: Area;
   actions?: React.ReactNode;
@@ -32,12 +34,14 @@ interface CompareCardProps {
   picked: boolean;
   shared: SharedViewControls;
   onNote: (note: AreaNote) => void;
-  onStop: (stop: { id: string; name: string }) => void;
+  onStop: (stop: NonNullable<SharedViewControls["stop"]>) => void;
   onFocusVariant: (variantId: string) => void;
   onPickVariant?: (variantId: string) => void;
 }
 
 function CompareCard({
+  baseline,
+  publish,
   player,
   preview,
   actions,
@@ -88,7 +92,15 @@ function CompareCard({
     };
   }, [variant.id, preview, mpMode, fetchRemoteResource, syncVersion]);
 
-  const report = useMemo(() => (area ? checkArea(area, gamePlayer(player)) : null), [area, player]);
+  const current = useMemo(() => (area ? snapshot(area, gamePlayer(player)) : null), [area, player]);
+  const report = current?.report;
+  useEffect(() => {
+    if (current && publish) publish(current);
+  }, [current, publish]);
+  const changes = useMemo(
+    () => (baseline && current ? compareReviews(baseline, current) : []),
+    [baseline, current],
+  );
 
   useEffect(() => {
     const el = stageRef.current;
@@ -124,9 +136,18 @@ function CompareCard({
       return;
     }
     if (shared.mode !== "walk") return;
-    if (shared.stop) viewerRef.current?.selectStopById(shared.stop.id);
-    else if (shared.progressRev) viewerRef.current?.setProgress(shared.progress);
-  }, [area, shared.mode, shared.note, shared.stop, shared.progress, shared.progressRev]);
+    if (shared.stop && current) {
+      const { id, target } = shared.stop;
+      const look =
+        typeof target === "string"
+          ? current.review.landmarks.find((l) => l.id === target)?.look
+          : target;
+      viewerRef.current?.selectStop(
+        current.area.stops.findIndex((s) => s.id === id),
+        look,
+      );
+    } else if (shared.progressRev) viewerRef.current?.setProgress(shared.progress);
+  }, [current, shared.mode, shared.note, shared.stop, shared.progress, shared.progressRev]);
 
   if (!area || !report) {
     return (
@@ -137,7 +158,6 @@ function CompareCard({
   }
 
   const failedChecks = report.checks.filter((c) => !c.ok);
-  const warnings = report.checks.filter((c) => c.warning);
   const pacingCheck = report.checks.find((c) => c.category === "pacing");
   const activeStop = area.stops[viewerState.selectedStop];
   const missing =
@@ -199,20 +219,12 @@ function CompareCard({
         {failedChecks.length === 0 ? (
           <span className="inline-flex items-center gap-1 font-medium text-foreground">
             <CheckCircle2 className="size-3.5 text-primary" />
-            All {report.checks.length - warnings.length} checks pass
+            All {report.checks.length} checks pass
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 font-medium text-destructive">
             <AlertTriangle className="size-3.5" />
             {failedChecks.length} failed
-          </span>
-        )}
-        {warnings.length > 0 && (
-          <span
-            className="text-muted-foreground"
-            title={warnings.map((warning) => warning.detail).join("\n")}
-          >
-            {warnings.length} to review
           </span>
         )}
         {report.profile && (
@@ -227,6 +239,42 @@ function CompareCard({
           · {area.stops.length} stops · {area.interactives.length} interactives
         </span>
       </div>
+      {publish && <p className="text-xs font-medium">Baseline for comparison</p>}
+      {baseline && (
+        <details className="rounded border border-border p-2 text-xs">
+          <summary className="cursor-pointer font-medium">
+            {changes.length === 0
+              ? "No tracked changes"
+              : `${changes.filter((c) => c.kind === "regression").length} new failures · ${changes.filter((c) => c.kind === "improvement").length} fixed · ${changes.length} total changes`}
+          </summary>
+          <p className="my-2 text-muted-foreground">
+            Matched by ID. Coverage changes may be intentional in alternative layouts.
+          </p>
+          {changes.map((change, i) => (
+            <div className="border-t py-1.5" key={i}>
+              <span className={change.kind === "regression" ? "text-destructive" : "font-medium"}>
+                {change.kind}
+              </span>{" "}
+              · {change.detail}{" "}
+              {change.stopId && (
+                <button
+                  className="underline"
+                  onClick={() => {
+                    onStop({
+                      id: change.stopId!,
+                      target: change.target,
+                      name: area.stops.find((s) => s.id === change.stopId)?.name ?? change.stopId!,
+                    });
+                    stageRef.current?.scrollIntoView({ block: "center" });
+                  }}
+                >
+                  Visit ↗
+                </button>
+              )}
+            </div>
+          ))}
+        </details>
+      )}
       {openNotes.length > 0 && (
         <div className="space-y-1">
           <p className="text-xs text-muted-foreground">Compare from a note’s camera</p>
@@ -350,6 +398,12 @@ export function CompareView({
     .map((id) => variants.find((v) => v.id === id))
     .filter((v): v is LevelVariant => v !== undefined);
 
+  const [chosen, setChosen] = useState<string>();
+  const [baseline, setBaseline] = useState<Snapshot>();
+  const baseId = [chosen, pickedId, selectedVariants[0]?.id].find(
+    (id) => id && selectedIds.includes(id),
+  );
+  const comparing = selectedVariants.length > 1;
   const gridClass =
     selectedVariants.length === 1
       ? "grid grid-cols-1"
@@ -439,6 +493,22 @@ export function CompareView({
         </div>
       </div>
 
+      {comparing && (
+        <label className="flex flex-wrap items-center gap-2 text-sm">
+          Compare changes against
+          <select
+            value={baseId}
+            className="rounded border border-input bg-background px-2 py-1"
+            onChange={(e) => setChosen(e.target.value)}
+          >
+            {selectedVariants.map((v) => (
+              <option key={v.id} value={v.id}>
+                {v.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {shared.note && (
         <p className="text-sm" role="status">
           From the saved camera · {shared.note.text}
@@ -452,6 +522,12 @@ export function CompareView({
         <div className={gridClass}>
           {selectedVariants.map((variant) => (
             <CompareCard
+              publish={comparing && variant.id === baseId ? setBaseline : undefined}
+              baseline={
+                comparing && variant.id !== baseId && baseline?.area.id === baseId
+                  ? baseline
+                  : undefined
+              }
               player={player}
               preview={previews?.find((p) => p.id === variant.id)}
               actions={actions?.(variant.id)}

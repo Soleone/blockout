@@ -31,3 +31,5 @@ storyboards/.history
 /src-tauri/gen/
 /src-tauri/backend/
 /src-tauri/tauri.release.generated.json
+
+__pycache__/

@@ -1,3 +1,4 @@
+import { connectionOverlay } from "./connections.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "./palette.ts";
 import { checkArea, locateOnRoute } from "./checks.ts";
 import { expandArea } from "./expand.ts";
@@ -27,6 +28,12 @@ function safeJson(value: unknown): string {
 export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): string {
   const expanded = expandArea(area);
   const report = checkArea(area, options.player);
+  const exits = connectionOverlay(area)
+    .exits.map(
+      (exit) =>
+        `<li>${escapeHtml(exit.id)} · ${exit.status} · ${exit.width} × ${exit.height} m · ${exit.at[1]} m elevation${exit.to ? " · " + escapeHtml(exit.to) : ""}</li>`,
+    )
+    .join("");
   const threeUrl = options.threeModuleUrl ?? "https://esm.sh/three@0.188.0";
 
   const main = area.routes.find((r) => r.kind === "main") ?? area.routes[0];
@@ -98,7 +105,7 @@ body.shot #stage{height:100vh;border:0}
 <div id="stage" aria-label="3D sketch. Drag to turn or look around."></div>
 <div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
 <form class="draft" id="draft"><span class="note-meta" id="draftMeta"></span><input id="draftText" type="text" placeholder="Type a note for this spot"><button class="b" type="submit">Save note</button><button class="b" type="button" id="draftCancel">Cancel</button></form>
-</div><aside><ol id="list"></ol><div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
+</div><aside><ol id="list"></ol>${exits ? `<div class="inter"><h2>Connections</h2><ul>${exits}</ul></div>` : ""}<div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
 <section><h2>Checked against the geometry</h2><dl id="checks"></dl></section>
 <script type="module">
 import * as T from ${JSON.stringify(threeUrl)};
@@ -205,7 +212,7 @@ function text(value) { const span=document.createElement('span'); span.textConte
 $('list').innerHTML = stops.map(({ st }, i) => '<li class="' + (['main','secret','shortcut'].includes(st.kind)?st.kind:'') + '"><button data-i="' + i + '"><b>' + (i+1) + '. ' + text(st.name) + '</b><span>' + text(st.text) + '</span></button></li>').join('');
 $('list').onclick = e => { const b = e.target.closest('button'); if (b) pick(+b.dataset.i); };
 $('inter').innerHTML = area.interactives.map(i => '<div><b>' + text(i.label) + '</b>: <span>' + text(i.action) + '</span></div>').join('');
-$('checks').innerHTML = report.checks.map(c => '<div><dt>' + text(c.warning ? 'Review · ' + c.label : c.label) + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + text(c.detail) + '</dd></div>').join('');
+$('checks').innerHTML = report.checks.map(c => '<div><dt>' + text(c.label) + '</dt><dd class="' + (c.ok ? '' : 'bad') + '">' + text(c.detail) + '</dd></div>').join('');
 
 function css(v) { const s = document.createElement('i'); s.style.color = 'var(' + v + ')'; document.body.append(s); const c = getComputedStyle(s).color; s.remove(); return new T.Color(c); }
 function paint() {

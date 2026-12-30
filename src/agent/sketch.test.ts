@@ -43,10 +43,17 @@ test("agent.preview: a note revision stays temporary until kept and preserves it
     const args = { game: "default", source: first.variantId, level: first.levelId };
     expect(() => run("preview_level", { ...args, sketch: '{"routes":[]}' })).toThrow(/routes/);
     expect(heard).toHaveLength(0);
-    await run("preview_level", {
+    const result = await run("preview_level", {
       ...args,
       sketch: JSON.stringify({ title: "Lamplight", lights: [{ id: "lamp", at: [1, 4, 5] }] }),
     });
+    expect(result).toMatchObject({
+      changes: [],
+      summary: { branches: expect.any(Array), landmarks: expect.any(Array) },
+    });
+    expect(
+      await run("check_level", { level: first.variantId, against: first.variantId }),
+    ).toMatchObject({ changes: [] });
     expect(store.listGames()[0].levels[0].variants).toHaveLength(1);
     const preview = heard[0];
     if (preview.type !== "sketch") return expect.unreachable();

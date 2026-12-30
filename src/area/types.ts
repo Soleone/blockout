@@ -1,3 +1,5 @@
+import type { AreaConnections } from "./connections.ts";
+
 type Vec2 = [number, number];
 export type Vec3 = [number, number, number];
 export type Range = [number, number];
@@ -29,6 +31,7 @@ interface BoxPiece {
   id: string;
   type: "box";
   bounds?: Bounds;
+  surface?: "wall" | "floor" | "ceiling" | "step" | "support" | "rail" | "trim";
   states?: { closed: Bounds; open: Bounds };
   material?: Material;
   tag?: Tag;
@@ -144,7 +147,7 @@ interface PropPiece {
   tag?: Tag;
 }
 
-export type Piece =
+export type Piece = (
   | BoxPiece
   | WallPiece
   | BridgePiece
@@ -152,9 +155,11 @@ export type Piece =
   | TowerPiece
   | RoomPiece
   | LadderPiece
-  | PropPiece;
+  | PropPiece
+) & { place?: string };
 
 export interface Interactive {
+  place?: string;
   id: string;
   label: string;
   action: string;
@@ -193,6 +198,7 @@ export interface Stop {
 }
 
 interface AreaLight {
+  place?: string;
   id: string;
   at: Vec3;
   color?: string;
@@ -209,7 +215,7 @@ export interface NamedView {
   orbit?: { yaw: number; pitch: number; dist: number; target?: Vec3 };
 }
 
-export interface Area {
+export interface Area extends AreaConnections {
   id: string;
   title: string;
   brief: string;
@@ -232,8 +238,6 @@ export interface PlayerSpec {
   maxJumpDist: number;
   maxJumpHeight: number;
   maxWalkBetweenStopsSec: number;
-  /** Optional eye-to-target use reach in metres, supplied by the game for review. */
-  useReach?: number;
 }
 
 export const DEFAULT_PLAYER: PlayerSpec = {

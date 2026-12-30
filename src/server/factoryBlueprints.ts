@@ -152,13 +152,13 @@ Draft a new 3D level blockout in Blockout (\`${paths.dataDir}\`).
 ${game ? `- Game: ${game}\n` : ""}${areaId ? `- Area ID: ${areaId}\n` : ""}
 ## Task
 
-1. Follow \`${join(repoRoot, "docs/designing-an-area.md")}\`, including the state table, route design and eye-level review.
+1. Read \`${join(repoRoot, "docs/area-format.md")}\` and \`${join(repoRoot, "docs/design-rules.md")}\`.
 2. Write the new area JSON under \`${paths.areasDir}\` and register it in \`${paths.gamesFile}\`.
 3. Run geometry checks from \`${repoRoot}\`:
    \`\`\`sh
-   pnpm check-area <area-json-path> --out <scratch-shot-directory>
+   pnpm check-area <area-json-path> --no-shots
    \`\`\`
-   Fix failed checks, inspect the rendered views, and record any advisory findings that are intentional.
+   Fix any failed sightline, traversal, step, or headroom checks before finishing.
 4. Report the area id, file path, and check results in \`factory result\`.
 `,
         });
@@ -179,9 +179,9 @@ Revise the Blockout level \`${area}\` under \`${paths.areasDir}\` as a new varia
 
 ## Task
 
-1. Read the area and open spot notes. Follow \`${join(repoRoot, "docs/designing-an-area.md")}\` for the changed routes, states and views.
-2. Save the revised variant under \`${paths.areasDir}\` and add it to the level's variants in \`${paths.gamesFile}\`.
-3. Run \`pnpm check-area <variant-json-path> --out <scratch-shot-directory>\` from \`${repoRoot}\`. Fix failed checks and inspect the affected views.
+1. Read the existing area JSON, any open spot notes, and \`${join(repoRoot, "docs/area-format.md")}\`.
+2. Preserve named exit IDs and the selected kit. Use any worldContext as a dated reference and keep proposed destinations separate from verified game links. Save the revised variant under \`${paths.areasDir}\` and add it to the level's variants in \`${paths.gamesFile}\`.
+3. Run \`pnpm check-area <variant-json-path> --no-shots\` from \`${repoRoot}\` and fix any failed checks.
 4. Report the new variant id and what changed in \`factory result\`.
 `,
         });

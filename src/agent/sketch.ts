@@ -1,5 +1,7 @@
 import { z } from "zod";
-import { checkArea } from "../area/checks.ts";
+import { areaConnections, connectionErrors } from "../area/connections.ts";
+import { snapshot, compareReviews } from "../area/regression.ts";
+
 import type { Area, PlayerSpec } from "../area/types.ts";
 
 const name = z.string().trim().min(1);
@@ -15,8 +17,13 @@ const bounds = z
 const side = z.enum(["north", "south", "east", "west"]);
 const opening = { id: id.optional(), u: span, y: span, bars: z.int().min(0).max(64).optional() };
 const tag = z.enum(["near", "secret", "hidden"]).optional();
+const place = z
+  .string()
+  .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/)
+  .optional();
 const base = {
   id,
+  place,
   tag,
   material: z
     .enum(["stone", "floor", "step", "iron", "wood", "bone", "silver", "chest", "secret"])
@@ -26,6 +33,7 @@ const piece = z.discriminatedUnion("type", [
   z.strictObject({
     ...base,
     type: z.literal("box"),
+    surface: z.enum(["wall", "floor", "ceiling", "step", "support", "rail", "trim"]).optional(),
     bounds: bounds.optional(),
     states: z.strictObject({ closed: bounds, open: bounds }).optional(),
   }),
@@ -103,6 +111,7 @@ const piece = z.discriminatedUnion("type", [
     id,
     tag,
     type: z.literal("ladder"),
+    place,
     at: pair,
     y: span,
     width: size.optional(),
@@ -113,6 +122,7 @@ const piece = z.discriminatedUnion("type", [
 
 const orbit = { target: point, dist: size.optional(), yaw: n.optional(), pitch: n.optional() };
 const sketch = z.strictObject({
+  ...areaConnections.shape,
   title: name,
   brief: name,
   overview: z.strictObject(orbit).optional(),
@@ -149,6 +159,7 @@ const sketch = z.strictObject({
         action: name,
         at: point,
         kind: z.enum(["lever", "lift", "trigger"]),
+        place,
         opens: id.optional(),
         to: point.optional(),
         atStop: id.optional(),
@@ -161,6 +172,7 @@ const sketch = z.strictObject({
       z.strictObject({
         id,
         at: point,
+        place,
         color: z
           .string()
           .regex(/^#[0-9a-fA-F]{6}$/)
@@ -187,13 +199,22 @@ const sketch = z.strictObject({
     .optional(),
 });
 
-export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
-  const report = checkArea(area, player);
+export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>, baseline?: Area) {
+  const current = snapshot(area, player);
+  const { report, review } = current;
   const { profile } = report;
   return {
     issues: report.checks.filter((c) => !c.ok),
-    warnings: report.checks.filter((c) => c.warning),
+    changes: baseline ? compareReviews(snapshot(baseline, player), current) : undefined,
+    advisory: review.items.filter((item) => item.source === "candidate"),
     summary: profile && {
+      branches: review.branches,
+      landmarks: review.landmarks.map(({ id, first, returns, views }) => ({
+        id,
+        first,
+        returns,
+        clearAt: views.filter((v) => !v.blocker).map((v) => v.stopId),
+      })),
       secondsOnFoot: Number(profile.walkSeconds.toFixed(1)),
       verticalSpan: profile.heightSpan,
       longestWalk: report.checks.find((c) => c.category === "pacing")?.detail,
@@ -204,7 +225,7 @@ export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>) {
   };
 }
 
-export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
+export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>, baseline?: Area) {
   const parsed = sketch.safeParse(input);
   if (!parsed.success)
     throw new Error(
@@ -226,7 +247,9 @@ export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>) {
     if (item.atStop && !area.stops.some((s) => s.id === item.atStop))
       throw new Error("Unknown stop " + item.atStop);
   }
-  return { area, ...summarizeAreaChecks(area, player) };
+  const errors = connectionErrors(area);
+  if (errors.length) throw new Error(errors.join(". "));
+  return { area, ...summarizeAreaChecks(area, player, baseline) };
 }
 
 // Keep the model's output proportional to the change. Validate the assembled result below.

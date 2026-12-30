@@ -49,3 +49,25 @@ Every piece, interactive, stop, and route has a unique, readable `id` (for examp
 - **Typical edit ("lower the tower bridge by 2 m")**:
   - Before: edit `y0` and `y1` on the bridge box AND `y1` on its pier box (3 numbers across 2 anonymous arrays).
   - Now: edit `"y": 4` to `"y": 2` on piece `tower-bridge` (1 number in 1 object; the pier shortens automatically).
+
+## Connections and kit choices
+
+Optional `exits` declares horizontal seams in area metres. Each exit has a unique
+`id`, `at` at the bottom centre, horizontal unit vector `out: [x,z]` facing out,
+positive `width` and `height`, and an optional `note` and `to: "area/exit"`.
+`entryExit` selects the preferred seam for alignment. It is independent of the
+route origin. An empty list describes a sealed area.
+
+The piece editor can position exits numerically, snap them to unbarred wall
+openings and map them to addresses from a BuildYard context snapshot. Save edits
+as a new variant. The viewer shows declared apertures and directions. Where an
+entry is mapped, it uses that one transform to show the neighboring volumes and
+flag mismatches at secondary exits. The snapshot's project, map and capture time
+identify the reference. Current game geometry and gameplay checks establish
+whether an opening is passable.
+
+Optional `kit` selects a catalog entry. Under `places`, a keyed place may choose
+its own `kit`, override surfaces or import explicit slots and pool entries with
+`mix`. Set `place` on pieces, lights or interactives to associate them. Unassigned
+content uses the area's base style. An ambiguous box can declare `surface`.
+The kit catalog summary is optional and contains portable choice metadata.

@@ -1,3 +1,4 @@
+import { connectionOverlay } from "@/area/connections.ts";
 import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
 import { locateOnRoute } from "@/area/checks.ts";
@@ -63,6 +64,8 @@ export interface AreaViewer {
   getCurrentCamera: () => NoteCamera;
   highlight: (id?: string) => void;
   setMode: (mode: ViewerMode) => void;
+  setConnections: (visible: boolean) => void;
+  focusExit: (id: string) => void;
   setLit: (lit: boolean) => void;
   setSecrets: (secrets: boolean) => void;
   setProgress: (t: number) => void;
@@ -143,6 +146,58 @@ export function createAreaViewer(
   const rendererSize = new THREE.Vector2();
 
   const scene = new THREE.Scene();
+  const connections = new THREE.Group();
+  scene.add(connections);
+  const overlay = connectionOverlay(area);
+  const exitLabels = overlay.exits.map((exit) => {
+    const [x, y, z] = exit.at;
+    const [nx, nz] = exit.out;
+    const color =
+      exit.status === "Conflicting" ? "#fb7185" : exit.status === "Mapped" ? "#6ee7b7" : "#fbbf24";
+    const half = exit.width / 2;
+    const a = new THREE.Vector3(x - nz * half, y, z + nx * half);
+    const b = new THREE.Vector3(x + nz * half, y, z - nx * half);
+    const up = new THREE.Vector3(0, exit.height, 0);
+    const start = new THREE.Vector3(x, y + 0.2, z);
+    const end = start.clone().add(new THREE.Vector3(nx, 0, nz).multiplyScalar(0.8));
+    const markers = [
+      a,
+      b,
+      b.clone().add(up),
+      a.clone().add(up),
+      a,
+      start,
+      end,
+      end.clone().add(new THREE.Vector3(-nx + nz, 0, -nz - nx).multiplyScalar(0.22)),
+      end,
+      end.clone().add(new THREE.Vector3(-nx - nz, 0, -nz + nx).multiplyScalar(0.22)),
+    ];
+    connections.add(
+      new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(markers),
+        new THREE.LineBasicMaterial({ color, depthTest: false, toneMapped: false }),
+      ),
+    );
+    const el = document.createElement("span");
+    el.className = "ld-badge ld-exit-badge";
+    el.textContent = exit.id + " · " + exit.status;
+    container.append(el);
+    return { el, exit };
+  });
+  for (const guide of overlay.guides) {
+    const volume = new THREE.Mesh(
+      new THREE.BoxGeometry(...guide.size),
+      new THREE.MeshBasicMaterial({
+        color: "#94a3b8",
+        transparent: true,
+        opacity: 0.075,
+        depthWrite: false,
+      }),
+    );
+    volume.position.set(...guide.at);
+    volume.rotation.y = -guide.yaw;
+    connections.add(volume);
+  }
   const camera = new THREE.PerspectiveCamera(45, 1, 0.08, 300);
 
   let seed = 7;
@@ -696,6 +751,24 @@ export function createAreaViewer(
     }
     renderer.render(scene, camera);
 
+    for (const { el, exit } of exitLabels) {
+      const projected = v3(exit.at)
+        .add(new THREE.Vector3(0, exit.height, 0))
+        .project(camera);
+      const visible =
+        connections.visible &&
+        projected.z > -1 &&
+        projected.z < 1 &&
+        Math.abs(projected.x) <= 1 &&
+        Math.abs(projected.y) <= 1;
+      el.style.display = visible ? "" : "none";
+      if (visible) {
+        const x = Math.max(0, Math.min(((projected.x + 1) / 2) * w, w - el.offsetWidth - 18));
+        const y = Math.max(12, Math.min(((1 - projected.y) / 2) * h, h - el.offsetHeight + 6));
+        el.style.transform = `translate(${x}px, ${y}px)`;
+      }
+    }
+
     // Project stop pins
     indexedStops.forEach((entry, idx) => {
       const projected = v3(entry.stop.at)
@@ -934,6 +1007,32 @@ export function createAreaViewer(
     if (orbit.dist !== undefined) dist = orbit.dist;
     if (orbit.target) targetVec = v3(orbit.target);
     draw();
+  };
+
+  const setConnections = (visible: boolean) => {
+    connections.visible = visible;
+    draw();
+  };
+
+  const focusExit = (id: string) => {
+    const exit = area.exits?.find((item) => item.id === id);
+    if (!exit) return;
+    pauseTour();
+    captured = null;
+    connections.visible = true;
+    if (mode === "walk") {
+      walkFreePos = v3(exit.at).add(
+        new THREE.Vector3(-exit.out[0] * 2, eyeHeight, -exit.out[1] * 2),
+      );
+      freeYaw = Math.atan2(exit.out[0], exit.out[1]);
+      freePitch = 0;
+      draw();
+    } else {
+      setOrbit({
+        target: [exit.at[0], exit.at[1] + exit.height / 2, exit.at[2]],
+        dist: Math.max(3, exit.width * 2),
+      });
+    }
   };
 
   const resetOrbit = () => {
@@ -1701,6 +1800,7 @@ export function createAreaViewer(
     window.removeEventListener("blur", onBlur);
     resizeObserver.disconnect();
     themeObserver.disconnect();
+    for (const { el } of exitLabels) el.remove();
     for (const p of pinEls) p.remove();
     for (const { el } of interactiveEls) el.remove();
     for (const { el } of notePinEls) el.remove();
@@ -1724,6 +1824,8 @@ export function createAreaViewer(
 
   return {
     setMode,
+    setConnections,
+    focusExit,
     setLit,
     setSecrets,
     setProgress,

@@ -1,5 +1,7 @@
 import { BookOpen, Camera, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+
+import { ConnectionList } from "./ConnectionsPanel.tsx";
 import {
   loadAreaFromDisk,
   loadNotes,
@@ -28,6 +30,7 @@ import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
+import { ReviewPanel } from "./ReviewPanel.tsx";
 import { CompareView } from "@/viewer/CompareView.tsx";
 import { stopPoseFromWalkCamera } from "@/viewer/cameraMath.ts";
 import {
@@ -315,6 +318,7 @@ export function LevelsPage({
       : ids.slice(-3);
   }, [customCompare, level]);
   const [editing, setEditing] = useState(false);
+  const [showConnections, setShowConnections] = useState(true);
   const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
@@ -560,6 +564,11 @@ export function LevelsPage({
     if (latestPing.areaId !== area.id) return;
     viewerRef.current?.addPing(latestPing);
   }, [area, latestPing]);
+
+  useEffect(
+    () => viewerRef.current?.setConnections(showConnections),
+    [showConnections, area, editing, compareMode],
+  );
 
   const singleViewerActive = Boolean(route.levelId && !compareMode && area);
 
@@ -1137,6 +1146,24 @@ export function LevelsPage({
                     {viewerState.playing ? <Pause /> : <Play />}
                   </Button>
                 </HotkeyTooltip>
+                {!!area.exits?.length && (
+                  <div className="space-y-1">
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-pressed={showConnections}
+                      onClick={() => setShowConnections(!showConnections)}
+                    >
+                      Connections
+                    </Button>
+                    {showConnections && (
+                      <ConnectionList
+                        area={area}
+                        focus={(id) => viewerRef.current?.focusExit(id)}
+                      />
+                    )}
+                  </div>
+                )}
                 {report.profile && (
                   <RouteProfile
                     profile={report.profile}
@@ -1334,7 +1361,8 @@ export function LevelsPage({
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-heading text-xl font-semibold">Checked against the geometry</h2>
               <p className="text-sm text-muted-foreground">
-                Player: {report.player.height} m tall, {report.player.walkSpeed} m/s walk,{" "}
+                {game.playerSource && <>{game.playerSource} · </>}Player: {report.player.height} m
+                tall, {report.player.radius} m radius, {report.player.walkSpeed} m/s walk,{" "}
                 {report.player.maxStep} m step, {report.player.maxJumpDist} m jump
               </p>
             </div>
@@ -1362,11 +1390,8 @@ export function LevelsPage({
                           stageRef.current?.scrollIntoView({ block: "center" });
                         }}
                       >
-                        {c.warning ? "Review · " : ""}
                         {c.label} ↗
                       </button>
-                    ) : c.warning ? (
-                      `Review · ${c.label}`
                     ) : (
                       c.label
                     )}
@@ -1379,6 +1404,25 @@ export function LevelsPage({
                 </div>
               ))}
             </dl>
+            <ReviewPanel
+              game={game.id}
+              area={area}
+              report={report}
+              openNotes={notes.filter((n) => n.status !== "done").length}
+              visit={({ stopId, look, point }) => {
+                const viewer = viewerRef.current;
+                if (stopId)
+                  viewer?.selectStop(
+                    area.stops.findIndex((s) => s.id === stopId),
+                    look,
+                  );
+                else if (point) {
+                  viewer?.setMode("above");
+                  viewer?.setOrbit({ target: point, dist: 12, pitch: 0.65 });
+                }
+                stageRef.current?.scrollIntoView({ block: "center" });
+              }}
+            />
           </section>
         </>
       ) : (

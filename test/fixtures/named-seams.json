@@ -1,0 +1,60 @@
+{
+  "id": "area.extension",
+  "title": "Joined corridor",
+  "pieces": [
+    {
+      "id": "floor",
+      "type": "box",
+      "bounds": [0, 6, -0.3, 0, -2.4, 2.4]
+    },
+    {
+      "id": "south",
+      "type": "box",
+      "bounds": [0, 6, 0, 3, -2.6, -2.4]
+    },
+    {
+      "id": "north",
+      "type": "box",
+      "bounds": [0, 6, 0, 3, 2.4, 2.6]
+    }
+  ],
+  "routes": [
+    {
+      "id": "main",
+      "kind": "main",
+      "points": [
+        [2, 0, 0],
+        [5, 0, 0]
+      ]
+    }
+  ],
+  "stops": [
+    {
+      "id": "hall",
+      "name": "Hall",
+      "at": [4, 0, 0],
+      "look": [-2, 0, 0],
+      "text": "Look back toward the approach."
+    }
+  ],
+  "entryExit": "exit.west",
+  "exits": [
+    {
+      "id": "exit.west",
+      "at": [0, 0, 0],
+      "out": [-1, 0],
+      "width": 3,
+      "height": 3
+    },
+    {
+      "id": "exit.east",
+      "at": [6, 0, 0],
+      "out": [1, 0],
+      "width": 3,
+      "height": 3
+    }
+  ],
+  "brief": "A plain corridor between two measured sills.",
+  "interactives": [],
+  "lights": []
+}

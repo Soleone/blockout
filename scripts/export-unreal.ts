@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ function parseArgs(argv: string[]) {
   let classesPath = "";
   let ueCmd = "";
   let dryRun = false;
+  let preview = false;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -39,20 +40,24 @@ function parseArgs(argv: string[]) {
       classesPath = argv[++i];
     } else if (arg === "--ue" && argv[i + 1]) {
       ueCmd = argv[++i];
+    } else if (arg === "--preview") {
+      preview = true;
     } else if (arg === "--dry-run") {
       dryRun = true;
     } else if (!arg.startsWith("-") && !areaPath) {
       areaPath = arg;
+    } else {
+      throw new Error(`Unknown or incomplete argument: ${arg}`);
     }
   }
 
   if (!areaPath || (!projectPath && !dryRun)) {
     console.error(
-      "Usage: pnpm export-unreal <area.json> --project <ue-project-dir|file.uproject> [--map /Game/LevelDesign/Lvl_<Name>] [--classes <class-map.json>] [--manifest <file.json>] [--ue <UnrealEditor-Cmd.exe>] [--dry-run]",
+      "Usage: pnpm export-unreal <area.json> --project <ue-project-dir|file.uproject> [--map /Game/LevelDesign/Lvl_<Name>] [--classes <class-map.json>] [--manifest <file.json>] [--ue <UnrealEditor-Cmd.exe>] [--dry-run | --preview]",
     );
     process.exit(2);
   }
-  return { areaPath, projectPath, mapPath, manifestPath, classesPath, ueCmd, dryRun };
+  return { areaPath, projectPath, mapPath, manifestPath, classesPath, ueCmd, dryRun, preview };
 }
 
 function resolveUproject(inputPath: string): {
@@ -125,6 +130,8 @@ async function main() {
   const manifest = buildUnrealManifest(area, { classMap });
   const mapPath = args.mapPath || `/Game/LevelDesign/Lvl_${toPascal(area.id)}`;
 
+  if (!/^\/Game\/(?:[A-Za-z0-9_]+\/)*[A-Za-z0-9_]+$/.test(mapPath))
+    throw new Error("Invalid Unreal map path");
   if (args.dryRun) {
     if (args.manifestPath) {
       const dest = resolve(args.manifestPath);
@@ -157,7 +164,8 @@ async function main() {
   const scriptWin = await toWindowsPath(importScript, true);
   const manifestWin = await toWindowsPath(manifestFile, true);
 
-  const psCmd = `& '${ueCmdWin}' '${uprojectWin}' -run=pythonscript -script='${scriptWin} ${manifestWin} ${mapPath}' -LogCmds="LogPython Log" -nullrhi -unattended -nosplash -nop4 -stdout; exit $LASTEXITCODE`;
+  rmSync(`${manifestFile}.result.json`, { force: true });
+  const psCmd = `& '${ueCmdWin}' '${uprojectWin}' -run=pythonscript -script='${scriptWin} ${manifestWin} ${mapPath}${args.preview ? " preview" : ""}' -LogCmds="LogPython Log" -nullrhi -unattended -nosplash -nop4 -stdout; exit $LASTEXITCODE`;
 
   console.log(`Exporting ${area.title} -> ${project.name} (${mapPath})...`);
   const res = await execCapture(
@@ -198,22 +206,14 @@ async function main() {
     process.exit(1);
   }
 
-  const result = JSON.parse(readFileSync(resultFile, "utf8")) as {
-    mapPath: string;
-    areaId: string;
-    actors: number;
-    doors?: number;
-    lifts?: number;
-    switches?: number;
-    ladders?: number;
-    stairs?: number;
-    lights: number;
-    spanCm: [number, number, number];
-    playerStart: { at: [number, number, number]; yaw: number };
-  };
+  const { mapPath: target, changes } = JSON.parse(readFileSync(resultFile, "utf8"));
   console.log(
-    `Saved ${result.mapPath}: ${result.actors} static, ${result.doors ?? 0} doors, ${result.lifts ?? 0} lifts, ${result.switches ?? 0} switches, ${result.ladders ?? 0} ladders, ${result.lights} lights, span ${result.spanCm.join("×")} cm, PlayerStart (${result.playerStart.at.join(", ")}) yaw ${result.playerStart.yaw}`,
+    `${args.preview ? "Preview" : changes.conflicts.length ? "Blocked" : "Saved"} ${target}: ${changes.add.length} added, ${changes.replace.length} replaced, ${changes.remove.length} removed, ${changes.keep.length} unchanged`,
   );
+  for (const action of ["add", "replace", "remove", "conflicts"]) {
+    if (changes[action].length) console.log(`${action}: ${changes[action].join(", ")}`);
+  }
+  if (changes.conflicts.length) process.exitCode = 1;
   console.log(`Done in ${((Date.now() - t0) / 1000).toFixed(1)} s.`);
 }
 

@@ -1,3 +1,5 @@
+import { readBuildyard } from "./buildyard.ts";
+import { connectionErrors } from "../area/connections.ts";
 import {
   existsSync,
   mkdirSync,
@@ -134,8 +136,7 @@ export function workspaceStore(root: string) {
   }
 
   /** Returns games and appends any untracked storyboards/areas on disk to the first game. */
-  function listGames(): Game[] {
-    const file = readRaw();
+  function configuredGames(file = readRaw()): Game[] {
     const games = file.games.map((g) => ({
       ...g,
       palette: g.palette ? normalizePalette(g.palette) : undefined,
@@ -185,6 +186,23 @@ export function workspaceStore(root: string) {
     }
 
     return games;
+  }
+
+  // Apply project measurements only to the read model. Never save them over game settings.
+  function listGames(): Game[] {
+    return configuredGames().map((game) => {
+      if (!game.unrealProject) return game;
+      try {
+        const { player } = readBuildyard(game.unrealProject);
+        if (!player || !Object.keys(player).length) return game;
+        return { ...game, player: { ...game.player, ...player }, playerSource: "BuildYard" };
+      } catch (error) {
+        return {
+          ...game,
+          playerSource: "Using game settings. Cannot read BuildYard: " + String(error),
+        };
+      }
+    });
   }
 
   function saveGame(input: {
@@ -339,7 +357,8 @@ export function workspaceStore(root: string) {
     const baseId = slugify(cleanTitle);
     checkSlug(baseId, "A level");
 
-    const file = { games: listGames() };
+    const file = readRaw();
+    file.games = configuredGames(file);
     const game = file.games.find((g) => g.id === gameId);
     if (!game) throw new Error(`No game ${gameId}`);
 
@@ -449,9 +468,12 @@ export function workspaceStore(root: string) {
   }
 
   function keepSketch(gameId: string, levelId: string | undefined, area: Area) {
+    const errors = connectionErrors(area);
+    if (errors.length) throw new Error(errors.join(". "));
     if (!levelId) return createLevel(gameId, area.title, area.brief, undefined, area);
     checkSlug(levelId, "A level");
-    const file = { games: listGames() };
+    const file = readRaw();
+    file.games = configuredGames(file);
     const level = findLevel(file, gameId, levelId);
     return { ...appendVariant(file, level, area, area.title), levelId };
   }
@@ -493,6 +515,7 @@ export function workspaceStore(root: string) {
 
   return {
     listGames,
+    configuredGames,
     readPalette,
     updatePalette,
     readAgentHandle,

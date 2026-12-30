@@ -1,11 +1,10 @@
-import { Box, GitFork, Layers } from "lucide-react";
+import { Layers } from "lucide-react";
 import { InlineEdit } from "@/components/InlineEdit.tsx";
 import type { LevelGroup } from "@/workspace/types.ts";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { useHotkey, useNumberHotkeys } from "@/hotkeys/HotkeysProvider.tsx";
-import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { BeatDot } from "./BeatDot.tsx";
+import { BeatLinks } from "./BeatLinks.tsx";
 import { type Palette, type PaletteSlot, slotFill } from "./palette.ts";
 import { collectUsedTags, Pacing, resolveBeatSlot, StoryMap } from "./StoryMap.tsx";
 import type { BeatTag, Draft, Moment } from "./types.ts";
@@ -248,8 +247,7 @@ function BeatItem({
   onExpandBeat?: (beatId: string) => void;
   onEditBeat?: (beatId: string, edit: { title?: string; text?: string }) => void;
 }) {
-  const { title, text, minutes, steps = [], level, storyboard } = moment;
-  const linked = level && levels.some((l) => l.variants.some((v) => v.id === level));
+  const { title, text, minutes, steps = [], storyboard } = moment;
   return (
     <li className={open ? "bg-muted/50" : undefined}>
       {open && onEditBeat ? (
@@ -344,66 +342,18 @@ function BeatItem({
             </ol>
           ) : (
             <p className="text-muted-foreground">
-              No steps yet. Ask the agent to work this beat out, or expand it into a sub-storyboard.
+              No steps yet. Ask the agent to work this beat out.
             </p>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            {storyboard && onOpenSubStory ? (
-              <HotkeyTooltip label="Open sub-storyboard" shortcut="o">
-                <Button variant="outline" size="sm" onClick={() => onOpenSubStory(storyboard)}>
-                  <GitFork data-icon="inline-start" />
-                  Open sub-storyboard
-                </Button>
-              </HotkeyTooltip>
-            ) : onExpandBeat ? (
-              <HotkeyTooltip label="Create a nested storyboard for this beat">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => onExpandBeat(moment.id)}
-                >
-                  <Layers data-icon="inline-start" />
-                  Explore as sub-storyboard
-                </Button>
-              </HotkeyTooltip>
-            ) : null}
-            {levels.length || level ? (
-              <select
-                aria-label={`Linked 3D sketch for ${title}`}
-                value={level ?? ""}
-                disabled={busy}
-                className="h-8 max-w-full rounded-md border bg-background px-2 text-sm"
-                onChange={(e) => onLinkLevel(moment.id, e.target.value)}
-              >
-                <option value="">{level ? "Unlink 3D sketch" : "Link a 3D sketch…"}</option>
-                {level && !linked && (
-                  <option value={level} disabled>
-                    Missing · {level}
-                  </option>
-                )}
-                {levels.map((group) => (
-                  <optgroup label={group.title} key={group.id}>
-                    {group.variants.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {group.title}
-                        {v.label !== group.title ? ` · ${v.label}` : ""}
-                        {group.picked === v.id ? " (locked)" : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-            ) : null}
-            {linked && level ? (
-              <HotkeyTooltip label="Open 3D level" shortcut={storyboard ? undefined : "o"}>
-                <Button variant="outline" size="sm" onClick={() => onOpenLevel(level)}>
-                  <Box data-icon="inline-start" />
-                  Open 3D level
-                </Button>
-              </HotkeyTooltip>
-            ) : null}
-          </div>
+          <BeatLinks
+            moment={moment}
+            levels={levels}
+            busy={busy}
+            onOpenLevel={onOpenLevel}
+            onLinkLevel={onLinkLevel}
+            onOpenSubStory={onOpenSubStory}
+            onExpandBeat={onExpandBeat}
+          />
         </div>
       ) : null}
     </li>

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 const MAX_STEPS = 30;
 const SAFE_SEGMENT = /^[a-zA-Z0-9._-]+$/;
 
-export type HistoryKind = "area" | "notes";
+export type HistoryKind = "area" | "notes" | "world";
 
 export interface HistoryEntry<T = unknown> {
   id: string;

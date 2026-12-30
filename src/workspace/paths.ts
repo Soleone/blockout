@@ -16,6 +16,7 @@ export interface AppPaths {
   gamesFile: string;
   storiesDir: string;
   areasDir: string;
+  worldsDir: string;
   agentDir: string;
 }
 
@@ -65,6 +66,7 @@ export function resolveAppPaths(
     gamesFile: join(dataDir, "games.json"),
     storiesDir: join(dataDir, "storyboards"),
     areasDir: join(dataDir, "areas"),
+    worldsDir: join(dataDir, "worlds"),
     agentDir: join(dataDir, "agent"),
   };
 }

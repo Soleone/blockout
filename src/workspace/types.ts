@@ -63,4 +63,5 @@ export type AppRoute =
       variantId?: string;
       compare?: boolean;
       noteId?: string;
-    };
+    }
+  | { game: string; section: "world" };

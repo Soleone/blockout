@@ -105,7 +105,6 @@ Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concep
 
 - After using notes on a real area: is anything still faster to change by hand?
 - After Unreal, which is the source: the sketch or the level? Going back and forth is the hard part.
-- How do several areas and the shortcuts between them show up together?
 - Which model designs best for its price? Give the same brief to several and compare.
 - Free walking with a controller? The app and the exported page have it with keyboard and mouse.
 
@@ -131,3 +130,16 @@ Soleone wants route and discovery analysis, visual storytelling review and autom
 ## Walking a level before Unreal, 2026-12-29
 
 Soleone asked for a walkable version of a level, not a camera on a route. Soleone then asked for it inside the app too. The level viewer (`F`) and an exported page have **Walk freely**: the game's body size, step and jump, closed doors that block, switches that open them, and a way back to the start with the doors left as they are. The player can also skip an ordinary switch, so checks now ask about that too, not only about secret ones.
+
+## Connecting areas, 2026-12-29
+
+Soleone felt there was no real way to connect areas and build out a larger world.
+
+Decided: each game gets a World map of rough places and the links between them, next to Storyboards and Levels. When a level and the map disagree, the map wins: a draft can propose a change to the map, and Soleone approves it.
+
+Proposed next, in this order:
+
+1. The links become rules for drafts: every variant of a level needs the exits and views the map promises, at the agreed spot and size.
+2. The locked variants stand together in 3D, with checks for exits that don't meet, overlaps, long empty walks and shortcuts that save nothing.
+
+Also open: storyboard beats pointing to places on the map, and reading places from an existing Unreal level inside the app.

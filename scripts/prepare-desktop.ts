@@ -22,6 +22,7 @@ const BACKEND_SRC_DIRS = [
   "server",
   "story",
   "workspace",
+  "world",
 ];
 
 const NON_RUNTIME_DIRS = new Set([".bin", "docs", "test", "tests"]);

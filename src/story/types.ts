@@ -98,7 +98,7 @@ export interface StorySummary {
 
 /** What the person has open, so the agent knows what "this" is. */
 export interface View {
-  page: "story" | "levels";
+  page: "story" | "world" | "levels";
   game?: string;
   storyboard?: string;
   draft?: string;
@@ -119,6 +119,7 @@ export type StoryEvent =
   | { type: "changed"; storyboard: string }
   | { type: "notes-changed"; level: string }
   | { type: "palette-changed" }
+  | { type: "world-changed" }
   | {
       type: "show";
       storyboard?: string;

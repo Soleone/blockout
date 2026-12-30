@@ -22,6 +22,11 @@ const suggestions: Record<View["page"], string[]> = {
     "Work out the moment I have open, step by step",
     "Let me tell you an idea. Ask me what you need to know",
   ],
+  world: [
+    "Lay out the places of my storyboard as a world",
+    "Where could a shortcut fold this world back on itself?",
+    "Which places feel like a corridor, and what would fix it?",
+  ],
   levels: [
     "Preview a revision that addresses my open spot notes",
     "Sketch a second route with a shortcut back to the start",
@@ -123,7 +128,11 @@ export function AgentDock({
         onChange={(next) => void run(agent.configure(next))}
       />
     );
-  const emptyTitle = page === "levels" ? "Explore a level" : "Talk about the story";
+  const emptyTitle = {
+    story: "Talk about the story",
+    world: "Lay out the world",
+    levels: "Explore a level",
+  }[page];
   const emptyDescription =
     "Ask for storyboards or a 3D sketch. Level previews stay temporary until you keep them.";
 
@@ -169,9 +178,11 @@ export function AgentDock({
               mp.sendRoomInput("Look here", {
                 pin: {
                   label:
-                    route.section === "levels"
-                      ? (route.levelId ?? "Levels")
-                      : (route.storyId ?? "Storyboards"),
+                    route.section === "world"
+                      ? "World"
+                      : route.section === "levels"
+                        ? (route.levelId ?? "Levels")
+                        : (route.storyId ?? "Storyboards"),
                   route,
                 },
               })

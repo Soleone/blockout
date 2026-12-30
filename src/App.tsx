@@ -21,6 +21,7 @@ import {
   type SectionRouteMemory,
 } from "@/workspace/routes.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
+import { WorldPage } from "@/world/WorldPage.tsx";
 
 const LevelsPage = lazy(async () => ({
   default: (await import("@/viewer/LevelsPage.tsx")).LevelsPage,
@@ -39,6 +40,7 @@ function toAgentView(route: AppRoute, games: Game[]): View {
       moment: route.momentId,
     };
   }
+  if (route.section === "world") return { page: "world", game: route.game };
   const group = games.find((g) => g.id === route.game)?.levels.find((l) => l.id === route.levelId);
   return {
     page: "levels",
@@ -79,7 +81,7 @@ function GlobalNavHotkeys({
       }
       return { game: activeGame.id, section: "stories" };
     }
-    if (!route.levelId) return null;
+    if (route.section === "world" || !route.levelId) return null;
     const level = activeGame.levels.find((l) => l.id === route.levelId);
     if (route.compare && level?.picked) {
       return { game: activeGame.id, section: "levels", levelId: route.levelId };
@@ -93,6 +95,14 @@ function GlobalNavHotkeys({
     label: "Storyboards",
     group: "Navigation",
     handler: () => onSelectTab("stories"),
+  });
+
+  useHotkey({
+    id: "nav.world",
+    shortcut: "g w",
+    label: "World",
+    group: "Navigation",
+    handler: () => onSelectTab("world"),
   });
 
   useHotkey({
@@ -316,7 +326,7 @@ export function App() {
     [activeGame.id, games, navigate],
   );
 
-  const page: View["page"] = route.section === "stories" ? "story" : "levels";
+  const page: View["page"] = route.section === "stories" ? "story" : route.section;
 
   const bumpChanges = useCallback(() => setChanges((count) => count + 1), []);
 
@@ -436,6 +446,13 @@ export function App() {
                       onNavigate={navigate}
                       onOpenLevel={openLevelByAreaId}
                       onStoriesChange={bumpChanges}
+                    />
+                  ) : route.section === "world" ? (
+                    <WorldPage
+                      key={activeGame.id}
+                      game={activeGame}
+                      changes={changes}
+                      onNavigate={navigate}
                     />
                   ) : (
                     <Suspense fallback={<p>Loading levels…</p>}>

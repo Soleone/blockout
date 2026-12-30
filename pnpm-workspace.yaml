@@ -6,6 +6,8 @@ minimumReleaseAgeExclude:
   - "@soleone/agent-host@0.4.0"
 overrides:
   vite@*: "catalog:"
+patchedDependencies:
+  "@soleone/agent-host@0.4.0": patches/@soleone__agent-host@0.4.0.patch
 peerDependencyRules:
   allowAny:
     - vite

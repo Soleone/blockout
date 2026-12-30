@@ -1,0 +1,121 @@
+diff --git a/src/agy.js b/src/agy.js
+index b193848a41a246e56b091227172bb209800adc1f..714434d76bcecdcbb0ebfda44fa6bf0c5004e705 100644
+--- a/src/agy.js
++++ b/src/agy.js
+@@ -5,6 +5,12 @@ const update = event => ({ type: 'message_update', assistantMessageEvent: event
+ /** Antigravity names MCP tools mcp_<server>_<tool>. */
+ const toolName = name => name.replace(/^mcp__?app__?/, '');
+ 
++/** Newer versions call every MCP tool through call_mcp_tool; the page wants the app's tool inside it. */
++function callOf({ name, parameters = {} }) {
++  if (name === 'call_mcp_tool' && parameters.ToolName) return { name: parameters.ToolName, arguments: parameters.Arguments ?? {} };
++  return { name: toolName(name), arguments: parameters };
++}
++
+ export function agyProtocol(effort) {
+   /** The step_index of the assistant text or tool step currently streaming. */
+   let textStep;
+@@ -39,7 +45,7 @@ export function agyProtocol(effort) {
+ 
+     if (step.step_type === 'tool') {
+       const info = step.tool_info ?? {};
+-      const name = toolName(info.name ?? step.tool_name ?? 'tool');
++      const { name, arguments: args } = callOf({ ...info, name: info.name ?? step.tool_name ?? 'tool' });
+       const id = `step-${step.step_index}`;
+       const heard = [];
+       if (step.state === 'ACTIVE') {
+@@ -50,12 +56,12 @@ export function agyProtocol(effort) {
+         }
+         return heard;
+       }
+-      if (step.state === 'DONE') {
++      if (step.state === 'DONE' || step.state === 'ERROR') {
+         if (toolStep !== step.step_index) {
+           heard.push(...flushText(), { type: 'message_start', message: { role: 'assistant', content: [] } });
+         }
+         toolStep = undefined;
+-        const call = { type: 'toolCall', id, name, arguments: info.parameters ?? {} };
++        const call = { type: 'toolCall', id, name, arguments: args };
+         const isError = Boolean(info.error);
+         const output = isError
+           ? info.error.message ?? JSON.stringify(info.error)
+diff --git a/src/chats.js b/src/chats.js
+index c5d7ebe878c36d3ff2f983a2e09e2366d41bed64..9a8cfd12e32c39a445ef666fe7fafaf4175943c9 100644
+--- a/src/chats.js
++++ b/src/chats.js
+@@ -44,6 +44,8 @@ export function agentChats({ folder, start: startOptions, settings: initial }) {
+   }
+ 
+   function emit(record) {
++    // Pi stamps its messages itself.
++    if (record.message) record = { ...record, message: { timestamp: Date.now(), ...record.message } };
+     if (record.type === 'message_end') log = log.filter(each => each.type !== 'message_update');
+     log.push(record);
+     // Deltas only matter while a reply streams; its message_end holds the whole of it.
+diff --git a/src/client.d.ts b/src/client.d.ts
+index dd22ae28b718324e30f0d0cfe032109d78163973..44bba4d4273862b4cb42b7cbcb20471e40d66b5d 100644
+--- a/src/client.d.ts
++++ b/src/client.d.ts
+@@ -4,15 +4,16 @@ export type AgentPart =
+   | { type: "image"; data: string; mimeType: string }
+   | { type: "thinking" };
+ 
+-/** Pi's messages, reduced to the fields a page reads. */
+-export type AgentEntry =
++/** Pi's messages, reduced to the fields a page reads. `timestamp` is in milliseconds; older chats have none. */
++export type AgentEntry = { timestamp?: number } & (
+   | { role: "user"; content: string | AgentPart[] }
+   | {
+       role: "assistant"; content: AgentPart[]; stopReason?: string; errorMessage?: string;
+       /** Only Pi reports these. */
+       provider?: string; model?: string; usage?: { totalTokens: number };
+     }
+-  | { role: "toolResult"; toolCallId: string; content: AgentPart[]; isError: boolean };
++  | { role: "toolResult"; toolCallId: string; content: AgentPart[]; isError: boolean }
++);
+ 
+ /** Leaving out `model` or `effort` uses the agent's own default. */
+ export type AgentSettings = { agent: string; model?: string; effort?: string };
+diff --git a/src/engines.js b/src/engines.js
+index 8862170475074e8681fe22877bbd20796f8c4b4a..fa0e220f329f6780646ebc64a247998a6ccd64ee 100644
+--- a/src/engines.js
++++ b/src/engines.js
+@@ -12,6 +12,13 @@ const appServer = JSON.stringify({ mcpServers: { app: {
+   type: 'http', url: '${AGENT_HOST_TOOLS}', headers: { Authorization: 'Bearer ${AGENT_HOST_TOKEN}' },
+ } } });
+ 
++/** Antigravity leaves the arguments of MCP tools out and expects the agent to read them from files, which is denied. */
++const toolGuide = tools => `# Tools
++
++Call these with call_mcp_tool on the server "app". This is all there is to know about their arguments; you can't read files.
++
++${tools.map(({ name, description, inputSchema }) => `## ${name}\n${description}\nArguments: ${JSON.stringify(inputSchema)}`).join('\n\n')}`;
++
+ /**
+  * The agents a chat can run with. `args` starts one with its built-in tools, the user's own settings, extensions and
+  * instruction files off, so it can only use the app's tools. `protocol` speaks Pi's RPC records for it: what to write
+@@ -43,9 +50,9 @@ export const engines = {
+   },
+   agy: {
+     label: 'Antigravity',
+-    prepare({ workspace, instructions, toolsUrl, token }) {
++    prepare({ workspace, instructions, tools, toolsUrl, token }) {
+       mkdirSync(join(workspace, '.agents'), { recursive: true });
+-      writeFileSync(join(workspace, 'AGENTS.md'), instructions);
++      writeFileSync(join(workspace, 'AGENTS.md'), `${instructions}\n\n${toolGuide(tools)}`);
+       writeFileSync(join(workspace, '.agents', 'mcp_config.json'), JSON.stringify({
+         mcpServers: { app: { serverUrl: toolsUrl, headers: { Authorization: `Bearer ${token}` } } },
+       }));
+diff --git a/src/host.js b/src/host.js
+index c4741e8331961367b4638a00aff537d86dffca8d..8aa8393e4a6e1b6ec43e4f2d003d368d9741272b 100644
+--- a/src/host.js
++++ b/src/host.js
+@@ -95,7 +95,7 @@ export function agentHost({ folder, instructions, tools }) {
+     folder,
+     start({ id, sessionId, prompted, settings: { agent, model, effort } }) {
+       token = randomUUID();
+-      engines[agent].prepare?.({ workspace, instructions, toolsUrl, token });
++      engines[agent].prepare?.({ workspace, instructions, tools, toolsUrl, token });
+       return {
+         args: engines[agent].args({ id, sessionId, resume: prompted, sessions: join(folder, 'sessions'), workspace, instructions, toolsUrl, token, model, effort }),
+         effort,

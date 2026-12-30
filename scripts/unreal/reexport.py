@@ -20,8 +20,8 @@ def sources(manifest):
             kind = item.get("kind", "stairs" if group == "stairs" else group.rstrip("s"))
             binding = classes.get(kind) or classes.get(group.rstrip("s"))
             # Rebuild switches with their targets so object references stay valid.
-            target = items.get(item.get("opens"))
-            add(item["label"], [group, item, binding, target])
+            links = item.get("actions", []) + item.get("needs", [])
+            add(item["label"], [group, item, binding, [items.get(link["target"]) for link in links]])
     return items
 
 

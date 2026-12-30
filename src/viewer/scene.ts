@@ -1,5 +1,8 @@
 import { recordWalk, type Playthrough, type WalkFrame } from "./playthrough.ts";
-import { addSwitches } from "@/area/switches.ts";
+import { addSwitches, boxesGeometry } from "@/area/switches.ts";
+import { clipsOf, LIFT_PLATFORM } from "@/area/mechanism.ts";
+import { movingPieces, playSwitches } from "@/area/moving.ts";
+import { rules } from "@/area/wiring.ts";
 import { openAtStop } from "@/area/routeState.ts";
 import { connectionOverlay } from "@/area/connections.ts";
 import * as THREE from "three";
@@ -166,7 +169,10 @@ export function createAreaViewer(
   const rendererSize = new THREE.Vector2();
 
   const scene = new THREE.Scene();
-  const updateSwitches = addSwitches(THREE, scene, area.interactives);
+  const updateSwitches = addSwitches(THREE, scene, area.interactives, rules);
+  const clips = clipsOf(area);
+  const moving = movingPieces(clips);
+  let play = playSwitches(rules, moving, area.interactives, LIFT_PLATFORM);
   const connections = new THREE.Group();
   scene.add(connections);
   const overlay = connectionOverlay(area);
@@ -354,7 +360,7 @@ export function createAreaViewer(
 
   const addExpandedBox = (box: ExpandedBox) => {
     const [x0, x1, y0, y1, z0, z1] = box.bounds;
-    const geom = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0);
+    const geom = boxesGeometry(THREE, box.look ?? [box.bounds], box.bounds);
     const group = addShape(
       geom,
       [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2],
@@ -369,6 +375,14 @@ export function createAreaViewer(
   for (const box of expanded.boxes) {
     addExpandedBox(box);
   }
+
+  const liftObjects = clips.flatMap(({ id, center }) => {
+    if (!area.interactives.some((i) => i.id === id)) return [];
+    // A hair above the landing, so the two don't flicker.
+    const at: Vec3 = [center[0], center[1] + 0.01, center[2]];
+    const platform = addShape(new THREE.BoxGeometry(...LIFT_PLATFORM), at, "step");
+    return [{ id, obj: platform }];
+  });
 
   for (const prop of expanded.props) {
     if (prop.shape === "bell") {
@@ -682,7 +696,6 @@ export function createAreaViewer(
     if (offRouteStop) return openAtStop(area, offRouteStop);
     const open = new Set(mainRoute?.opened);
     for (const inter of area.interactives) {
-      if (!inter.opens) continue;
       if (inter.atStop) {
         const stopEntry = indexedStops.find((s) => s.stop.id === inter.atStop);
         if (
@@ -691,7 +704,7 @@ export function createAreaViewer(
           !offRouteStop &&
           routePos >= stopEntry.routeDist - 0.1
         ) {
-          open.add(inter.opens);
+          rules.use(inter, open);
         }
       }
     }
@@ -749,6 +762,7 @@ export function createAreaViewer(
   };
   const activePings: ActivePing[] = [];
 
+  let lastDraw = 0;
   const draw = () => {
     const w = container.clientWidth;
     const h = container.clientHeight;
@@ -772,10 +786,17 @@ export function createAreaViewer(
 
     const opened = openedPieces();
     updateSwitches(opened);
+    const now = performance.now();
+    if (tourFrame !== null) moving.step(opened, (now - lastDraw) / 1000);
+    else if (!onFoot) moving.step(opened);
+    lastDraw = now;
     for (const st of statefulObjects) {
-      const isOpen = opened.has(st.pieceId);
-      st.obj.visible = st.state === "open" ? isOpen : !isOpen;
+      // The closed piece travels, and the open one takes over once it is there.
+      const travels = moving.isMoving(st.pieceId);
+      if (st.state === "closed") moving.place(st.pieceId, st.obj);
+      st.obj.visible = (st.state === "open") === (opened.has(st.pieceId) && !travels);
     }
+    for (const { id, obj } of liftObjects) moving.place(id, obj);
 
     for (const obj of nearObjects)
       obj.visible = eyeMode || (!!highlighted && obj.children[0].userData.pieceId === highlighted);
@@ -1013,7 +1034,10 @@ export function createAreaViewer(
     grounded: false,
   });
 
-  const footSolids = () => activeBoxes(expanded, onFoot!.opened).map((b) => b.bounds);
+  const footSolids = () => [
+    ...activeBoxes(expanded, moving.settled(onFoot!.opened)).map((b) => b.bounds),
+    ...play.platforms(),
+  ];
 
   const inReach = () => {
     const { x, y, z } = walkFreePos!;
@@ -1023,20 +1047,16 @@ export function createAreaViewer(
       Math.cos(freeYaw) * Math.cos(freePitch),
     ];
     const { body, opened } = onFoot!;
-    return usableFrom(body.feet, [x, y, z], facing, area.interactives, opened, footSolids());
+    return usableFrom(body.feet, [x, y, z], facing, play.usable(opened), footSolids());
   };
 
   const pullInReach = () => {
     const found = inReach();
     if (!onFoot || !found) return;
-    const { inter, at } = found;
-    if (inter.opens) onFoot.opened.add(inter.opens);
-    if (inter.kind === "lift" && inter.to) {
-      practice.interrupt();
-      onFoot.body = standAt(at === inter.to ? inter.at : inter.to);
-    }
+    const { inter } = found;
+    if (inter.kind === "lift") practice.interrupt();
+    footNote = play.use(inter, onFoot.opened);
     sampleWalk(inter.label, inter.kind === "lift", inter.id);
-    footNote = inter.action;
   };
 
   const lowest = Math.min(...expanded.boxes.map((b) => b.bounds[2]));
@@ -1081,6 +1101,8 @@ export function createAreaViewer(
       ? { feet: [eye.x, eye.y - eyeHeight, eye.z], rise: 0, grounded: false }
       : standAt([eye.x, eye.y - eyeHeight, eye.z]);
     walkFreePos = eye.clone();
+    play = playSwitches(rules, moving, area.interactives, LIFT_PLATFORM);
+    moving.step(onFoot.opened);
     footNote = "";
     if (path) {
       const [start, next] = path;
@@ -1136,6 +1158,12 @@ export function createAreaViewer(
       else sampleWalk();
       const status = practice.status();
       if (practiceHint.textContent !== status) practiceHint.textContent = status;
+      const played = play.step(onFoot.body.feet, onFoot.opened, seconds);
+      onFoot.body.feet = played.feet;
+      for (const inter of played.used) {
+        footNote = inter.action;
+        sampleWalk(inter.label, false, inter.id);
+      }
       const { feet } = onFoot.body;
       if (feet[1] < lowest - 15) {
         sampleWalk("Fell out");
@@ -2056,11 +2084,15 @@ export function createAreaViewer(
       onFoot.body = saved.body;
       freeYaw = saved.yaw;
       freePitch = saved.pitch;
+      moving.step(onFoot.opened);
       sampleWalk("Retry", true);
       const [x, y, z] = saved.body.feet;
       walkFreePos?.set(x, y + onFoot.player.eyeHeight, z);
     } else if (e.code === "KeyR") {
-      if (e.shiftKey) onFoot.opened.clear();
+      if (e.shiftKey) {
+        onFoot.opened.clear();
+        moving.step(onFoot.opened);
+      }
       returnToStart(
         e.shiftKey
           ? "Back at the start. All doors closed."

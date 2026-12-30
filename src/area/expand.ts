@@ -1,3 +1,4 @@
+import { isMoving, lookOf } from "./mechanism.ts";
 import type {
   Area,
   Bounds,
@@ -392,10 +393,11 @@ function expandPiece(
   switch (p.type) {
     case "box": {
       const material = p.material ?? "stone";
-      if (p.states) {
+      if (isMoving(p)) {
         boxes.push({
           pieceId: p.id,
           bounds: p.states.closed,
+          look: lookOf(p, p.states.closed),
           material,
           tag: p.tag,
           state: "closed",
@@ -404,6 +406,7 @@ function expandPiece(
         boxes.push({
           pieceId: p.id,
           bounds: p.states.open,
+          look: lookOf(p, p.states.open),
           material,
           tag: p.tag,
           state: "open",

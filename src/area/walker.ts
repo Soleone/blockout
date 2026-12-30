@@ -97,11 +97,9 @@ export function usableFrom(
   eye: Vec3,
   facing: Vec3,
   interactives: Interactive[],
-  opened: ReadonlySet<string>,
   solids: Bounds[],
 ): { inter: Interactive; at: Vec3 } | undefined {
   for (const inter of interactives) {
-    if (inter.opens && opened.has(inter.opens)) continue;
     if (inter.kind === "lift") {
       const at = [inter.at, inter.to].find(
         (p) => p && Math.hypot(p[0] - feet[0], p[1] - feet[1], p[2] - feet[2]) < 1.5,

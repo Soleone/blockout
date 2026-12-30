@@ -25,7 +25,7 @@ Every piece, interactive, stop, and route has a unique, readable `id` (for examp
 - `id`, `title`, `brief`: identity and short story pitch.
 - `overview`: optional camera framing (`target`, `dist`, `yaw`, `pitch`).
 - `pieces`: geometry made from semantic pieces (`wall`, `bridge`, `stairs`, `tower`, `room`, `ladder`, `prop`) and plain `box` pieces.
-- `interactives`: levers, lifts, and triggers (`id`, `label`, `action`, `at`, `kind`, optional `opens`, `to`, `atStop`, `tag`).
+- `interactives`: levers, plates, lifts and the like (`id`, `label`, `action`, `at`, `kind`, optional `atStop`, `tag`). See [Switches and what they move](#switches-and-what-they-move).
 - `routes`: named polylines of feet positions (`main`, `side`). Each is checked from its own starting state:
   - `uses`: ids of the switches the player uses on this walk. The check fails if the walk never comes within reach of one. Without `uses`, a walk uses every switch it passes, except that a main route never uses a secret one.
   - `opened`: ids of doors that are already open when the walk starts, for a return visit or after a reset. Its stops are seen and drawn in that state.
@@ -36,7 +36,7 @@ Every piece, interactive, stop, and route has a unique, readable `id` (for examp
 
 ## Piece types
 
-- `box`: `{ id, type: "box", bounds: [x0, x1, y0, y1, z0, z1] }` or `states: { closed, open }` for doors and drawbridges.
+- `box`: `{ id, type: "box", bounds: [x0, x1, y0, y1, z0, z1] }`, or `states: { closed, open }` instead of `bounds` for a piece that moves.
 - `wall`: axis-aligned vertical wall (`axis: "x" | "z"`, `u`, `y`, `v`) with `openings: [{ u, y, bars? }]`.
 - `bridge`: horizontal walkway (`from: [x, z]`, `to: [x, z]`, `y`, `width`, optional `thickness`, `piers: [t...]`, `pierFloor`, `pierSize`). Moving `y` automatically adjusts the deck and every pier underneath it.
 - `stairs`: `{ from: [x,y,z], to: [x,y,z], width, riser? }`.
@@ -44,6 +44,36 @@ Every piece, interactive, stop, and route has a unique, readable `id` (for examp
 - `room`: hollow enclosure (`bounds`, `wall`, `openSides`, `floors` with optional `hole: [x0,x1,z0,z1]` for ladders).
 - `ladder`: `{ at: [x,z], y: [y0,y1], width, facing }`.
 - `prop`: `{ shape: "bell", at: [x,y,z] }`.
+
+## Switches and what they move
+
+A box with `states` moves between its `closed` and `open` bounds. `mechanism` says what it is: `door`, `portcullis`, `drawbridge`, `trapdoor` or `crumbling-floor`. That decides its look, its movement and its Unreal class. Without it, a box that folds down by a quarter turn is a drawbridge and any other a door. `seconds` overrides how long it takes.
+
+An interactive's `kind` says how it is set off:
+
+- `lever`, `trigger`: the player uses it.
+- `plate`, `zone`: works by itself when the player steps in, once for each time. `radius` is its reach in metres (0.6 for a plate, 1.5 for a zone). A zone can't be seen.
+- `lift`: the platform itself, which rides between `at` and `to`. The player starts it, and a switch can send it.
+
+What a switch does, for every kind but a lift:
+
+- `opens: "gate"`: opens one piece. Enough for most levers.
+- `does: [{ target, to }]`: a list of actions, where `to` is `open`, `close` or `toggle`. The target is a box with states or a lift, whose far end counts as open.
+- `needs: [{ target, is }]`: nothing happens until each target is `open` or `closed`. Someone already standing on a plate sets it off once that is so.
+
+```json
+{
+  "id": "hall-plate",
+  "label": "Loose slab",
+  "action": "The door grinds open and the gate falls behind you.",
+  "kind": "plate",
+  "at": [18, 0, 0],
+  "needs": [{ "target": "bridge", "is": "open" }],
+  "does": [{ "target": "hall-door", "to": "open" }, { "target": "gate", "to": "close" }]
+}
+```
+
+`src/area/fixtures/mechanisms.json` is a corridor with one of each.
 
 ## Comparison against the first sketch
 

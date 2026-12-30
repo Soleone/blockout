@@ -1,0 +1,216 @@
+{
+  "id": "mechanisms",
+  "title": "Mechanisms",
+  "brief": "One corridor with every kind of moving piece and switch.",
+  "pieces": [
+    {
+      "id": "floor-start",
+      "type": "box",
+      "bounds": [-2, 12, -1, 0, -3, 3]
+    },
+    {
+      "id": "floor-middle",
+      "type": "box",
+      "bounds": [16, 22, -1, 0, -3, 3]
+    },
+    {
+      "id": "floor-lift",
+      "type": "box",
+      "bounds": [24, 26.4, -1, 0, -3, 3]
+    },
+    {
+      "id": "floor-top",
+      "type": "box",
+      "bounds": [29.6, 35, 4, 5, -3, 3]
+    },
+    {
+      "id": "wall-n",
+      "type": "box",
+      "bounds": [-2, 35, -6, 9, -3.5, -3]
+    },
+    {
+      "id": "wall-s",
+      "type": "box",
+      "bounds": [-2, 35, -6, 9, 3, 3.5]
+    },
+    {
+      "id": "wall-w",
+      "type": "box",
+      "bounds": [-2.5, -2, -1, 9, -3.5, 3.5]
+    },
+    {
+      "id": "wall-e",
+      "type": "box",
+      "bounds": [35, 35.5, -1, 9, -3.5, 3.5]
+    },
+    {
+      "id": "gate-jamb-n",
+      "type": "box",
+      "bounds": [5.9, 6.3, 0, 6, -3, -1.5]
+    },
+    {
+      "id": "gate-jamb-s",
+      "type": "box",
+      "bounds": [5.9, 6.3, 0, 6, 1.5, 3]
+    },
+    {
+      "id": "gate",
+      "type": "box",
+      "mechanism": "portcullis",
+      "states": {
+        "closed": [6, 6.2, 0, 3, -1.5, 1.5],
+        "open": [6, 6.2, 2.8, 5.8, -1.5, 1.5]
+      },
+      "material": "iron"
+    },
+    {
+      "id": "bridge",
+      "type": "box",
+      "mechanism": "drawbridge",
+      "states": {
+        "closed": [15.7, 16, 0, 4, -1.5, 1.5],
+        "open": [12, 16, -0.3, 0, -1.5, 1.5]
+      },
+      "material": "wood"
+    },
+    {
+      "id": "door-jamb-n",
+      "type": "box",
+      "bounds": [19.9, 20.3, 0, 6, -3, -1.5]
+    },
+    {
+      "id": "door-jamb-s",
+      "type": "box",
+      "bounds": [19.9, 20.3, 0, 6, 1.5, 3]
+    },
+    {
+      "id": "door",
+      "type": "box",
+      "mechanism": "door",
+      "states": {
+        "closed": [20, 20.2, 0, 3, -1.5, 1.5],
+        "open": [20, 20.2, 0, 3, 1.5, 4.5]
+      },
+      "material": "wood",
+      "seconds": 1
+    },
+    {
+      "id": "planks",
+      "type": "box",
+      "mechanism": "crumbling-floor",
+      "states": {
+        "closed": [22, 24, -0.12, 0, -1.5, 1.5],
+        "open": [22, 24, -4, -3.88, -1.5, 1.5]
+      },
+      "material": "wood"
+    }
+  ],
+  "interactives": [
+    {
+      "id": "gate-lever",
+      "label": "Gate lever",
+      "action": "The gate rises.",
+      "kind": "lever",
+      "at": [4, 0, 1],
+      "opens": "gate"
+    },
+    {
+      "id": "bridge-zone",
+      "label": "Ledge",
+      "action": "The bridge comes down.",
+      "kind": "zone",
+      "at": [10, 0, 0],
+      "radius": 1.5,
+      "opens": "bridge",
+      "needs": [
+        {
+          "target": "gate",
+          "is": "open"
+        }
+      ]
+    },
+    {
+      "id": "door-plate",
+      "label": "Plate",
+      "action": "The door slides aside and the gate falls.",
+      "kind": "plate",
+      "at": [18, 0, 0],
+      "does": [
+        {
+          "target": "door",
+          "to": "toggle"
+        },
+        {
+          "target": "gate",
+          "to": "close"
+        }
+      ]
+    },
+    {
+      "id": "planks-zone",
+      "label": "Planks",
+      "action": "The planks give way.",
+      "kind": "zone",
+      "at": [24.8, 0, 0],
+      "radius": 0.5,
+      "opens": "planks"
+    },
+    {
+      "id": "lift",
+      "label": "Lift",
+      "action": "The lift moves.",
+      "kind": "lift",
+      "at": [28, 0, 0],
+      "to": [28, 5, 0]
+    },
+    {
+      "id": "lift-lever",
+      "label": "Lift lever",
+      "action": "The lift goes back down.",
+      "kind": "lever",
+      "at": [31.5, 5, 1],
+      "does": [
+        {
+          "target": "lift",
+          "to": "close"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "id": "main",
+      "kind": "main",
+      "points": [
+        [0, 0, 0],
+        [28, 0, 0],
+        [28, 5, 0],
+        [33, 5, 0]
+      ]
+    }
+  ],
+  "stops": [
+    {
+      "id": "start",
+      "name": "Start",
+      "text": "The gate is shut.",
+      "at": [0, 0, 0],
+      "look": [6, 1.5, 0],
+      "route": "main"
+    },
+    {
+      "id": "top",
+      "name": "Top",
+      "text": "The way back is gone.",
+      "at": [33, 5, 0],
+      "look": [28, 5, 0],
+      "route": "main"
+    }
+  ],
+  "lights": [
+    {
+      "id": "lamp",
+      "at": [10, 5, 0]
+    }
+  ]
+}

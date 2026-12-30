@@ -1,3 +1,4 @@
+import { movable, opensOf, rules } from "./wiring.ts";
 import { analyzeDesign } from "./design.ts";
 import {
   activeBoxes,
@@ -85,9 +86,7 @@ function bridgeBypasses(area: Area, expanded: ExpandedArea, player: PlayerSpec):
 
 /** Every ordinary door, for a player who has not found any secret switch. */
 function ordinaryDoors(area: Area): Set<string> {
-  return new Set(
-    area.interactives.filter((i) => i.opens && !isSecretSwitch(area, i)).map((i) => i.opens!),
-  );
+  return new Set(area.interactives.filter((i) => !isSecretSwitch(area, i)).flatMap(opensOf));
 }
 
 function wayIn(path: Vec3[]): string {
@@ -116,7 +115,7 @@ function skippedSwitches(area: Area, expanded: ExpandedArea, player: PlayerSpec)
       return rayHitBox(from, delta(to, from), sweep, 0, 1) !== null;
     });
   };
-  const doors = new Set(usableSwitches(area, main).map((i) => i.opens!));
+  const doors = new Set(usableSwitches(area, main).flatMap(opensOf));
   return [...doors].flatMap((door): ReviewItem[] => {
     const beyond = main.opened?.includes(door) ? undefined : past(door);
     if (!beyond) return [];
@@ -142,13 +141,13 @@ function exposedSecrets(area: Area, expanded: ExpandedArea, report: CheckReport)
   const main = area.routes.find((r) => r.kind === "main");
   if (!main) return [];
   const items: ReviewItem[] = [];
-  const secrets = area.interactives.filter((i) => i.opens && isSecretSwitch(area, i));
+  const secrets = area.interactives.filter((i) => opensOf(i).length && isSecretSwitch(area, i));
   // A stop at the switch itself is where the player finds it, not what it hides.
   const guarded = area.stops.filter((stop) => {
     const opened = report.routes.find((r) => r.id === stop.route)?.opened ?? [];
     return (
       stop.kind === "secret" &&
-      secrets.some((i) => opened.includes(i.opens!)) &&
+      secrets.some((i) => opensOf(i).some((door) => opened.includes(door))) &&
       !secrets.some((i) => withinUse(stop.at, i))
     );
   });
@@ -312,13 +311,14 @@ export function reviewArea(area: Area, report: CheckReport) {
           ", did you recognize the far side? Time the return before and after unlocking.",
       });
   }
+  const targets = movable(area);
   for (const item of area.interactives) {
-    if (item.opens && !area.pieces.some((p) => p.id === item.opens && p.type === "box" && p.states))
+    for (const { target } of rules.actions(item).filter((a) => !targets.has(a.target)))
       items.push({
         source: "candidate",
         rule: "switch.target",
         subject: item.id,
-        prompt: item.id + " points to " + item.opens + " without open and closed geometry.",
+        prompt: item.id + " points to " + target + " without open and closed geometry.",
       });
   }
   if (!start?.sees?.length)

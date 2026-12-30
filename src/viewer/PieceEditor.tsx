@@ -3,6 +3,7 @@ import { Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import type { NoteCamera } from "@/annotations/types.ts";
 import { stairMeasurements } from "@/area/expand.ts";
 import { checkArea } from "@/area/checks.ts";
+import { rules } from "@/area/wiring.ts";
 import type { LinkPromise } from "@/area/promises.ts";
 import type { Area, Bounds, Piece, Vec3 } from "@/area/types.ts";
 import { ConnectionsEditor } from "./ConnectionsPanel.tsx";
@@ -312,7 +313,11 @@ export function PieceEditor({
   }
   const referenced =
     piece &&
-    (area.interactives.some((i) => i.opens === piece.id) ||
+    (area.interactives.some(
+      (i) =>
+        rules.actions(i).some((a) => a.target === piece.id) ||
+        i.needs?.some((need) => need.target === piece.id),
+    ) ||
       area.stops.some((s) =>
         s.sees?.some(
           (t) =>

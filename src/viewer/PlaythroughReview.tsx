@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import type { Area } from "@/area/types.ts";
 import { isSecretSwitch } from "@/area/routeState.ts";
+import { opensOf } from "@/area/wiring.ts";
 import { Button } from "@/components/ui/button";
 import type { Playthrough, WalkFrame } from "./playthrough.ts";
 
@@ -47,10 +48,10 @@ export function PlaythroughReview({
       events: frames.flatMap((f, i) => (f.event ? [{ label: f.event, time: f.time, i }] : [])),
       missed: area.interactives.filter(
         (i) =>
-          i.opens &&
+          opensOf(i).length &&
           isSecretSwitch(area, i) &&
           !used.has(i.id) &&
-          !frames[0].opened.includes(i.opens),
+          !opensOf(i).some((door) => frames[0].opened.includes(door)),
       ),
     };
   }, [area, frames]);

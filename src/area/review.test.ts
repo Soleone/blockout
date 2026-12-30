@@ -313,7 +313,7 @@ test("area.traversal: closed doors cannot be bypassed off-route on either axis",
       point: expect.any(Array),
     }),
   );
-  expect(buildWalkPlan(area).interactives[0].bypass).toEqual(
+  expect(buildWalkPlan(area).interactives[0].actions[0].bypass).toEqual(
     expect.arrayContaining([[expect.any(Number), -60, 0]]),
   );
   expect(checkArea(area, { radius: 0.41 }).checks.some((c) => c.id === "geo:bypass:gate")).toBe(
@@ -326,7 +326,7 @@ test("area.traversal: closed doors cannot be bypassed off-route on either axis",
       [b[0], b[1], b[4], b[5]] = [b[4], b[5], b[0], b[1]];
     }
   }
-  expect(buildWalkPlan(area).interactives[0].bypass).toBeDefined();
+  expect(buildWalkPlan(area).interactives[0].actions[0].bypass).toBeDefined();
   area.pieces.push({ type: "box", id: "jamb", bounds: [-1, -0.2, 0, 3, 6, 7] });
-  expect(buildWalkPlan(area).interactives[0].bypass).toBeUndefined();
+  expect(buildWalkPlan(area).interactives[0].actions[0].bypass).toBeUndefined();
 });

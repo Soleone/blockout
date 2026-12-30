@@ -183,7 +183,7 @@ ALevelDesignSwitch* ALevelDesignCharacter::FindOverlappingSwitch() const
 	{
 		if (ALevelDesignSwitch* Sw = Cast<ALevelDesignSwitch>(A))
 		{
-			if (!Sw->bOneShot || !Sw->IsActivated())
+			if (!Sw->bStepOn && Sw->HasEffect())
 			{
 				return Sw;
 			}

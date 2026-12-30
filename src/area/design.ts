@@ -1,3 +1,4 @@
+import { opensOf } from "./wiring.ts";
 import { type CheckReport, activeBoxes, locateOnRoute, onFoot, sightBlocker } from "./checks.ts";
 import type { ReviewItem } from "./review.ts";
 import type { Area, ExpandedArea, Vec3 } from "./types.ts";
@@ -32,7 +33,7 @@ export function analyzeDesign(area: Area, expanded: ExpandedArea, { player, rout
     const beats = area.stops.filter((s) => s.route === route.id && located(s.at));
     const opened = routes.find((r) => r.id === route.id)?.opened ?? [];
     const switches = area.interactives.filter(
-      (i) => located(i.at) || (i.opens && opened.includes(i.opens)),
+      (i) => located(i.at) || opensOf(i).some((door) => opened.includes(door)),
     );
     let walk = 0;
     for (let i = 1; i < route.points.length; i++) {
@@ -71,7 +72,10 @@ export function analyzeDesign(area: Area, expanded: ExpandedArea, { player, rout
           : "The paths rejoin without a distinct stop or interaction. What makes this choice matter?",
       );
     if (start && end && saved !== undefined) {
-      if ((beats.some((s) => s.kind === "shortcut") || switches.some((i) => i.opens)) && saved < 2)
+      if (
+        (beats.some((s) => s.kind === "shortcut") || switches.some((i) => opensOf(i).length)) &&
+        saved < 2
+      )
         add(
           "route.shortcut",
           `This link ${saved < 0 ? "adds" : "saves"} ${Math.abs(saved).toFixed(1)} s on foot. Is the return safer or easier to read?`,
@@ -79,11 +83,11 @@ export function analyzeDesign(area: Area, expanded: ExpandedArea, { player, rout
       const skipped = area.interactives.filter((i) => {
         const pos = locate(i.at);
         return (
-          i.opens &&
+          opensOf(i).length &&
           pos &&
           pos.rawDist > Math.min(start.rawDist, end.rawDist) &&
           pos.rawDist < Math.max(start.rawDist, end.rawDist) &&
-          !opened.includes(i.opens)
+          !opensOf(i).some((door) => opened.includes(door))
         );
       });
       if (skipped.length)

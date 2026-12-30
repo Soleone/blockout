@@ -1,3 +1,4 @@
+import { opensOf, rules } from "./wiring.ts";
 import { gateBypasses } from "./gates.ts";
 import { openAtStop, usableSwitches, withinUse } from "./routeState.ts";
 import { connectionErrors, fitsAperture } from "./connections.ts";
@@ -208,10 +209,12 @@ export function sightBlocker(
   let closest = maxT;
   for (const box of closedBoxes) {
     if (targetId && box.pieceId === targetId) continue;
-    const hit = rayHitBox(eye, dir, box.bounds, 0.05, closest);
-    if (hit !== null) {
-      blocker = box.pieceId;
-      closest = hit;
+    for (const bounds of box.look ?? [box.bounds]) {
+      const hit = rayHitBox(eye, dir, bounds, 0.05, closest);
+      if (hit !== null) {
+        blocker = box.pieceId;
+        closest = hit;
+      }
     }
   }
 
@@ -470,6 +473,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
     const opened = new Set(route.opened);
     const switches = usableSwitches(area, route);
     const used = new Set<string>();
+    const reached = new Set<string>();
     let active = activeBoxes(expanded, opened);
     const unsupportedTurns: Vec3[] = [];
     let gapStart: Vec3 | null = null;
@@ -534,14 +538,16 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
         const pos = lerp3(a, b, s / samples);
 
         // Activate any nearby trigger/lever along the route (e.g. drawbridge lever, secret brick)
-        const previousCount = opened.size;
+        let moved = false;
         for (const inter of switches) {
           if (used.has(inter.id) || !withinUse(pos, inter)) continue;
+          reached.add(inter.id);
+          if (!rules.use(inter, opened)) continue;
           used.add(inter.id);
-          opened.add(inter.opens!);
+          moved = true;
         }
 
-        if (opened.size !== previousCount) {
+        if (moved) {
           active = activeBoxes(expanded, opened);
           boxes = active.filter(nearby);
         }
@@ -639,7 +645,11 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
     for (const id of route.uses ?? []) {
       if (used.has(id)) continue;
       focus.obstruction ??= { point: route.points[0] };
-      obstructionIssues.push(`${route.id} never comes within reach of ${id}, which it uses`);
+      obstructionIssues.push(
+        reached.has(id)
+          ? `${route.id} uses ${id} before what it needs is done`
+          : `${route.id} never comes within reach of ${id}, which it uses`,
+      );
     }
     routes.push({
       id: route.id,
@@ -771,7 +781,7 @@ export function checkArea(
       category: "obstruction",
       ok: false,
       focus: { point: path[1] },
-      detail: `Can walk around ${door} without activating ${area.interactives.find((i) => i.opens === door)!.id}.`,
+      detail: `Can walk around ${door} without activating ${area.interactives.find((i) => opensOf(i).includes(door))!.id}.`,
     });
   }
   for (const stop of area.stops) {

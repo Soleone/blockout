@@ -78,12 +78,12 @@ describe("Unreal greybox manifest", () => {
     const lever = manifest.switches.find((s) => s.id === "drawbridge-lever");
     expect(lever?.kind).toBe("lever");
     expect(lever?.at).toEqual([0, 320, 1800]);
-    expect(lever?.opens).toBe("drawbridge");
+    expect(lever?.actions).toEqual([{ target: "drawbridge", to: "open" }]);
 
     const brick = manifest.switches.find((s) => s.id === "secret-brick");
     expect(brick?.kind).toBe("trigger");
     expect(brick?.at).toEqual([475, -1810, 110]);
-    expect(brick?.opens).toBe("secret-door");
+    expect(brick?.actions).toEqual([{ target: "secret-door", to: "open" }]);
 
     // Ladders move to manifest.ladders with bottom-center origin and front-facing yaw
     expect(manifest.actors.some((a) => a.pieceId === "secret-ladder")).toBe(false);

@@ -1,12 +1,24 @@
 import { usableSwitches } from "./routeState.ts";
 import { gateBypasses } from "./gates.ts";
+import {
+  hingeOf,
+  isMoving,
+  LIFT_PLATFORM,
+  LIFT_SPEED,
+  mechanismOf,
+  secondsOf,
+} from "./mechanism.ts";
+import { isAutomatic, rules } from "./wiring.ts";
 import { expandArea, toUnrealCoords } from "./expand.ts";
 import {
   DEFAULT_PLAYER,
+  type Action,
   type Area,
   type Bounds,
   type ExpandedLadder,
+  type Interactive,
   type Material,
+  type Mechanism,
   type PlayerSpec,
   type StairsPiece,
   type Vec3,
@@ -16,6 +28,8 @@ type UnrealShape = "cube" | "cone";
 
 interface UnrealClassBinding {
   class: string;
+  /** Where the class has its origin: "base" is the middle of the opening's sill, turned so X leads through it. */
+  placement?: "base";
   /** Optional UPROPERTY overrides; string values starting with "$" resolve against the item's fields. */
   properties?: Record<string, string | number | boolean | number[]>;
 }
@@ -26,8 +40,13 @@ type UnrealClassKind =
   | "lift"
   | "door"
   | "drawbridge"
+  | "portcullis"
+  | "trapdoor"
+  | "crumbling-floor"
   | "lever"
   | "trigger"
+  | "plate"
+  | "zone"
   | "ladder"
   | "stairs"
   | "gameMode";
@@ -40,6 +59,8 @@ export const DEFAULT_UNREAL_CLASSES: Partial<Record<UnrealClassKind, UnrealClass
   drawbridge: { class: "/Script/LevelDesignRuntime.LevelDesignDoor" },
   lever: { class: "/Script/LevelDesignRuntime.LevelDesignSwitch" },
   trigger: { class: "/Script/LevelDesignRuntime.LevelDesignSwitch" },
+  plate: { class: "/Script/LevelDesignRuntime.LevelDesignSwitch" },
+  zone: { class: "/Script/LevelDesignRuntime.LevelDesignSwitch" },
   ladder: { class: "/Script/LevelDesignRuntime.LevelDesignLadder" },
   gameMode: { class: "/Script/LevelDesignRuntime.LevelDesignGameMode" },
 };
@@ -60,7 +81,7 @@ interface UnrealDoor {
   pieceId: string;
   label: string;
   folder: string;
-  kind: "door" | "drawbridge";
+  kind: Mechanism;
   mode: "hinge" | "slide";
   closedCenter: Vec3;
   closedSize: Vec3;
@@ -72,6 +93,10 @@ interface UnrealDoor {
   widthCm: number;
   heightCm: number;
   thicknessCm: number;
+  seconds: number;
+  /** For classes placed at their base. */
+  baseAt: Vec3;
+  baseYaw: number;
   material: Material;
 }
 
@@ -94,9 +119,11 @@ interface UnrealSwitch {
   label: string;
   promptLabel: string;
   folder: string;
-  kind: "lever" | "trigger";
+  kind: Exclude<Interactive["kind"], "lift">;
   at: Vec3;
-  opens?: string;
+  actions: Action[];
+  needs: NonNullable<Interactive["needs"]>;
+  radiusCm?: number;
   material: Material;
 }
 
@@ -167,8 +194,8 @@ interface UnrealManifest {
 }
 
 const PLAYER_START_Z_OFFSET_CM = 96;
-const DEFAULT_LIFT_PLATFORM_SIZE_CM: Vec3 = [320, 320, 40];
-const DEFAULT_LIFT_SPEED_CM_S = 350;
+const DEFAULT_LIFT_PLATFORM_SIZE_CM = toUnrealCoords(LIFT_PLATFORM);
+const DEFAULT_LIFT_SPEED_CM_S = LIFT_SPEED * 100;
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -192,6 +219,8 @@ function boundsToUnreal(bounds: Bounds): { min: Vec3; max: Vec3; center: Vec3; s
     size: [round2(max[0] - min[0]), round2(max[1] - min[1]), round2(max[2] - min[2])],
   };
 }
+
+type UnrealBox = ReturnType<typeof boundsToUnreal>;
 
 function resolveClassMap(
   overrides?: UnrealClassMap,
@@ -224,78 +253,6 @@ function facingToYaw(facing: ExpandedLadder["facing"]): number {
     case "north":
       return -90;
   }
-}
-
-function cross(a: Vec3, b: Vec3): Vec3 {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-
-function dot(a: Vec3, b: Vec3): number {
-  return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-}
-
-/**
- * Detects whether a stateful box's closed -> open transition is a 90-degree rigid hinge
- * rotation (like a drawbridge) around a shared horizontal edge.
- */
-function detectHinge(
-  closed: { min: Vec3; max: Vec3; center: Vec3; size: Vec3 },
-  open: { min: Vec3; max: Vec3; center: Vec3; size: Vec3 },
-): { pivot: Vec3; axis: Vec3; angleDeg: number } | null {
-  const eps = 1.5;
-  for (const axisIdx of [0, 1] as const) {
-    const otherIdx = axisIdx === 0 ? 1 : 0;
-    if (
-      Math.abs(closed.min[axisIdx] - open.min[axisIdx]) > eps ||
-      Math.abs(closed.max[axisIdx] - open.max[axisIdx]) > eps
-    ) {
-      continue;
-    }
-    if (
-      Math.abs(closed.size[otherIdx] - open.size[2]) > eps ||
-      Math.abs(closed.size[2] - open.size[otherIdx]) > eps
-    ) {
-      continue;
-    }
-
-    // Find shared corner in (otherIdx, Z)
-    const otherCandidates = [closed.min[otherIdx], closed.max[otherIdx]];
-    const zCandidates = [closed.min[2], closed.max[2]];
-    let sharedOther: number | null = null;
-    let sharedZ: number | null = null;
-    for (const oc of otherCandidates) {
-      if (Math.abs(oc - open.min[otherIdx]) <= eps || Math.abs(oc - open.max[otherIdx]) <= eps) {
-        sharedOther = oc;
-        break;
-      }
-    }
-    for (const zc of zCandidates) {
-      if (Math.abs(zc - open.min[2]) <= eps || Math.abs(zc - open.max[2]) <= eps) {
-        sharedZ = zc;
-        break;
-      }
-    }
-    if (sharedOther === null || sharedZ === null) continue;
-
-    const pivot: Vec3 = [0, 0, round2(sharedZ)];
-    pivot[axisIdx] = closed.center[axisIdx];
-    pivot[otherIdx] = round2(sharedOther);
-
-    const axis: Vec3 = axisIdx === 0 ? [1, 0, 0] : [0, 1, 0];
-    const relClosed: Vec3 = [
-      closed.center[0] - pivot[0],
-      closed.center[1] - pivot[1],
-      closed.center[2] - pivot[2],
-    ];
-    const relOpen: Vec3 = [
-      open.center[0] - pivot[0],
-      open.center[1] - pivot[1],
-      open.center[2] - pivot[2],
-    ];
-    const dir = dot(cross(axis, relClosed), relOpen);
-    return { pivot, axis, angleDeg: dir >= 0 ? 90 : -90 };
-  }
-  return null;
 }
 
 function buildParametricStairs(piece: StairsPiece, folder: string): UnrealParametricStairs {
@@ -352,6 +309,22 @@ function resolvePlayerStart(area: Area): UnrealPlayerStart {
     at: [round2(startUe[0]), round2(startUe[1]), round2(startUe[2] + PLAYER_START_Z_OFFSET_CM)],
     yaw,
   };
+}
+
+/** The middle of the sill, or of a floor's top, and the way local X points: through a gate, along a floor. */
+function baseOf(kind: Mechanism, closed: UnrealBox, open: UnrealBox) {
+  const { center, size, max, min } = closed;
+  const thin = size[0] <= size[1] ? 0 : 1;
+  if (kind === "crumbling-floor")
+    return { baseAt: roundVec([center[0], center[1], max[2]]), baseYaw: thin ? 0 : 90 };
+  const back = open.center[thin] < center[thin];
+  const baseAt: Vec3 = [center[0], center[1], min[2]];
+  if (kind === "drawbridge") {
+    // The leaf lies where the sketch has it once it is down, because that is what the player walks on.
+    baseAt[thin] = back ? open.max[thin] : open.min[thin];
+    baseAt[2] = open.center[2];
+  }
+  return { baseAt: roundVec(baseAt), baseYaw: thin * 90 + (back ? 180 : 0) };
 }
 
 export function buildUnrealManifest(
@@ -418,12 +391,12 @@ export function buildUnrealManifest(
 
   const doors: UnrealDoor[] = [];
   for (const piece of area.pieces) {
-    if (piece.type !== "box" || !piece.states) continue;
+    if (!isMoving(piece)) continue;
     const closed = boundsToUnreal(piece.states.closed);
     const open = boundsToUnreal(piece.states.open);
-    const hinge = detectHinge(closed, open);
+    const hinge = hingeOf(piece);
     const mode = hinge ? "hinge" : "slide";
-    const kind = hinge ? "drawbridge" : "door";
+    const kind = mechanismOf(piece);
     const sortedHoriz = [closed.size[0], closed.size[1]].toSorted((a, b) => a - b);
 
     doors.push({
@@ -438,14 +411,23 @@ export function buildUnrealManifest(
       openSize: open.size,
       ...(hinge
         ? {
-            hingePivot: hinge.pivot,
-            hingeAxis: hinge.axis,
-            hingeAngleDeg: hinge.angleDeg,
+            hingePivot: roundVec(toUnrealCoords(hinge.pivot)),
+            hingeAxis: (
+              [
+                [1, 0, 0],
+                [0, 0, 1],
+                [0, 1, 0],
+              ] as Vec3[]
+            )[hinge.axis],
+            // Unreal's axes are mirrored, so the same turn runs the other way.
+            hingeAngleDeg: -hinge.angle,
           }
         : {}),
       widthCm: sortedHoriz[1],
       heightCm: closed.size[2],
       thicknessCm: sortedHoriz[0],
+      seconds: round2(secondsOf(piece)),
+      ...baseOf(kind, closed, open),
       material: piece.material ?? "stone",
     });
   }
@@ -469,7 +451,7 @@ export function buildUnrealManifest(
         travelSpeedCmS: DEFAULT_LIFT_SPEED_CM_S,
         material: "step",
       });
-    } else if (inter.kind === "lever" || inter.kind === "trigger") {
+    } else if (inter.kind !== "lift") {
       switches.push({
         id: inter.id,
         label: inter.id,
@@ -477,8 +459,10 @@ export function buildUnrealManifest(
         folder: `${area.id}/interactives`,
         kind: inter.kind,
         at: roundVec(toUnrealCoords(inter.at)),
-        opens: inter.opens,
-        material: inter.kind === "lever" ? "iron" : "secret",
+        actions: rules.actions(inter),
+        needs: inter.needs ?? [],
+        radiusCm: isAutomatic(inter) ? round2(rules.radius(inter) * 100) : undefined,
+        material: inter.kind === "lever" ? "iron" : inter.kind === "plate" ? "stone" : "secret",
       });
     }
   }
@@ -571,13 +555,14 @@ interface UnrealWalkRoute {
 }
 
 interface UnrealWalkInteractive {
-  bypass?: Vec3[];
-  secretGate?: boolean;
   id: string;
-  kind: "lever" | "lift" | "trigger";
+  kind: Interactive["kind"];
   at: Vec3;
   to?: Vec3;
-  opens?: string;
+  radiusCm?: number;
+  needs: NonNullable<Interactive["needs"]>;
+  /** With the way around the door while it is closed, if there is one. */
+  actions: (Action & { bypass?: Vec3[]; secretGate?: boolean })[];
 }
 
 interface UnrealWalkStairs {
@@ -660,14 +645,19 @@ export function buildWalkPlan(area: Area, playerOverrides?: Partial<PlayerSpec>)
   const bypasses = gateBypasses(area, expanded, p);
   const interactives: UnrealWalkInteractive[] = area.interactives.map((inter) => ({
     id: inter.id,
-    secretGate: inter.opens ? bypasses.get(inter.opens)?.secret : undefined,
-    bypass: inter.opens
-      ? bypasses.get(inter.opens)?.path.map((point) => roundVec(toUnrealCoords(point)))
-      : undefined,
+    radiusCm: isAutomatic(inter) ? round2(rules.radius(inter) * 100) : undefined,
+    needs: inter.needs ?? [],
+    actions: rules.actions(inter).map((action) => {
+      const gate = action.to === "close" ? undefined : bypasses.get(action.target);
+      return {
+        ...action,
+        secretGate: gate?.secret,
+        bypass: gate?.path.map((point) => roundVec(toUnrealCoords(point))),
+      };
+    }),
     kind: inter.kind,
     at: roundVec(toUnrealCoords(inter.at)),
     to: inter.to ? roundVec(toUnrealCoords(inter.to)) : undefined,
-    opens: inter.opens,
   }));
 
   const stairs: UnrealWalkStairs[] = [];

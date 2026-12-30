@@ -40,7 +40,7 @@ Write one clean JSON file following [area-format.md](area-format.md):
   - `tag: "near"` on outer front walls that would block the 3D overview camera.
   - `tag: "hidden"` on secret interior rooms, ladders and rewards so the viewer's Secrets toggle reveals them.
   - `tag: "secret"` on concealed doors and triggers.
-- **Wire interactives cleanly**: connect moving pieces and switches with `states: { closed, open }`, `opens` and an intended `atStop`. Place a switch within 2 m of the walk that uses it. Give it a visible consequence, or a physical or audible cue leading to it.
+- **Wire interactives cleanly**: connect moving pieces and switches with `states: { closed, open }`, `opens` and an intended `atStop`. Name the `mechanism` when it is not a plain door. Use `does` to close or toggle, `needs` for an order, and a `plate` or `zone` for what the player sets off by walking. Place a switch within 2 m of the walk that uses it. Give it a visible consequence, or a physical or audible cue leading to it.
 - **Declare each walk's state**: list the switches a route needs in `uses`. A walk after a reset or on a second visit lists the doors that stayed open in `opened`, so it is checked and pictured in that state. Never stop a route short of a door to get past a check.
 - **Join pieces edge to edge**: two pieces that share volume and a face plane flicker and fail. End a wall where the next one starts, and let a floor stop at the wall instead of running under it.
 - **Close what looks closed**: end walls and bars where the player cannot slip past. A walk-through opening leads to a floor, or has a sill or railing.

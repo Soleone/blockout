@@ -1,4 +1,7 @@
-import { addSwitches } from "./switches.ts";
+import { clipsOf, LIFT_PLATFORM } from "./mechanism.ts";
+import { movingPieces, playSwitches } from "./moving.ts";
+import { addSwitches, boxesGeometry } from "./switches.ts";
+import { switchRules } from "./wiring.ts";
 import { connectionOverlay } from "./connections.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "./palette.ts";
 import { checkArea, locateOnRoute } from "./checks.ts";
@@ -56,6 +59,7 @@ export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): str
       props: expanded.props,
     },
     report,
+    clips: clipsOf(area),
   };
 
   return `<!DOCTYPE html>
@@ -164,11 +168,17 @@ function addShape(g, pos, k, tag, state, pieceId) {
   if (tag === 'near') near.push(o);
   if (tag === 'hidden' || tag === 'secret') { const x = pencil(g, secLine, m); S.add(x); xr.push(x); }
   if (state && pieceId) stateful.push({ pieceId, state, o });
+  return o;
 }
+const boxesGeometry = ${boxesGeometry.toString()};
 for (const b of expanded.boxes) {
   const [x0,x1,y0,y1,z0,z1] = b.bounds;
-  addShape(new T.BoxGeometry(x1-x0, y1-y0, z1-z0), [(x0+x1)/2,(y0+y1)/2,(z0+z1)/2], b.material, b.tag, b.state, b.pieceId);
+  addShape(boxesGeometry(T, b.look ?? [b.bounds], b.bounds), [(x0+x1)/2,(y0+y1)/2,(z0+z1)/2], b.material, b.tag, b.state, b.pieceId);
 }
+const lifts = DATA.clips.filter(c => area.interactives.some(i => i.id === c.id)).map(({ id, center }) => {
+  // A hair above the landing, so the two don't flicker.
+  return { id, o: addShape(new T.BoxGeometry(...${safeJson(LIFT_PLATFORM)}), [center[0], center[1] + 0.01, center[2]], 'step') };
+});
 for (const pr of expanded.props) {
   if (pr.shape === 'bell') {
     const pts = [[0,2.6],[.5,2.5],[.95,1.9],[1.1,1],[1.5,.2],[1.6,0]].map(p => new T.Vector2(...p));
@@ -200,7 +210,10 @@ for (const lt of area.lights) {
   const f = new T.Mesh(new T.SphereGeometry(0.16, 8, 6), new T.MeshBasicMaterial({ color: lt.color || '#ffd08a',toneMapped:false })); f.position.copy(pt.position); S.add(pt, f); emitters.push(f);
 }
 
-const updateSwitches = (${addSwitches.toString()})(T,S,area.interactives);
+const rules = (${switchRules.toString()})();
+const updateSwitches = (${addSwitches.toString()})(T,S,area.interactives,rules);
+const moving = (${movingPieces.toString()})(DATA.clips);
+const play = (${playSwitches.toString()})(rules, moving, area.interactives, ${safeJson(LIFT_PLATFORM)});
 const practice = (${practiceWalk.toString()})();
 const stepWalker = ${stepWalker.toString()};
 // end walker
@@ -257,13 +270,18 @@ function draw() {
   R.setSize(w, h); cam.aspect = w / h;
   const open = mode === 'free' ? freeOpen : new Set(offWay ? stops.find(x => x.st === offWay).opened : (area.routes.find(r => r.kind === 'main') || {}).opened);
   if (mode !== 'free') for (const inter of area.interactives) {
-    if (inter.opens && inter.atStop) {
+    if (inter.atStop) {
       const st = stops.find(x => x.st.id === inter.atStop);
-      if (st && st.s !== null && !offWay && pos >= st.s - 0.1) open.add(inter.opens);
+      if (st && st.s !== null && !offWay && pos >= st.s - 0.1) rules.use(inter, open);
     }
   }
   updateSwitches(open);
-  stateful.forEach(x => x.o.visible = x.state === 'open' ? open.has(x.pieceId) : !open.has(x.pieceId));
+  if (mode !== 'free') moving.step(open);
+  stateful.forEach(x => {
+    if (x.state === 'closed') moving.place(x.pieceId, x.o);
+    x.o.visible = (x.state === 'open') === (open.has(x.pieceId) && !moving.isMoving(x.pieceId));
+  });
+  lifts.forEach(l => moving.place(l.id, l.o));
   near.forEach(o => o.visible = eyeMode);
   routeLines.forEach(r => r.l.visible = !eyeMode && (r.kind === 'main' || secrets));
   xr.forEach(o => o.visible = secrets && !eyeMode);
@@ -362,15 +380,15 @@ function toStart() {
   const d = V(look).sub(V(START)).sub(new T.Vector3(0, EYE, 0)).normalize();
   freeYaw = Math.atan2(d.x, d.z); freePitch = Math.asin(d.y);
 }
-const isActive = b => b.state === undefined || (b.state === 'open') === freeOpen.has(b.pieceId);
-const solidNow = () => expanded.boxes.filter(b => b.solid && isActive(b)).map(b => b.bounds);
-const inReach = () => usableFrom(body.feet, cam.position.toArray(), facing().toArray(), area.interactives, freeOpen, solidNow());
+function solidNow() {
+  const open = moving.settled(freeOpen);
+  return [...expanded.boxes.filter(b => b.solid && (b.state === undefined || (b.state === 'open') === open.has(b.pieceId))).map(b => b.bounds), ...play.platforms()];
+}
+const inReach = () => usableFrom(body.feet, cam.position.toArray(), facing().toArray(), play.usable(freeOpen), solidNow());
 function use() {
   const found = inReach(); if (!found) return;
-  const { inter: i, at } = found;
-  if (i.opens) freeOpen.add(i.opens);
-  if (i.kind === 'lift' && i.to) { practice.interrupt(); body = { feet: [...(at === i.to ? i.at : i.to)], rise: 0, grounded: false }; }
-  note = i.action;
+  if (found.inter.kind === 'lift') practice.interrupt();
+  note = play.use(found.inter, freeOpen);
 }
 function frame(now) {
   if (mode !== 'free') return;
@@ -382,6 +400,9 @@ function frame(now) {
   practice.step(before,body);
   const status=practice.status();
   if($('practice').textContent!==status) $('practice').textContent=status;
+  const played = play.step(body.feet, freeOpen, seconds);
+  body.feet = played.feet;
+  if (played.used.length) note = played.used.at(-1).action;
   if (body.feet[1] < LOWEST - 15) { note = 'You fell out of the level near ' + body.feet[0].toFixed(1) + ', ' + body.feet[2].toFixed(1) + '. Back at the start.'; toStart(); }
   draw();
   const found = inReach();
@@ -390,7 +411,7 @@ function frame(now) {
 }
 // Refused when the page is embedded or was just released. Dragging still looks around.
 const captureMouse = () => el.requestPointerLock?.()?.catch?.(() => {});
-$('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); setMode('free'); $('free').blur(); captureMouse(); last = performance.now(); requestAnimationFrame(frame); };
+$('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); moving.step(freeOpen); setMode('free'); $('free').blur(); captureMouse(); last = performance.now(); requestAnimationFrame(frame); };
 addEventListener('keydown', e => {
   if (mode !== 'free' || e.target.closest?.('input') || e.ctrlKey || e.metaKey) return;
   if (KEYS[e.code]) { held.add(KEYS[e.code]); note = ''; }
@@ -400,9 +421,9 @@ addEventListener('keydown', e => {
   else if (e.code === 'KeyC') practice.save(body,freeYaw,freePitch,freeOpen);
   else if (e.code === 'KeyV') {
     const saved=practice.retry(freeOpen);
-    if(saved){ held.clear(); note=''; body=saved.body; freeYaw=saved.yaw; freePitch=saved.pitch; }
+    if(saved){ held.clear(); note=''; body=saved.body; moving.step(freeOpen); freeYaw=saved.yaw; freePitch=saved.pitch; }
   }
-  else if (e.code === 'KeyR') { if (e.shiftKey) freeOpen.clear(); note = e.shiftKey ? 'Back at the start. All doors closed.' : 'Back at the start. Doors stay as you left them.'; toStart(); }
+  else if (e.code === 'KeyR') { if (e.shiftKey) { freeOpen.clear(); moving.step(freeOpen); } note = e.shiftKey ? 'Back at the start. All doors closed.' : 'Back at the start. Doors stay as you left them.'; toStart(); }
   else if (e.code === 'KeyN') { held.clear(); releasedForNote = document.pointerLockElement === el; document.exitPointerLock?.(); const b = el.getBoundingClientRect(); pickSpot(b.left + b.width/2, b.top + b.height/2); }
   else return;
   e.preventDefault();

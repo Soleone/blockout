@@ -216,7 +216,7 @@ async function main() {
       if (sw.closedBypass && sw.ok)
         console.warn(`  Review alternate path around closed ${sw.opens}`);
       console.log(
-        `  switch ${sw.id} -> ${sw.opens}: ${sw.ok ? "PASS" : "FAIL"} (wired=${sw.wired}, opened=${sw.doorOpened})`,
+        `  switch ${sw.id} -> ${sw.opens}: ${sw.ok ? "PASS" : "FAIL"} (wired=${sw.wired}, open after=${sw.doorOpened}${sw.waitsForNeeds === false ? ", works before what it needs" : ""})`,
       );
     }
     for (const lad of ic.ladders ?? []) {

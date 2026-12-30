@@ -56,6 +56,9 @@ public:
 	float GetCurrentAlpha() const { return CurrentAlpha; }
 
 	UFUNCTION(BlueprintCallable, Category = "LevelDesign|Lift")
+	bool IsSentToTop() const { return GoalAlpha > 0.5f; }
+
+	UFUNCTION(BlueprintCallable, Category = "LevelDesign|Lift")
 	void Rebuild();
 
 private:

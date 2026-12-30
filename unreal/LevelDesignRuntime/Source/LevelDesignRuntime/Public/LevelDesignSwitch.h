@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "LevelDesignMove.h"
 #include "LevelDesignSwitch.generated.h"
 
 class UBoxComponent;
@@ -10,7 +11,7 @@ class USceneComponent;
 class UStaticMeshComponent;
 
 /**
- * Generic playable lever or hidden trigger that opens or toggles a target actor.
+ * Generic playable lever, hidden trigger, pressure plate or zone that opens, closes or toggles any number of actors.
  */
 UCLASS(Blueprintable)
 class LEVELDESIGNRUNTIME_API ALevelDesignSwitch : public AActor
@@ -21,6 +22,7 @@ public:
 	ALevelDesignSwitch();
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
 	FString PromptLabel = TEXT("Interact");
@@ -29,23 +31,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
 	bool bIsTrigger = false;
 
+	/** Works by itself when someone steps in, as far as Radius. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
-	bool bOneShot = true;
+	bool bStepOn = false;
+
+	/** A zone has nothing to see. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
+	bool bInvisible = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch", meta=(EditCondition = "bStepOn"))
+	float Radius = 60.0f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
-	TObjectPtr<AActor> TargetActor;
+	TArray<FLevelDesignAction> Actions;
 
+	/** It does nothing until each of these is open, or closed. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
-	FString TargetActorLabel;
+	TArray<FLevelDesignAction> Needs;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "LevelDesign|Switch")
 	TObjectPtr<UMaterialInterface> SwitchMaterial;
 
+	/** Does all its actions. False when its needs are not met. */
 	UFUNCTION(BlueprintCallable, Category = "LevelDesign|Switch")
 	bool Activate();
 
+	/** Whether using it would move anything, as long as its needs are met */
 	UFUNCTION(BlueprintCallable, Category = "LevelDesign|Switch")
-	bool IsActivated() const { return bActivated; }
+	bool HasEffect() const;
 
 	UFUNCTION(BlueprintCallable, Category = "LevelDesign|Switch")
 	void Rebuild();
@@ -63,8 +76,20 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	TObjectPtr<UBoxComponent> InteractTrigger;
 
-	bool bActivated = false;
+	/** What it last sent each target to, for classes that can't tell. */
+	TMap<TWeakObjectPtr<AActor>, bool> Sent;
 
-	AActor* ResolveTarget() const;
+	/** Someone stepped in and it has not worked yet. */
+	bool bWaiting = false;
+
+	bool IsTargetOpen(AActor& Target) const;
+	bool IsOn() const;
 	void UpdateVisual();
+
+	UFUNCTION()
+	void OnStepIn(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp,
+		int32 BodyIndex, bool bFromSweep, const FHitResult& Hit);
+
+	UFUNCTION()
+	void OnStepOut(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp, int32 BodyIndex);
 };

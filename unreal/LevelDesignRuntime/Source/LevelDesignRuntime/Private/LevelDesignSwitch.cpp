@@ -4,13 +4,13 @@
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
-#include "EngineUtils.h"
-#include "LevelDesignDoor.h"
+#include "GameFramework/Pawn.h"
 #include "UObject/ConstructorHelpers.h"
 
 ALevelDesignSwitch::ALevelDesignSwitch()
 {
-	PrimaryActorTick.bCanEverTick = false;
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
@@ -49,11 +49,27 @@ void ALevelDesignSwitch::BeginPlay()
 {
 	Super::BeginPlay();
 	UpdateVisual();
+	if (bStepOn)
+	{
+		InteractTrigger->OnComponentBeginOverlap.AddDynamic(this, &ALevelDesignSwitch::OnStepIn);
+		InteractTrigger->OnComponentEndOverlap.AddDynamic(this, &ALevelDesignSwitch::OnStepOut);
+	}
 }
 
 void ALevelDesignSwitch::Rebuild()
 {
-	if (bIsTrigger)
+	BaseMesh->SetVisibility(!bStepOn);
+	HandleMesh->SetVisibility(!bInvisible);
+	if (bStepOn)
+	{
+		// The capsule touches the box a body's radius before its middle is over it.
+		constexpr float BodyRadius = 35.0f;
+		const float Extent = FMath::Max(10.0f, Radius - BodyRadius);
+		InteractTrigger->SetBoxExtent(FVector(Extent, Extent, 30.0f));
+		InteractTrigger->SetRelativeLocation(FVector(0.0f, 0.0f, 30.0f));
+		HandleMesh->SetRelativeScale3D(FVector(Radius / 50.0f, Radius / 50.0f, 0.08f));
+	}
+	else if (bIsTrigger)
 	{
 		// Small protruding loose brick on a wall
 		BaseMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 0.0f));
@@ -78,83 +94,115 @@ void ALevelDesignSwitch::Rebuild()
 	UpdateVisual();
 }
 
+bool ALevelDesignSwitch::IsTargetOpen(AActor& Target) const
+{
+	return LevelDesign::IsOpen(Target).Get(Sent.FindRef(&Target));
+}
+
+bool ALevelDesignSwitch::IsOn() const
+{
+	for (const FLevelDesignAction& Action : Actions)
+	{
+		if (!Action.Target || IsTargetOpen(*Action.Target) != (Action.Move != ELevelDesignMove::Close))
+		{
+			return false;
+		}
+	}
+	return Actions.Num() > 0;
+}
+
+bool ALevelDesignSwitch::HasEffect() const
+{
+	for (const FLevelDesignAction& Action : Actions)
+	{
+		if (Action.Target && (Action.Move == ELevelDesignMove::Toggle
+			|| IsTargetOpen(*Action.Target) != (Action.Move == ELevelDesignMove::Open)))
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
 void ALevelDesignSwitch::UpdateVisual()
 {
-	if (bIsTrigger)
+	const bool bOn = IsOn();
+	if (bStepOn)
 	{
-		HandleMesh->SetRelativeLocation(FVector(0.0f, bActivated ? -8.0f : 8.0f, 0.0f));
+		HandleMesh->SetRelativeLocation(FVector(0.0f, 0.0f, bOn ? -3.0f : 3.0f));
+		HandleMesh->SetRelativeRotation(FRotator::ZeroRotator);
+	}
+	else if (bIsTrigger)
+	{
+		HandleMesh->SetRelativeLocation(FVector(0.0f, bOn ? -8.0f : 8.0f, 0.0f));
 		HandleMesh->SetRelativeRotation(FRotator::ZeroRotator);
 	}
 	else
 	{
 		HandleMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 105.0f));
-		HandleMesh->SetRelativeRotation(FRotator(bActivated ? 35.0f : -35.0f, 0.0f, 0.0f));
+		HandleMesh->SetRelativeRotation(FRotator(bOn ? 35.0f : -35.0f, 0.0f, 0.0f));
 	}
-}
-
-AActor* ALevelDesignSwitch::ResolveTarget() const
-{
-	if (TargetActor)
-	{
-		return TargetActor;
-	}
-	if (TargetActorLabel.IsEmpty() || !GetWorld())
-	{
-		return nullptr;
-	}
-	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
-	{
-#if WITH_EDITOR
-		if (It->GetActorLabel() == TargetActorLabel)
-		{
-			return *It;
-		}
-#endif
-		if (It->GetName() == TargetActorLabel)
-		{
-			return *It;
-		}
-	}
-	return nullptr;
 }
 
 bool ALevelDesignSwitch::Activate()
 {
-	if (bOneShot && bActivated)
+	for (const FLevelDesignAction& Need : Needs)
 	{
-		return false;
-	}
-
-	bActivated = !bActivated;
-	UpdateVisual();
-
-	AActor* Target = ResolveTarget();
-	if (!Target)
-	{
-		return true;
-	}
-
-	if (ALevelDesignDoor* Door = Cast<ALevelDesignDoor>(Target))
-	{
-		if (bOneShot)
+		if (!Need.Target || IsTargetOpen(*Need.Target) != (Need.Move == ELevelDesignMove::Open))
 		{
-			Door->Open();
+			return false;
+		}
+	}
+	for (const FLevelDesignAction& Action : Actions)
+	{
+		if (!Action.Target)
+		{
+			continue;
+		}
+		const bool bOpen = Action.Move == ELevelDesignMove::Toggle
+			? !IsTargetOpen(*Action.Target)
+			: Action.Move == ELevelDesignMove::Open;
+		if (LevelDesign::SetOpen(*Action.Target, bOpen))
+		{
+			Sent.Add(Action.Target.Get(), bOpen);
 		}
 		else
 		{
-			Door->Toggle();
-		}
-		return true;
-	}
-
-	// Generic fallback for custom game classes that expose a parameterless Open or Toggle UFUNCTION
-	const FName FnName = bOneShot ? TEXT("Open") : TEXT("Toggle");
-	if (UFunction* Fn = Target->FindFunction(FnName))
-	{
-		if (Fn->NumParms == 0)
-		{
-			Target->ProcessEvent(Fn, nullptr);
+			UE_LOG(LogTemp, Warning, TEXT("%s can't move %s: it has none of the functions a switch knows"),
+				*GetName(), *Action.Target->GetName());
 		}
 	}
+	UpdateVisual();
 	return true;
+}
+
+void ALevelDesignSwitch::OnStepIn(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp,
+	int32 BodyIndex, bool bFromSweep, const FHitResult& Hit)
+{
+	if (Cast<APawn>(Other))
+	{
+		bWaiting = true;
+		SetActorTickEnabled(true);
+	}
+}
+
+void ALevelDesignSwitch::OnStepOut(UPrimitiveComponent* Overlapped, AActor* Other, UPrimitiveComponent* OtherComp,
+	int32 BodyIndex)
+{
+	if (Cast<APawn>(Other))
+	{
+		bWaiting = false;
+		SetActorTickEnabled(false);
+	}
+}
+
+void ALevelDesignSwitch::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	// Its needs can be met while someone is still standing on it.
+	if (bWaiting && Activate())
+	{
+		bWaiting = false;
+		SetActorTickEnabled(false);
+	}
 }

@@ -3,6 +3,7 @@ import { addSwitches } from "./switches.ts";
 import { runInThisContext } from "node:vm";
 import { expect, test } from "vite-plus/test";
 import { exportAreaHtml } from "./exportHtml.ts";
+import { rules } from "./wiring.ts";
 import { DEFAULT_PLAYER, type Area, type Bounds, type Interactive, type Vec3 } from "./types.ts";
 import { practiceWalk, stepWalker, usableFrom, type Walker } from "./walker.ts";
 
@@ -91,8 +92,9 @@ test("area.walk: a switch works in view and within reach, once, and not through 
       feet,
       eye,
       facing,
-      [{ ...lift, opens: undefined }, lever],
-      new Set(opened),
+      [{ ...lift, opens: undefined }, lever].filter(
+        (i) => i.kind === "lift" || rules.changes(i, new Set(opened)),
+      ),
       solids,
     );
   };
@@ -114,7 +116,7 @@ test("area.walk: a floor lever can be used at handle height and returns to its s
     opens: "gate",
   };
   const scene = new THREE.Scene();
-  const update = addSwitches(THREE, scene, [lever]);
+  const update = addSwitches(THREE, scene, [lever], rules);
   const handle = scene.children[1];
   const eye: Vec3 = [0, 1.7, 0];
   const aim = handle.position
@@ -122,7 +124,7 @@ test("area.walk: a floor lever can be used at handle height and returns to its s
     .sub(new THREE.Vector3(...eye))
     .normalize()
     .toArray();
-  expect(usableFrom([0, 0, 0], eye, aim, [lever], new Set(), [])?.inter).toBe(lever);
+  expect(usableFrom([0, 0, 0], eye, aim, [lever], [])?.inter).toBe(lever);
   update(new Set());
   const rest = handle.rotation.z;
   update(new Set(["gate"]));

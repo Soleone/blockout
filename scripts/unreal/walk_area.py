@@ -160,8 +160,45 @@ def simulate_jump(world, start_x, start_y, start_foot_z, dx, dy, player, ignore)
     }
 
 
-def walk_segment(world, seg, player, ignore_actors, switches=()):
-    """Walks a single route segment using step-up, drop-down, and jump capsule sweeps."""
+def can_move(actor):
+    return hasattr(actor, "set_open_immediate") or hasattr(actor, "set_alpha_immediate")
+
+
+def is_open(actor):
+    return actor.is_open() if hasattr(actor, "is_open") else actor.is_sent_to_top()
+
+
+def set_open(actor, opened):
+    if hasattr(actor, "set_open_immediate"):
+        actor.set_open_immediate(opened)
+    else:
+        actor.set_alpha_immediate(float(opened))
+
+
+def needs_met(inter, by_label):
+    return all(is_open(by_label[n["target"]]) == (n["is"] == "open") for n in inter["needs"])
+
+
+def after_actions(inter, state):
+    """Which targets are open once the switch has done everything it does."""
+    state = dict(state)
+    for action in inter["actions"]:
+        target = action["target"]
+        state[target] = not state[target] if action["to"] == "toggle" else action["to"] == "open"
+    return state
+
+
+def within_use(inter, x, y, z):
+    ix, iy, iz = inter["at"]
+    radius, height = (inter["radiusCm"], 60) if inter["kind"] in ("plate", "zone") else (200, 220)
+    return math.hypot(x - ix, y - iy) <= radius and abs(z - iz) <= height
+
+
+def walk_segment(world, seg, player, ignore_actors, switches=None, by_label=None):
+    """
+    Walks a single route segment using step-up, drop-down, and jump capsule sweeps.
+    Uses each switch once, when the walk first comes within reach with its needs met, and takes it off the list.
+    """
     r = player["radiusCm"]
     hh = player["halfHeightCm"]
     max_step = player["maxStepCm"]
@@ -199,10 +236,12 @@ def walk_segment(world, seg, player, ignore_actors, switches=()):
         return {"ok": False, "kind": "walk", "distCm": round(total_xy, 1), "stepsUp": steps_up, "jumps": jumps, "drops": drops, "issues": issues}
 
     while traveled < total_xy - 1.0:
-        for switch, door in switches:
-            pos = switch.get_actor_location()
-            if not door.is_open() and math.hypot(cur_x - pos.x, cur_y - pos.y) <= 200 and abs(cur_z - pos.z) <= 220:
-                door.set_open_immediate(True)
+        for inter in list(switches or ()):
+            if within_use(inter, cur_x, cur_y, cur_z) and needs_met(inter, by_label):
+                before = {a["target"]: is_open(by_label[a["target"]]) for a in inter["actions"]}
+                for target, opened in after_actions(inter, before).items():
+                    set_open(by_label[target], opened)
+                switches.remove(inter)
         step_dist = min(STEP_INCREMENT_CM, total_xy - traveled)
         nx = cur_x + dx * step_dist
         ny = cur_y + dy * step_dist
@@ -404,49 +443,68 @@ def main():
             })
         interactives_check["lifts"] = lift_checks
 
-        # Switches & doors: verify wiring, activate switch, open door, walk through/across
+        # Switches: verify wiring and needs, activate, and check that a closed door blocks the way
         switch_checks = []
         verified = []
-        for inter in plan.get("interactives", []):
-            if inter["kind"] not in ("lever", "trigger"):
+        for inter in plan["interactives"]:
+            if not inter["actions"]:
                 continue
             sw = by_label.get(inter["id"])
-            target_id = inter.get("opens")
-            door = by_label.get(target_id) if target_id else None
-            if not sw or not hasattr(sw, "activate") or not door or not hasattr(door, "set_open_immediate"):
-                switch_checks.append({"id": inter["id"], "opens": target_id, "ok": False, "issue": "missing playable switch or door"})
+            linked = {link["target"]: by_label.get(link["target"]) for link in inter["actions"] + inter["needs"]}
+            if not hasattr(sw, "activate") or not all(can_move(actor) for actor in linked.values()):
+                switch_checks.extend({"id": inter["id"], "opens": action["target"], "ok": False,
+                                      "issue": "missing playable switch, door or lift"} for action in inter["actions"])
                 continue
-            wired = sw.get_editor_property("target_actor") == door
-            was_closed = not door.is_open()
-            # The closed mesh must actually block a player crossing its thin axis.
-            center, extent = door.get_actor_bounds(False)
-            dx, dy = (extent.x + r + 2, 0) if extent.x < extent.y else (0, extent.y + r + 2)
-            z = center.z - extent.z + hh + GROUND_SNAP_EPS
-            hit = cap_trace(world, (center.x - dx, center.y - dy, z),
-                            (center.x + dx, center.y + dy, z), r, hh, [])
-            blocked = bool(hit and hit["blocking"])
-            path = inter.get("bypass", [])
-            bypass = was_closed and len(path) >= 2 and all(
-                walk_segment(world, {"from": a, "to": b}, player, [])["ok"]
-                for a, b in zip(path, path[1:])
-            )
+            wired = [a.get_editor_property("target") for a in sw.get_editor_property("actions")] == [
+                linked[a["target"]] for a in inter["actions"]]
+            # Start where each action has something to do, with the needs met.
+            before = {a["target"]: a["to"] == "close" for a in inter["actions"]}
+            before.update({n["target"]: n["is"] == "open" for n in inter["needs"]})
+
+            def reset():
+                for target, opened in before.items():
+                    set_open(linked[target], opened)
+
+            waits = True
+            for need in inter["needs"]:
+                reset()
+                set_open(linked[need["target"]], need["is"] != "open")
+                waits = waits and not sw.activate()
+            reset()
             activated = bool(sw.activate())
-            now_open = bool(door.is_open())
-            ok = wired and was_closed and activated and now_open
-            if ok:
-                verified.append((sw, door))
-            door.set_open_immediate(False)
-            switch_checks.append({
-                "id": inter["id"],
-                "opens": target_id,
-                "wired": wired,
-                "wasClosed": was_closed,
-                "activated": activated,
-                "doorOpened": now_open,
-                "blockedWhenClosed": blocked,
-                "closedBypass": path if bypass else None,
-                "ok": ok and blocked and not (bypass and inter.get("secretGate")),
-            })
+            now = {target: is_open(linked[target]) for target in before}
+            works = wired and waits and activated and now == after_actions(inter, before)
+            if works:
+                verified.append(inter)
+            for target in before:
+                set_open(linked[target], False)
+            for action in inter["actions"]:
+                target = linked[action["target"]]
+                center, extent = target.get_actor_bounds(False)
+                blocked = None
+                # A floor or a lift is not in the way while closed. A door must block a player crossing its thin axis.
+                if action["to"] != "close" and hasattr(target, "is_open") and extent.z > min(extent.x, extent.y):
+                    dx, dy = (extent.x + r + 2, 0) if extent.x < extent.y else (0, extent.y + r + 2)
+                    z = center.z - extent.z + hh + GROUND_SNAP_EPS
+                    hit = cap_trace(world, (center.x - dx, center.y - dy, z),
+                                    (center.x + dx, center.y + dy, z), r, hh, [])
+                    blocked = bool(hit and hit["blocking"])
+                path = action.get("bypass", [])
+                bypass = len(path) >= 2 and all(
+                    walk_segment(world, {"from": a, "to": b}, player, [])["ok"]
+                    for a, b in zip(path, path[1:])
+                )
+                switch_checks.append({
+                    "id": inter["id"],
+                    "opens": action["target"],
+                    "wired": wired,
+                    "waitsForNeeds": waits,
+                    "activated": activated,
+                    "doorOpened": now[action["target"]],
+                    "blockedWhenClosed": blocked,
+                    "closedBypass": path if bypass else None,
+                    "ok": works and blocked is not False and not (bypass and action.get("secretGate")),
+                })
         interactives_check["switches"] = switch_checks
 
         # Climbable ladders: verify actor and top exit floor
@@ -478,16 +536,14 @@ def main():
         checks = {item["id"]: item for item in lift_checks + ladder_checks}
         lifts = {item["id"]: item for item in plan["interactives"] if item["kind"] == "lift"}
         for route in plan["routes"]:
-            for _, door in verified:
-                door.set_open_immediate(door.get_actor_label() in route["opened"])
-            usable = [(sw, door) for sw, door in verified if sw.get_actor_label() in route["uses"]]
-            for lid in lifts:
-                if checks.get(lid, {}).get("ok"):
-                    by_label[lid].set_alpha_immediate(0.0)
+            for target in {a["target"] for inter in verified for a in inter["actions"]} | set(lifts):
+                if can_move(by_label.get(target)):
+                    set_open(by_label[target], target in route["opened"])
+            usable = [inter for inter in verified if inter["id"] in route["uses"]]
             segments = []
             for index, seg in enumerate(route["segments"]):
                 if seg["kind"] == "walk":
-                    outcome = walk_segment(world, seg, player, [], usable)
+                    outcome = walk_segment(world, seg, player, [], usable, by_label)
                 else:
                     lid = seg["interactiveId"]
                     check = checks.get(lid, {})

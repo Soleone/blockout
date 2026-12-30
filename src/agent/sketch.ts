@@ -1,3 +1,4 @@
+import { movable, rules } from "../area/wiring.ts";
 import { z } from "zod";
 import { areaConnections, connectionErrors } from "../area/connections.ts";
 import { snapshot, compareReviews } from "../area/regression.ts";
@@ -37,6 +38,10 @@ const piece = z.discriminatedUnion("type", [
     surface: z.enum(["wall", "floor", "ceiling", "step", "support", "rail", "trim"]).optional(),
     bounds: bounds.optional(),
     states: z.strictObject({ closed: bounds, open: bounds }).optional(),
+    mechanism: z
+      .enum(["door", "portcullis", "drawbridge", "trapdoor", "crumbling-floor"])
+      .optional(),
+    seconds: n.min(0.1).max(30).optional(),
   }),
   z.strictObject({
     ...base,
@@ -162,9 +167,20 @@ const sketch = z.strictObject({
         label: name,
         action: name,
         at: point,
-        kind: z.enum(["lever", "lift", "trigger"]),
+        kind: z.enum(["lever", "lift", "trigger", "plate", "zone"]),
         place,
         opens: id.optional(),
+        does: z
+          .array(z.strictObject({ target: id, to: z.enum(["open", "close", "toggle"]) }))
+          .min(1)
+          .max(16)
+          .optional(),
+        needs: z
+          .array(z.strictObject({ target: id, is: z.enum(["open", "closed"]) }))
+          .min(1)
+          .max(16)
+          .optional(),
+        radius: size.min(0.3).max(20).optional(),
         to: point.optional(),
         atStop: id.optional(),
         tag,
@@ -255,14 +271,23 @@ export function parseSketch(input: unknown, areaId: string): Area {
     errors.push("Provide one main route");
   const stops = new Set(area.stops.map((s) => s.id));
   const doors = new Set(area.pieces.filter((p) => p.type === "box" && p.states).map((p) => p.id));
-  const switches = new Set(area.interactives.filter((i) => i.opens).map((i) => i.id));
+  const targets = movable(area);
+  const switches = new Set(
+    area.interactives.filter((i) => rules.actions(i).length).map((i) => i.id),
+  );
+  for (const piece of area.pieces) {
+    if (piece.type === "box" && !piece.states && (piece.mechanism || piece.seconds))
+      errors.push(piece.id + " has a mechanism but no states");
+  }
   for (const stop of area.stops) {
     if (stop.route && !area.routes.some((r) => r.id === stop.route))
       errors.push("Unknown route " + stop.route);
   }
   for (const item of area.interactives) {
-    if (item.opens && !doors.has(item.opens))
-      errors.push("Expected a box with states for " + item.opens);
+    for (const { target } of [...rules.actions(item), ...(item.needs ?? [])])
+      if (!targets.has(target)) errors.push("Expected a box with states for " + target);
+    if (item.kind === "lift" && (item.opens || item.does || item.needs))
+      errors.push(item.id + " is a lift, so it only moves itself. Let a switch do the rest");
     if (item.atStop && !stops.has(item.atStop)) errors.push("Unknown stop " + item.atStop);
   }
   for (const route of area.routes) {

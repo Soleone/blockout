@@ -20,7 +20,7 @@ class Reexport(unittest.TestCase):
     def test_switch_is_rewired(self):
         """unreal.reexport replaces a switch when its target changes."""
         manifest = dict(areaId="room", classes={}, playerStart=dict(label="start"), actors=[],
-                        doors=[dict(label="door")], switches=[dict(label="lever", opens="door")],
+                        doors=[dict(label="door")], switches=[dict(label="lever", actions=[dict(target="door", to="open")])],
                         lifts=[], ladders=[], stairs=[], lights=[])
         first = sources(manifest)
         manifest["doors"] = [dict(label="door", size=2)]

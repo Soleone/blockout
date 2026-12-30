@@ -1,5 +1,12 @@
 # Notes
 
+## Levers, doors and lifts, 2026-12-29
+
+Soleone wants one way to say what a lever, plate or other switch does, a bit like interactions in a Figma prototype, and the real pieces from the Interactives plugin that Supplydrop also uses. The same code must not be kept in two places.
+
+- A level says the logic: this switch opens, closes or toggles that piece, and what has to be so first. The list of what a switch can do stays short and fixed.
+- The pieces come from outside. In the browser they move as the plugin's do, through the shared `@soleone/interactives` library, which Supplydrop uses too. In Unreal a class map puts the plugin's Blueprints in, and Blockout's own simple doors stay for projects without the plugin.
+
 ## Three camera modes, 2026-12-29
 
 Soleone wants one group with three modes: **Top** (was From above), **Explore** (was Walk freely) and **Walk it**. Explore captures the mouse, so looking around needs no button held. Escape goes to Walk it.

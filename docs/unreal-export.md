@@ -50,9 +50,9 @@ Standing at The Sunken Bell's entrance facing east (`yaw = 0`, `+X`), left is `-
 ## What gets created
 
 - **Static pieces**: `StaticMeshActor` per static expanded box, with `BlockAll` collision, `STATIC` mobility, positive scale (`sizeCm / 100`), tinted greybox material instances in `/Game/LevelDesign/Materials/`, and labels named after each piece ID (`<id>` when single-box, `<id>_01`..`<id>_NN` in `<areaId>/pieces/<id>` when multi-box).
-- **Doors & drawbridges (`ALevelDesignDoor`)**: any stateful box (`states: { closed, open }`). Automatically detects 90° hinged drawbridges (rotating smoothly around the shared hinge edge without distortion) vs sliding doors (e.g. `secret-door`).
+- **Moving pieces (`ALevelDesignDoor`)**: any stateful box (`states: { closed, open }`), whatever its `mechanism`. Automatically detects 90° hinged drawbridges (rotating smoothly around the shared hinge edge without distortion) vs sliding doors (e.g. `secret-door`).
 - **Lifts (`ALevelDesignLift`)**: `320 × 320 × 40 cm` walkable platform (wide enough to bridge cleanly to `tower`'s upper landing at `z = 1.5`). Step onto the platform to ride automatically, or press `E` to call/send.
-- **Switches (`ALevelDesignSwitch`)**: levers (`drawbridge-lever`) and recessed triggers (`secret-brick`), wired directly to their target door actor. Press `E` nearby to activate.
+- **Switches (`ALevelDesignSwitch`)**: levers (`drawbridge-lever`), recessed triggers (`secret-brick`), plates and zones, wired to the actors in their `Actions` and `Needs`. Press `E` near a lever or trigger. Plates and zones work when a pawn steps in. A target can be of any class with `SetOpen(bool)`, `SetMoved(bool)`, `SendTo(float)`, `Open` and `Close`, or `TriggerCollapse` and `Mend`.
 - **Climbable ladders (`ALevelDesignLadder`)**: origin at bottom center with local `+X` facing the climbable side (`east=0°`, `south=90°`, `west=180°`, `north=-90°`). Press `E` near the ladder to climb with `W/S` and step off onto the upper landing.
 - **Playable character (`ALevelDesignGameMode` / `ALevelDesignCharacter`)**: set on the level's WorldSettings by default so pressing Play in a blank project (like TestGame) spawns a walking, jumping, interacting first-person character matching `DEFAULT_PLAYER` (`r=35 cm, h=190 cm, eye=175 cm, step=45 cm, walk=600 cm/s, jump=90 cm`).
 - **PlayerStart**: `<areaId>_start` at the first main-route point, raised 96 cm above the floor, facing the next route point.
@@ -60,7 +60,7 @@ Standing at The Sunken Bell's entrance facing east (`yaw = 0`, `+X`), left is `-
 
 ## Class mapping hook (`--classes`)
 
-Pass a JSON file mapping any semantic kind (`lift`, `door`, `drawbridge`, `lever`, `trigger`, `ladder`, `stairs`, `gameMode`) to a C++ class path (`/Script/Module.ClassName`), a Blueprint path (`/Game/...`), or `null` to disable an override. Optional `properties` map Unreal `UPROPERTY` names to literals or `"$field"` references from the manifest item:
+Pass a JSON file mapping any semantic kind (`lift`, `door`, `drawbridge`, `portcullis`, `trapdoor`, `crumbling-floor`, `lever`, `trigger`, `plate`, `zone`, `ladder`, `stairs`, `gameMode`) to a C++ class path (`/Script/Module.ClassName`), a Blueprint path (`/Game/...`), or `null` to disable an override. Optional `properties` map Unreal `UPROPERTY` names to literals or `"$field"` references from the manifest item. A name with a dot, such as `Motion.MoveSeconds`, sets a field of a struct. A mechanism without an entry of its own uses the one for `door`. A moving piece is placed at its closed middle or its hinge. `"placement": "base"` puts it at the middle of its sill, or of a floor's top, with local X leading through the opening:
 
 ```json
 {
@@ -102,9 +102,21 @@ Pass a JSON file mapping any semantic kind (`lift`, `door`, `drawbridge`, `lever
 
 When `stairs` is mapped, each `stairs` piece is emitted as a single parametric entry instead of individual step boxes.
 
+### The Interactives plugin
+
+`unreal/classes/interactives.json` maps portcullises, drawbridges, crumbling floors and lifts to the Interactives plugin. Turn the plugin on in the project and export to a fresh map:
+
+```bash
+pnpm export-unreal areas/sunken-bell.json --project /mnt/d/workspace/unreal/TestGame --classes unreal/classes/interactives.json --map /Game/LevelDesign/Lvl_Plugin
+```
+
+Switches, plain doors and trapdoors stay Blockout's own. `walk-unreal` can only move Blockout's own doors and lifts, so check walks on an export without the class map, and play the one with it.
+
 ## Installing `LevelDesignRuntime` in a blank project
 
-Copy `unreal/LevelDesignRuntime` into `<Project>/Plugins/LevelDesignRuntime` and build the editor target once. Projects that supply their own `--classes` mapping do not need `LevelDesignRuntime`.
+Copy `unreal/LevelDesignRuntime` into `<Project>/Plugins/LevelDesignRuntime` and build the editor target once. Projects that map every kind with `--classes` do not need `LevelDesignRuntime`.
+
+Switches exported before 2026-12-29 hold a single target, which the current plugin no longer reads. Export those maps again after updating it.
 
 ## Player-body walk verification
 
@@ -114,7 +126,7 @@ pnpm walk-unreal areas/sunken-bell.json --project /mnt/d/workspace/unreal/TestGa
 
 Boots the exported level headless in `UnrealEditor-Cmd.exe` via `-ExecCmds` (which initializes the Chaos physics scene, unlike `-run=pythonscript`) and walks every route segment and staircase (both ascending and descending) using real `SystemLibrary.capsule_trace_single` sweeps, `ImpactNormal.Z` walkable-floor checks, `StepUp` sweeps, and 60 Hz parabolic jump arcs.
 
-Before activating a switch the verifier sweeps a player capsule across the closed gate and tries the alternate path found by Blockout, if any. Blockout searches between the two faces of each full-height door on its sill floor, with all doors closed. A bypass fails the check if the door or switch is tagged secret or the door uses the secret material. Ordinary gate detours appear in design review because they can be intentional shortcuts. The search uses solid boxes and player clearance. It can miss tight turns, elevation changes, jumps, climbs and paths requiring other switches. Test those in play. Reports from before this check must be regenerated.
+Each switch is tried on its own: it must do nothing while one of its needs is not met, and leave every target as its actions say. Before a door is opened the verifier sweeps a player capsule across the closed gate and tries the alternate path found by Blockout, if any. Blockout searches between the two faces of each full-height door on its sill floor, with all doors closed. A bypass fails the check if the door or switch is tagged secret or the door uses the secret material. Ordinary gate detours appear in design review because they can be intentional shortcuts. The search uses solid boxes and player clearance. It can miss tight turns, elevation changes, jumps, climbs and paths requiring other switches. Test those in play. Reports from before this check must be regenerated.
 
 Each route starts with its `opened` doors open, every other door closed and lifts at their starting positions. It can only use the switches Blockout allows it. The verifier checks actual switch wiring and activation. During traversal it opens verified targets at the same proximity used by Blockout, then tests collision against the moved geometry. It checks both ladder exits and moves lifts to their destination before testing the next segment.
 

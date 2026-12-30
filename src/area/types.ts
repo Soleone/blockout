@@ -27,12 +27,19 @@ export interface Opening {
   bars?: number;
 }
 
-interface BoxPiece {
+/** What a box with states is. It decides how it looks and moves, and which Unreal class it becomes. */
+export type Mechanism = "door" | "portcullis" | "drawbridge" | "trapdoor" | "crumbling-floor";
+
+export interface BoxPiece {
   id: string;
   type: "box";
   bounds?: Bounds;
   surface?: "wall" | "floor" | "ceiling" | "step" | "support" | "rail" | "trim";
   states?: { closed: Bounds; open: Bounds };
+  /** Without it, a box that folds down is a drawbridge and any other a door. */
+  mechanism?: Mechanism;
+  /** How long it takes to open. A crumbling floor holds this long. */
+  seconds?: number;
   material?: Material;
   tag?: Tag;
 }
@@ -158,15 +165,28 @@ export type Piece = (
   | PropPiece
 ) & { place?: string };
 
+export interface Action {
+  /** A box with states, or a lift: open is its far end. */
+  target: string;
+  to: "open" | "close" | "toggle";
+}
+
 export interface Interactive {
   place?: string;
   id: string;
   label: string;
   action: string;
   at: Vec3;
-  kind: "lever" | "lift" | "trigger";
-  /** Piece id whose state switches from closed to open. */
+  /** The player uses a lever or trigger, steps on a plate and walks into a zone, which can't be seen. */
+  kind: "lever" | "lift" | "trigger" | "plate" | "zone";
+  /** Short for one action: open this piece. */
   opens?: string;
+  /** Everything else it does, in order. */
+  does?: Action[];
+  /** It does nothing until all of these are so. */
+  needs?: { target: string; is: "open" | "closed" }[];
+  /** How far a plate or zone reaches from its middle. */
+  radius?: number;
   /** Destination point for a lift. */
   to?: Vec3;
   /** Stop id at which this interactive is activated along the route. */
@@ -270,6 +290,8 @@ export interface ExpandedBox {
   tag?: Tag;
   /** If set, this box only exists when the piece is in this state. */
   state?: "closed" | "open";
+  /** What to draw and look through, where that is not the whole box: the bars of a portcullis. */
+  look?: Bounds[];
   /** True for non-walkable structural bars or thin details. */
   solid: boolean;
 }

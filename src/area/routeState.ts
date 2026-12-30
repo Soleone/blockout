@@ -1,7 +1,9 @@
+import { isAutomatic, opensOf, rules } from "./wiring.ts";
 import type { Area, Interactive, Route, Stop, Vec3 } from "./types.ts";
 
 /** How close a route must pass for its player to use a switch. */
 export function withinUse(pos: Vec3, inter: Interactive): boolean {
+  if (isAutomatic(inter)) return rules.stoodOn(inter, pos);
   return (
     Math.hypot(pos[0] - inter.at[0], pos[2] - inter.at[2]) <= 2 &&
     Math.abs(pos[1] - inter.at[1]) <= 2.2
@@ -9,21 +11,26 @@ export function withinUse(pos: Vec3, inter: Interactive): boolean {
 }
 
 export function isSecretSwitch(area: Area, inter: Interactive): boolean {
-  const door = area.pieces.find((p) => p.id === inter.opens);
+  const doors = opensOf(inter);
   return (
     inter.tag === "secret" ||
-    door?.tag === "secret" ||
-    (!!door && "material" in door && door.material === "secret")
+    area.pieces.some(
+      (p) =>
+        doors.includes(p.id) &&
+        (p.tag === "secret" || ("material" in p && p.material === "secret")),
+    )
   );
 }
 
 /**
  * Switches the player uses on a route. A main route never uses a secret by accident:
  * it has to work for a player who missed it, unless the route names the switch.
+ * Nobody can choose to miss a plate or zone they walk over.
  */
 export function usableSwitches(area: Area, route: Route): Interactive[] {
   return area.interactives.filter((inter) => {
-    if (!inter.opens) return false;
+    if (!rules.actions(inter).length) return false;
+    if (isAutomatic(inter)) return true;
     if (route.uses) return route.uses.includes(inter.id);
     return route.kind !== "main" || !isSecretSwitch(area, inter);
   });
@@ -33,12 +40,18 @@ export function usableSwitches(area: Area, route: Route): Interactive[] {
 export function openAtStop(area: Area, stop: Stop): Set<string> {
   const route = area.routes.find((r) => r.id === stop.route);
   const open = new Set(route?.opened);
-  if (!route?.uses) return open;
-  const walked = samplesUpTo(route, stop.at);
-  for (const inter of usableSwitches(area, route)) {
-    if (walked.some((pos) => withinUse(pos, inter))) open.add(inter.opens!);
-  }
+  if (!route) return open;
+  const switches = usableSwitches(area, route).filter((i) => route.uses || isAutomatic(i));
+  walkSwitches(samplesUpTo(route, stop.at), switches, open);
   return open;
+}
+
+/** Uses each switch once, the first time the walk comes within reach of it with its needs met. */
+function walkSwitches(walked: Vec3[], switches: Interactive[], open: Set<string>) {
+  const left = new Set(switches);
+  for (const pos of walked)
+    for (const inter of left)
+      if (withinUse(pos, inter) && rules.use(inter, open)) left.delete(inter);
 }
 
 /** Positions along the walk every 0.25 m, ending where it comes closest to a point. */

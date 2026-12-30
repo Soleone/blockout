@@ -1,0 +1,43 @@
+{
+  "portcullis": {
+    "class": "/Interactives/BP_Portcullis.BP_Portcullis_C",
+    "placement": "base",
+    "properties": {
+      "Width": "$widthCm",
+      "Height": "$heightCm",
+      "Thickness": "$thicknessCm",
+      "MoveSeconds": "$seconds",
+      "bHasLever": false
+    }
+  },
+  "drawbridge": {
+    "class": "/Interactives/BP_Drawbridge.BP_Drawbridge_C",
+    "placement": "base",
+    "properties": {
+      "Width": "$widthCm",
+      "Height": "$heightCm",
+      "Thickness": "$thicknessCm",
+      "MoveSeconds": "$seconds",
+      "bHasLever": false
+    }
+  },
+  "crumbling-floor": {
+    "class": "/Interactives/BP_CrumbleFloor.BP_CrumbleFloor_C",
+    "placement": "base",
+    "properties": {
+      "Length": "$widthCm",
+      "Width": "$thicknessCm",
+      "Thickness": "$heightCm",
+      "WarningDelay": "$seconds"
+    }
+  },
+  "lift": {
+    "class": "/Interactives/BP_Elevator.BP_Elevator_C",
+    "properties": {
+      "TopOffset": "$travelOffset",
+      "PlatformWidth": "$platformWidthCm",
+      "PlatformDepth": "$platformDepthCm",
+      "TravelSpeed": "$travelSpeedCmS"
+    }
+  }
+}

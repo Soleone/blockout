@@ -94,14 +94,37 @@ def apply_mapped_properties(actor, binding, item, spawned_by_id):
         if isinstance(raw_val, str) and raw_val.startswith("$"):
             field = raw_val[1:]
             if field == "targetActor":
-                val = spawned_by_id.get(item.get("opens"))
+                val = next((spawned_by_id.get(a["target"]) for a in item["actions"]), None)
             elif field in item:
                 val = item[field]
             else:
                 continue
         if isinstance(val, list) and len(val) == 3 and all(isinstance(x, (int, float)) for x in val):
             val = vec3(val)
-        actor.set_editor_property(to_ue_prop_name(prop_name), val)
+        # "Motion.MoveSeconds" is a field of a struct, which is read and written whole.
+        *outer, name = [to_ue_prop_name(part) for part in prop_name.split(".")]
+        if outer:
+            struct = actor.get_editor_property(outer[0])
+            struct.set_editor_property(name, val)
+            actor.set_editor_property(outer[0], struct)
+        else:
+            actor.set_editor_property(name, val)
+
+
+def switch_actions(items, spawned_by_id, move_key):
+    moves = {
+        "open": unreal.LevelDesignMove.OPEN,
+        "close": unreal.LevelDesignMove.CLOSE,
+        "closed": unreal.LevelDesignMove.CLOSE,
+        "toggle": unreal.LevelDesignMove.TOGGLE,
+    }
+    out = []
+    for item in items:
+        action = unreal.LevelDesignAction()
+        action.set_editor_property("target", spawned_by_id[item["target"]])
+        action.set_editor_property("move", moves[item[move_key]])
+        out.append(action)
+    return out
 
 
 def get_greybox_materials():
@@ -329,8 +352,12 @@ def main():
 
         if cls:
             loc = door["hingePivot"] if door["mode"] == "hinge" and door.get("hingePivot") else door["closedCenter"]
-            actor = actor_sub.spawn_actor_from_class(cls, vec3(loc), unreal.Rotator(0.0, 0.0, 0.0))
+            yaw = 0.0
+            if binding.get("placement") == "base":
+                loc, yaw = door["baseAt"], float(door["baseYaw"])
+            actor = actor_sub.spawn_actor_from_class(cls, vec3(loc), unreal.Rotator(0.0, 0.0, yaw))
             if is_builtin_class(cls_path, "LevelDesignDoor"):
+                actor.set_editor_property("move_duration", float(door["seconds"]))
                 is_hinge = door["mode"] == "hinge" and bool(door.get("hingePivot"))
                 actor.set_editor_property("hinge_mode", is_hinge)
                 actor.set_editor_property("closed_size", vec3(door["closedSize"]))
@@ -404,11 +431,12 @@ def main():
             if is_builtin_class(cls_path, "LevelDesignSwitch"):
                 actor.set_editor_property("prompt_label", sw.get("promptLabel", sw["label"]))
                 actor.set_editor_property("is_trigger", sw["kind"] == "trigger")
-                target = spawned_by_id.get(sw.get("opens"))
-                if target:
-                    actor.set_editor_property("target_actor", target)
-                if sw.get("opens"):
-                    actor.set_editor_property("target_actor_label", sw["opens"])
+                actor.set_editor_property("step_on", sw["kind"] in ("plate", "zone"))
+                actor.set_editor_property("invisible", sw["kind"] == "zone")
+                if "radiusCm" in sw:
+                    actor.set_editor_property("radius", float(sw["radiusCm"]))
+                actor.set_editor_property("actions", switch_actions(sw["actions"], spawned_by_id, "to"))
+                actor.set_editor_property("needs", switch_actions(sw["needs"], spawned_by_id, "is"))
                 if mat:
                     actor.set_editor_property("switch_material", mat)
                 actor.rebuild()

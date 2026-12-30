@@ -4,6 +4,7 @@ import { checkArea, locateOnRoute } from "./checks.ts";
 import { openAtStop } from "./routeState.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, PlayerSpec } from "./types.ts";
+import { stepWalker } from "./walker.ts";
 
 export interface ExportHtmlOptions {
   /** Module URL for three.js; defaults to CDN for standalone sharing. */
@@ -76,6 +77,8 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-top
 .npin{position:absolute;left:0;top:0;min-width:28px;height:24px;margin:-12px 0 0 -14px;padding:0 6px;border-radius:6px;border:2px solid var(--bg);background:var(--cut);color:var(--bg);font:700 11px/1 system-ui,sans-serif;cursor:pointer}
 .badge{position:absolute;left:0;top:0;margin:-10px 0 0 12px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:11px;font-weight:600;pointer-events:none;white-space:nowrap}
 .badge.secret{border-color:var(--secret);color:var(--secret)}
+#hint{position:absolute;inset:auto 0 12px;margin:auto;width:fit-content;max-width:94%;padding:4px 12px;background:var(--bg);font-size:14px;text-align:center;pointer-events:none}
+#hint:empty,body.shot #hint{display:none}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 .draft{display:none;flex-wrap:wrap;gap:8px;margin-top:10px;padding:8px;border:1px solid var(--line);align-items:center}
 .draft.on{display:flex}.draft input{flex:1 1 180px;min-height:38px;padding:0 10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line)}
@@ -104,8 +107,8 @@ body.shot #stage{height:100vh;border:0}
 </style></head><body>
 <header><h1>${escapeHtml(area.title)}</h1><p>${escapeHtml(area.brief)}</p></header>
 <main><div>
-<div id="stage" aria-label="3D sketch. Drag to turn or look around."></div>
-<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
+<div id="stage" aria-label="3D sketch. Drag to turn or look around."><div id="hint" role="status"></div></div>
+<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><button class="b" id="free" aria-pressed="false">Walk freely</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
 <form class="draft" id="draft"><span class="note-meta" id="draftMeta"></span><input id="draftText" type="text" placeholder="Type a note for this spot"><button class="b" type="submit">Save note</button><button class="b" type="button" id="draftCancel">Cancel</button></form>
 </div><aside><ol id="list"></ol>${exits ? `<div class="inter"><h2>Connections</h2><ul>${exits}</ul></div>` : ""}<div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
 <section><h2>Checked against the geometry</h2><dl id="checks"></dl></section>
@@ -192,6 +195,8 @@ for (const lt of area.lights) {
   const f = new T.Mesh(new T.SphereGeometry(0.16, 8, 6), new T.MeshBasicMaterial({ color: lt.color || '#ffd08a',toneMapped:false })); f.position.copy(pt.position); S.add(pt, f); emitters.push(f);
 }
 
+const stepWalker = ${stepWalker.toString()};
+// end walker
 const V = p => new T.Vector3(...p);
 const mainR = area.routes.find(r => r.kind === 'main') || area.routes[0];
 const pts = (mainR ? mainR.points : [[0,0,0]]).map(V), acc = [0];
@@ -240,10 +245,10 @@ function paint() {
   draw();
 }
 function draw() {
-  const w = el.clientWidth, h = el.clientHeight, eyeMode = mode === 'walk'; if (!w || !h) return;
+  const w = el.clientWidth, h = el.clientHeight, eyeMode = mode !== 'above'; if (!w || !h) return;
   R.setSize(w, h); cam.aspect = w / h;
-  const open = new Set(offWay ? stops.find(x => x.st === offWay).opened : (area.routes.find(r => r.kind === 'main') || {}).opened);
-  for (const inter of area.interactives) {
+  const open = mode === 'free' ? freeOpen : new Set(offWay ? stops.find(x => x.st === offWay).opened : (area.routes.find(r => r.kind === 'main') || {}).opened);
+  if (mode !== 'free') for (const inter of area.interactives) {
     if (inter.opens && inter.atStop) {
       const st = stops.find(x => x.st.id === inter.atStop);
       if (st && st.s !== null && !offWay && pos >= st.s - 0.1) open.add(inter.opens);
@@ -253,7 +258,12 @@ function draw() {
   near.forEach(o => o.visible = eyeMode);
   routeLines.forEach(r => r.l.visible = !eyeMode && (r.kind === 'main' || secrets));
   xr.forEach(o => o.visible = secrets && !eyeMode);
-  if (eyeMode) {
+  if (mode === 'free') {
+    cam.fov = w < h ? 86 : 70;
+    const [x, y, z] = body.feet;
+    cam.position.set(x, y + EYE, z);
+    cam.lookAt(cam.position.clone().add(facing()));
+  } else if (eyeMode) {
     cam.fov = w < h ? 86 : 70;
     const e = (offWay ? V(offWay.at) : spot(pos)).add(new T.Vector3(0, EYE, 0));
     let a = offWay ? V(offWay.look) : spot(pos + 4).add(new T.Vector3(0, EYE - 0.2, 0));
@@ -320,22 +330,84 @@ function pickSpot(cx, cy) {
   draftPick = {
     point: [r2(h.point.x), r2(h.point.y), r2(h.point.z)],
     pieceId: h.object.userData.pieceId || undefined,
-    camera: { mode, position: [r2(cam.position.x), r2(cam.position.y), r2(cam.position.z)], lookAt: mode === 'above' ? [r2(target.x), r2(target.y), r2(target.z)] : [r2(cam.position.x + dir.x * 8), r2(cam.position.y + dir.y * 8), r2(cam.position.z + dir.z * 8)] }
+    camera: { mode: mode === 'above' ? 'above' : 'walk', position: [r2(cam.position.x), r2(cam.position.y), r2(cam.position.z)], lookAt: mode === 'above' ? [r2(target.x), r2(target.y), r2(target.z)] : [r2(cam.position.x + dir.x * 8), r2(cam.position.y + dir.y * 8), r2(cam.position.z + dir.z * 8)] }
   };
   $('draftMeta').textContent = (draftPick.pieceId || 'Spot') + ' [' + draftPick.point.join(', ') + ']';
   $('draft').classList.add('on'); $('draftText').focus();
 }
 function mark(i) { sel = i; [...$('list').children].forEach((l, k) => l.classList.toggle('on', k === i)); pins.forEach((p, k) => p.classList.toggle('on', k === i)); }
 function pick(i) { mark(i); const entry = stops[i]; ly = lp = 0; offWay = entry.s === null ? entry.st : null; if (entry.s !== null) pos = entry.s; $('s').value = pos / total * 1000; setMode('walk'); }
-function setMode(m) { mode = m; $('above').setAttribute('aria-pressed', m === 'above'); $('walk').setAttribute('aria-pressed', m === 'walk'); ly = lp = 0; paint(); }
+function setMode(m) { mode = m; held.clear(); $('hint').textContent = ''; $('free').setAttribute('aria-pressed', m === 'free'); if (m !== 'free') document.exitPointerLock?.(); $('above').setAttribute('aria-pressed', m === 'above'); $('walk').setAttribute('aria-pressed', m === 'walk'); ly = lp = 0; paint(); }
 $('above').onclick = () => setMode('above'); $('walk').onclick = () => setMode('walk');
+
+// Walking freely, with the player's size, step and jump. Switches stay used after a return to the start.
+const START = mainR ? mainR.points[0] : [0, 0, 0], held = new Set(), freeOpen = new Set();
+const LOWEST = Math.min(...expanded.boxes.map(b => b.bounds[2]));
+const KEYS = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', Space: 'jump' };
+let body, freeYaw = 0, freePitch = 0, last = 0, note = '';
+function facing() { return new T.Vector3(Math.sin(freeYaw)*Math.cos(freePitch), Math.sin(freePitch), Math.cos(freeYaw)*Math.cos(freePitch)); }
+function toStart() {
+  body = { feet: [...START], rise: 0, grounded: false };
+  const look = area.stops[0]?.look ?? pts[1]?.toArray() ?? [0, 0, 1];
+  const d = V(look).sub(V(START)).sub(new T.Vector3(0, EYE, 0)).normalize();
+  freeYaw = Math.atan2(d.x, d.z); freePitch = Math.asin(d.y);
+}
+const isActive = b => b.state === undefined || (b.state === 'open') === freeOpen.has(b.pieceId);
+function inReach() {
+  const eye = cam.position, look = facing();
+  return area.interactives.flatMap(i => [i.at, ...(i.kind === 'lift' && i.to ? [i.to] : [])].map(at => ({ i, at }))).find(({ i, at }) => {
+    if (i.opens && freeOpen.has(i.opens)) return false;
+    if (i.kind === 'lift') return Math.hypot(at[0]-body.feet[0], at[1]-body.feet[1], at[2]-body.feet[2]) < 1.5;
+    const to = V(at).sub(eye), away = to.length();
+    if (away > 2.4 || to.normalize().dot(look) < 0.85) return false;
+    ray.set(eye, to);
+    const hit = ray.intersectObjects(shapes.filter(s => s.o.visible).map(s => s.m), false)[0];
+    return !hit || hit.distance > away - 0.4;
+  });
+}
+function use() {
+  const found = inReach(); if (!found) return;
+  const { i, at } = found;
+  if (i.opens) freeOpen.add(i.opens);
+  if (i.kind === 'lift' && i.to) body = { feet: [...(at === i.to ? i.at : i.to)], rise: 0, grounded: false };
+  note = i.action;
+}
+function frame(now) {
+  if (mode !== 'free') return;
+  const seconds = Math.min(0.05, (now - last) / 1000); last = now;
+  const f = held.has('w') - held.has('s'), side = held.has('d') - held.has('a'), n = Math.hypot(f, side) || 1;
+  const move = [(Math.sin(freeYaw)*f - Math.cos(freeYaw)*side) / n, (Math.cos(freeYaw)*f + Math.sin(freeYaw)*side) / n];
+  const solids = expanded.boxes.filter(b => b.solid && isActive(b)).map(b => b.bounds);
+  body = stepWalker(body, { move, jump: held.has('jump'), climb: f }, solids, expanded.ladders, report.player, seconds);
+  if (body.feet[1] < LOWEST - 15) { note = 'You fell out of the level near ' + body.feet[0].toFixed(1) + ', ' + body.feet[2].toFixed(1) + '. Back at the start.'; toStart(); }
+  draw();
+  const found = inReach();
+  $('hint').textContent = found ? 'E: ' + found.i.label : note || 'Click to look with the mouse · WASD move · Space jump · E use · N note · R back to the start, doors stay open · Esc release mouse';
+  requestAnimationFrame(frame);
+}
+$('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); setMode('free'); $('free').blur(); last = performance.now(); requestAnimationFrame(frame); };
+addEventListener('keydown', e => {
+  if (mode !== 'free' || e.target.closest?.('input') || e.ctrlKey || e.metaKey) return;
+  if (KEYS[e.code]) { held.add(KEYS[e.code]); note = ''; }
+  else if (e.repeat) return;
+  else if (e.code === 'KeyE') use();
+  else if (e.code === 'KeyR') { note = 'Back at the start. Doors stay as you left them.'; toStart(); }
+  else if (e.code === 'KeyN') { held.clear(); document.exitPointerLock?.(); const b = el.getBoundingClientRect(); pickSpot(b.left + b.width/2, b.top + b.height/2); }
+  else return;
+  e.preventDefault();
+});
+addEventListener('keyup', e => held.delete(KEYS[e.code]));
+addEventListener('blur', () => held.clear());
+function turn(dx, dy) { freeYaw -= dx*0.0025; freePitch = Math.max(-1.5, Math.min(1.5, freePitch - dy*0.0025)); }
+document.addEventListener('mousemove', e => { if (mode === 'free' && document.pointerLockElement === el) turn(e.movementX, e.movementY); });
+
 $('light').onclick = () => { isLit = !isLit; $('light').setAttribute('aria-pressed', isLit); paint(); };
 $('xray').onclick = () => { secrets = !secrets; $('xray').setAttribute('aria-pressed', secrets); draw(); };
 $('s').oninput = e => { offWay = null; pos = e.target.value / 1000 * total; ly = lp = 0; let n = 0; stops.forEach((x, i) => { if (x.s !== null && x.s <= pos + 0.5) n = i; }); mark(n); mode === 'walk' ? draw() : setMode('walk'); };
-el.onpointerdown = e => { if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; tap = { m: 0, b: e.button }; el.setPointerCapture(e.pointerId); };
-el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'walk') { ly -= dx*0.005; lp -= dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
-el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') pickSpot(e.clientX, e.clientY); };
-el.addEventListener('wheel', e => { if (mode === 'walk') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
+el.onpointerdown = e => { if (mode === 'free' && document.pointerLockElement === el) return; if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; tap = { m: 0, b: e.button }; el.setPointerCapture(e.pointerId); };
+el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'free') turn(dx * 2, dy * 2); else if (mode === 'walk') { ly -= dx*0.005; lp -= dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
+el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') if (mode === 'free') el.requestPointerLock?.()?.catch?.(() => {}); else pickSpot(e.clientX, e.clientY); };
+el.addEventListener('wheel', e => { if (mode !== 'above') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
 
 // Apply URL view or custom note camera parameters for headless screenshot capture
 const camParam = params.get('cam');

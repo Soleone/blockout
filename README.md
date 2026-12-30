@@ -43,7 +43,7 @@ pnpm check-area areas/sunken-bell.json --out /tmp/sunken-bell-shots
 
 Optional flags:
 
-- `--export-html <file.html>` saves a shareable single-file HTML sketch.
+- `--export-html <file.html>` saves a shareable single-file HTML sketch. **Walk freely** in it walks the level with the player's size and jump.
 - `--player '{"height":1.92,"walkSpeed":6,"maxStep":0.45,"maxJumpDist":5}'` overrides default player measurements.
 - `--no-shots` runs only the headless checks (takes < 1 s).
 

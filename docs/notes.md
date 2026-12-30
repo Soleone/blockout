@@ -107,7 +107,7 @@ Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concep
 - After Unreal, which is the source: the sketch or the level? Going back and forth is the hard part.
 - How do several areas and the shortcuts between them show up together?
 - Which model designs best for its price? Give the same brief to several and compare.
-- Free walking in the browser, with jumping and a controller?
+- Free walking with a controller, and inside the app? The exported page has it with keyboard and mouse.
 
 ## Review priorities, 2026-12-27
 
@@ -127,3 +127,7 @@ Soleone wants Blockout to work better with Supplydrop and BuildYard and to catch
 ## Design review, 2026-12-29
 
 Soleone wants route and discovery analysis, visual storytelling review and automatic checks for regressions between variants. Give the director concrete places to inspect and keep creative decisions in their hands.
+
+## Walking a level before Unreal, 2026-12-29
+
+Soleone asked for a walkable version of a level, not a camera on a route. An exported page has **Walk freely**: the game's body size, step and jump, closed doors that block, switches that open them, and a way back to the start with the doors left as they are. The player can also skip an ordinary switch, so checks now ask about that too, not only about secret ones.

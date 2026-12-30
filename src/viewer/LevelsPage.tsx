@@ -42,6 +42,8 @@ import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import type { StorySummary } from "@/story/types.ts";
 import { getBundledArea, listBundledAreas, loadAreaById } from "@/viewer/catalog.ts";
+import { NearbyHud } from "./NearbyHud.tsx";
+import type { Nearby } from "./nearby.ts";
 import { PieceEditor } from "./PieceEditor.tsx";
 import { RouteProfile } from "./RouteProfile.tsx";
 import type { Visit } from "./DesignReadout.tsx";
@@ -356,6 +358,8 @@ export function LevelsPage({
     progress: 0,
   });
 
+  const [nearby, setNearby] = useState<Nearby[]>([]);
+
   const mp = useMultiplayer();
   const {
     mode: mpMode,
@@ -518,6 +522,7 @@ export function LevelsPage({
         setDraftText("");
       },
       onClickDraft: handleClickDraft,
+      onNearby: setNearby,
       onSelectNote: handleSelectNoteById,
     });
     if (restore) {
@@ -1217,6 +1222,7 @@ export function LevelsPage({
                   className="ld-stage isolate size-full rounded-md border border-border"
                   aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
                 />
+                <NearbyHud area={area} notes={notes} nearby={nearby} />
                 <HotkeyTooltip
                   label={expanded ? "Back to the page" : "Fill the window"}
                   shortcut="m"
@@ -1271,7 +1277,7 @@ export function LevelsPage({
                         ? "Finish exploring"
                         : "Explore with the player's size and jump, from the selected stop"
                     }
-                    shortcut="f"
+                    shortcut={viewerState.onFoot ? "escape" : "f"}
                     side="top"
                   >
                     <Button

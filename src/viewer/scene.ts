@@ -31,6 +31,7 @@ import {
   scrubRoutePos,
   zoomOrbitDist,
 } from "./cameraMath.ts";
+import { findNearby, type Nearby } from "./nearby.ts";
 
 type ViewerMode = "above" | "walk";
 
@@ -112,6 +113,8 @@ interface ViewerCallbacks {
   onPing?: (point: Vec3, altKey: boolean) => boolean;
   onStop?: (stop: Stop) => void;
   onSelectNote?: (noteId: string) => void;
+  /** Stops and notes around the camera in Walk it and Explore. */
+  onNearby?: (nearby: Nearby[]) => void;
 }
 
 interface IndexedStop {
@@ -621,6 +624,26 @@ export function createAreaViewer(
   });
   container.append(draftPinEl);
 
+  let nearbyKey: string | undefined;
+  const updateNearby = (): Nearby[] => {
+    const { x, y, z } = camera.position;
+    const nearby =
+      mode === "walk" && !hidePins && callbacks.onNearby
+        ? findNearby(
+            [x, y, z],
+            eyeHeight,
+            area.stops.filter((stop) => showSecrets || stop.kind !== "secret"),
+            notesList,
+          )
+        : [];
+    const key = JSON.stringify(nearby);
+    if (key !== nearbyKey) {
+      nearbyKey = key;
+      callbacks.onNearby?.(nearby);
+    }
+    return nearby;
+  };
+
   let tourFrame: number | null = null;
   const notify = () => {
     callbacks.onStateChange?.({
@@ -820,13 +843,21 @@ export function createAreaViewer(
       }
     }
 
-    // Project stop pins
+    const nearbyStops = new Set(
+      updateNearby().flatMap((item) => (item.kind === "stop" ? [item.id] : [])),
+    );
+
+    // Project stop pins (walking shows only the ones nearby)
     indexedStops.forEach((entry, idx) => {
       const projected = v3(entry.stop.at)
         .add(new THREE.Vector3(0, 1, 0))
         .project(camera);
       const visible =
-        !hidePins && !eyeMode && projected.z < 1 && (showSecrets || entry.stop.kind !== "secret");
+        projected.z >= -1 &&
+        projected.z < 1 &&
+        (eyeMode
+          ? nearbyStops.has(entry.stop.id)
+          : !hidePins && (showSecrets || entry.stop.kind !== "secret"));
       const pin = pinEls[idx];
       pin.style.display = visible ? "" : "none";
       pin.classList.toggle("ld-pin-on", idx === selectedStop);
@@ -1122,7 +1153,7 @@ export function createAreaViewer(
           (document.pointerLockElement === container ? "" : "Click to capture the mouse · ") +
             (trail.children.length
               ? "Follow the gold line · WASD move · Shift+R restart with doors closed · Esc leave"
-              : "WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc leave");
+              : "WASD move · Space jump · E use · N note there · F note here · R return · Shift+R reset doors · Esc leave");
       onFoot.frame = requestAnimationFrame(tick);
     };
     onFoot.frame = requestAnimationFrame(tick);
@@ -1769,6 +1800,30 @@ export function createAreaViewer(
     draw();
   }
 
+  const visibleMeshes = () =>
+    shapes.filter((s) => s.group.visible && s.mesh.visible).map((s) => s.mesh);
+  const pieceOf = (obj: THREE.Object3D): string | undefined =>
+    typeof obj.userData.pieceId === "string" ? obj.userData.pieceId : undefined;
+
+  const captureSpot = (at: THREE.Vector3, pieceId?: string) => {
+    renderer.render(scene, camera);
+    callbacks.onPickSpot?.({
+      point: [round(at.x), round(at.y), round(at.z)],
+      pieceId,
+      camera: getCurrentCamera(),
+      beforeImage: renderer.domElement.toDataURL("image/png"),
+    });
+  };
+
+  /** A note 1 m ahead of the eye, or on whatever stands closer than that. */
+  const noteAhead = () => {
+    const ahead = camera.getWorldDirection(new THREE.Vector3());
+    raycaster.set(camera.position, ahead);
+    const [hit] = raycaster.intersectObjects(visibleMeshes(), false);
+    if (hit?.distance < 1) captureSpot(hit.point, pieceOf(hit.object));
+    else captureSpot(camera.position.clone().add(ahead));
+  };
+
   const pickSpot = (clientX: number, clientY: number, altKey = false) => {
     if (!callbacks.onPickSpot && !callbacks.onPiece && !callbacks.onPing) return;
     const rect = renderer.domElement.getBoundingClientRect();
@@ -1776,10 +1831,7 @@ export function createAreaViewer(
     const ndcX = ((clientX - rect.left) / rect.width) * 2 - 1;
     const ndcY = -((clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(new THREE.Vector2(ndcX, ndcY), camera);
-    const visibleMeshes = shapes
-      .filter((s) => s.group.visible && s.mesh.visible)
-      .map((s) => s.mesh);
-    const targets: THREE.Object3D[] = visibleMeshes;
+    const targets: THREE.Object3D[] = visibleMeshes();
     if (callbacks.onPiece) {
       raycaster.params.Line.threshold = 0.16;
       for (const obj of scene.children) if (obj.visible && obj.userData.pieceId) targets.push(obj);
@@ -1789,22 +1841,13 @@ export function createAreaViewer(
 
     const hit = hits[0];
     const point: Vec3 = [round(hit.point.x), round(hit.point.y), round(hit.point.z)];
-    const pieceId =
-      typeof hit.object.userData.pieceId === "string" ? hit.object.userData.pieceId : undefined;
+    const pieceId = pieceOf(hit.object);
     if (callbacks.onPiece) {
       callbacks.onPiece(pieceId, point, hit.object.userData.bounds);
       return;
     }
     if (callbacks.onPing?.(point, altKey)) return;
-    if (!callbacks.onPickSpot) return;
-    renderer.render(scene, camera);
-    const beforeImage = renderer.domElement.toDataURL("image/png");
-    callbacks.onPickSpot({
-      point,
-      pieceId,
-      camera: getCurrentCamera(),
-      beforeImage,
-    });
+    captureSpot(hit.point, pieceId);
   };
 
   // Pointer, wheel & keyboard interactions
@@ -1992,7 +2035,7 @@ export function createAreaViewer(
     releasedForNote = false;
   };
 
-  const FOOT_KEYS = /^(Key[WASDERNCV]|Arrow(Up|Down|Left|Right)|Space|Escape)$/;
+  const FOOT_KEYS = /^(Key[WASDERNFCV]|Arrow(Up|Down|Left|Right)|Space|Escape)$/;
   // Runs before the app's shortcuts, which use some of the same keys.
   const onFootKeyDown = (e: KeyboardEvent) => {
     if (!onFoot || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
@@ -2023,10 +2066,11 @@ export function createAreaViewer(
           ? "Back at the start. All doors closed."
           : "Back at the start. Doors stay as you left them.",
       );
-    } else if (e.code === "KeyN") {
+    } else if (e.code === "KeyN" || e.code === "KeyF") {
       footKeys.clear();
       releasedForNote = document.pointerLockElement === container;
       document.exitPointerLock();
+      if (e.code === "KeyF") return noteAhead();
       const rect = container.getBoundingClientRect();
       pickSpot(rect.left + rect.width / 2, rect.top + rect.height / 2);
     } else {

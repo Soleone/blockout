@@ -162,3 +162,9 @@ Also open: storyboard beats pointing to places on the map, and reading places fr
 ## Redo, 2026-12-29
 
 Soleone wants redo wherever there is undo, after pressing Undo too often and losing the whole world map.
+
+## Stops and notes while walking, 2026-12-29
+
+Soleone wants stops and notes better linked to Walk it and Explore: they show on screen when you come near, and open when you are very close. In Explore, F leaves a note 1 m in front of where you look.
+
+The distances (8 m to show, 2 m to open) are a first guess, not decided.

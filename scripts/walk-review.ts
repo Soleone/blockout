@@ -4,6 +4,8 @@ import type { Area, PlayerSpec } from "../src/area/types.ts";
 import { walkInput } from "../src/area/walkEvidence.ts";
 import { resolveAppPaths } from "../src/workspace/paths.ts";
 import { workspaceStore } from "../src/workspace/store.ts";
+import { levelOfVariant, promisesFor } from "../src/world/promises.ts";
+import { worldStore } from "../src/world/store.ts";
 import { gamePlayer } from "../src/workspace/types.ts";
 import { readBuildyard } from "../src/workspace/buildyard.ts";
 
@@ -27,6 +29,18 @@ export function gameOf(areaPath: string): string | undefined {
   return workspaceStore(paths.dataDir)
     .configuredGames()
     .find((g) => g.levels.some((l) => l.variants.some((v) => v.id === id)))?.id;
+}
+
+/** What the world map asks of a saved draft, or nothing when no level of the game lists it. */
+export function mapPromises(gameId: string, areaId: string) {
+  const paths = resolveAppPaths();
+  const games = workspaceStore(paths.dataDir).configuredGames();
+  const level = levelOfVariant(
+    games.find(({ id }) => id === gameId),
+    areaId,
+  );
+  if (!level) return;
+  return promisesFor(worldStore(paths.worldsDir, () => games).read(gameId).world, level);
 }
 
 export function walkRevision(area: Area, player?: Partial<PlayerSpec>) {

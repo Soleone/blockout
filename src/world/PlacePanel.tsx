@@ -11,7 +11,16 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import type { Game } from "@/workspace/types.ts";
-import { type Link, LINK_KINDS, type Place, type World, type WorldChange } from "./types.ts";
+import { flipped, suggestedOpening } from "./promises.ts";
+import {
+  COMPASS,
+  type Link,
+  LINK_KINDS,
+  type Opening,
+  type Place,
+  type World,
+  type WorldChange,
+} from "./types.ts";
 import { isDirected, linkName } from "./WorldMap.tsx";
 
 const NO_LEVEL = "none";
@@ -37,16 +46,18 @@ function directionText(link: Link, titleOf: (id: string) => string) {
 function LinkRow({
   link,
   place,
-  titleOf,
+  places,
   disabled,
   onChange,
 }: {
   link: Link;
   place: Place;
-  titleOf: (id: string) => string;
+  places: Place[];
   disabled: boolean;
   onChange: (change: WorldChange) => void;
 }) {
+  const placeOf = (id: string) => places.find((each) => each.id === id)!;
+  const titleOf = (id: string) => placeOf(id).title;
   const other = titleOf(link.from === place.id ? link.to : link.from);
   return (
     <li className="space-y-1.5 border-t border-border pt-3">
@@ -93,13 +104,42 @@ function LinkRow({
             variant="ghost"
             size="sm"
             disabled={disabled}
-            onClick={() => onChange({ links: [{ id: link.id, from: link.to, to: link.from }] })}
+            onClick={() => onChange({ links: [flipped(link)] })}
           >
             <ArrowLeftRight data-icon="inline-start" />
             Flip
           </Button>
         </div>
       ) : null}
+      {link.opening ? (
+        <OpeningFields
+          opening={link.opening}
+          from={titleOf(link.from)}
+          disabled={disabled}
+          onChange={(opening) => onChange({ links: [{ id: link.id, opening }] })}
+        />
+      ) : (
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+          No opening yet, so levels don't have to fit it.
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() =>
+              onChange({
+                links: [
+                  {
+                    id: link.id,
+                    opening: suggestedOpening(placeOf(link.from), placeOf(link.to)),
+                  },
+                ],
+              })
+            }
+          >
+            Set opening
+          </Button>
+        </div>
+      )}
     </li>
   );
 }
@@ -142,6 +182,77 @@ function Measure({
   );
 }
 
+const compassNames = { north: "North", east: "East", south: "South", west: "West" };
+const spotLabels = ["X", "Floor height", "Z"];
+
+/** The doorway or window both levels have to share, in world metres. */
+function OpeningFields({
+  opening,
+  from,
+  disabled,
+  onChange,
+}: {
+  opening: Opening;
+  from: string;
+  disabled: boolean;
+  onChange: (opening: Opening | null) => void;
+}) {
+  return (
+    <fieldset className="space-y-2">
+      <legend className="flex w-full items-center justify-between text-xs">
+        Opening in world metres
+        <Button variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(null)}>
+          Clear
+        </Button>
+      </legend>
+      <div className="grid grid-cols-3 gap-2">
+        {spotLabels.map((label, axis) => (
+          <Measure
+            key={`${label}-${opening.at[axis]}`}
+            label={label}
+            value={opening.at[axis]}
+            disabled={disabled}
+            onSave={(next) => {
+              const at: Opening["at"] = [...opening.at];
+              at[axis] = next;
+              onChange({ ...opening, at });
+            }}
+          />
+        ))}
+        {(["width", "height"] as const).map((field) => (
+          <Measure
+            key={`${field}-${opening[field]}`}
+            label={field === "width" ? "Width" : "Height"}
+            value={opening[field]}
+            min={0.1}
+            disabled={disabled}
+            onSave={(next) => onChange({ ...opening, [field]: next })}
+          />
+        ))}
+        <div className="space-y-1 text-xs text-muted-foreground">
+          Facing
+          <Select
+            value={opening.out}
+            disabled={disabled}
+            onValueChange={(out) => out && onChange({ ...opening, out })}
+          >
+            <SelectTrigger className="w-full" aria-label={`Facing when leaving ${from}`}>
+              <SelectValue>{compassNames[opening.out]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {COMPASS.map((out) => (
+                <SelectItem key={out} value={out}>
+                  {compassNames[out]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
 /** Everything about the selected place: what it is, which level builds it, and its links. */
 export function PlacePanel({
   world,
@@ -160,7 +271,6 @@ export function PlacePanel({
   onStartLink: () => void;
   onOpenLevel: (levelId: string) => void;
 }) {
-  const titleOf = (id: string) => world.places.find((each) => each.id === id)!.title;
   const links = world.links.filter(({ from, to }) => from === place.id || to === place.id);
   const level = game.levels.find(({ id }) => id === place.level);
   const edit = (fields: Omit<NonNullable<WorldChange["places"]>[number], "id">) =>
@@ -259,7 +369,7 @@ export function PlacePanel({
                 key={link.id}
                 link={link}
                 place={place}
-                titleOf={titleOf}
+                places={world.places}
                 disabled={disabled}
                 onChange={onChange}
               />

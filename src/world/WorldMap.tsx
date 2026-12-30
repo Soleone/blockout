@@ -1,8 +1,16 @@
 import { useRef, useState } from "react";
 import { type PaletteSlot, slotFill } from "@/story/palette.ts";
-import { type Link, LINK_KINDS, type LinkKind, type Place, type World } from "./types.ts";
+import {
+  type Link,
+  LINK_KINDS,
+  type LinkKind,
+  type Place,
+  type World,
+  type WorldChange,
+} from "./types.ts";
 
 type Side = "above" | "side";
+type Dragged = { place: Place; corner: boolean } | { link: Link };
 
 const WIDTH = 1000;
 const MAX_HEIGHT = 520;
@@ -38,12 +46,24 @@ function frameOf(places: Place[], side: Side) {
   return { left, right, top, height };
 }
 
+function shifted([x, y, z]: Place["at"], side: Side, dx: number, down: number): Place["at"] {
+  return side === "above" ? [x + dx, y, z + down] : [x + dx, y - down, z];
+}
+
+function changeOf(dragged: Dragged): WorldChange {
+  if ("link" in dragged) {
+    return { links: [{ id: dragged.link.id, opening: dragged.link.opening }] };
+  }
+  const { id, at, size } = dragged.place;
+  return { places: [{ id, at, size }] };
+}
+
 /** Moves a place, or pulls the corner opposite the one that stays put. */
-function dragged(place: Place, side: Side, corner: boolean, dx: number, down: number): Place {
+function movedPlace(place: Place, side: Side, corner: boolean, dx: number, down: number): Place {
   const [x, y, z] = place.at;
   const [w, h, d] = place.size;
   if (!corner) {
-    return { ...place, at: side === "above" ? [x + dx, y, z + down] : [x + dx, y - down, z] };
+    return { ...place, at: shifted(place.at, side, dx, down) };
   }
   const nextW = Math.max(1, w + dx);
   const nextX = x + (nextW - w) / 2;
@@ -54,14 +74,19 @@ function dragged(place: Place, side: Side, corner: boolean, dx: number, down: nu
   return { ...place, at: [nextX, y, z + (nextD - d) / 2], size: [nextW, h, nextD] };
 }
 
-/** Links between the same two places fan out so each stays visible. */
-function curveOf(link: Link, links: Link[], centre: (id: string) => [number, number]) {
+/** A link runs through its opening. Without one, links between the same places fan out. */
+function curveOf(
+  link: Link,
+  links: Link[],
+  centre: (id: string) => [number, number],
+  opening?: [number, number],
+) {
   const pair = (each: Link) => [each.from, each.to].sort().join(" ");
   const siblings = links.filter((each) => pair(each) === pair(link));
   const bend = (siblings.indexOf(link) - (siblings.length - 1) / 2) * 44;
   const [first, second] = [link.from, link.to].sort().map(centre);
   const length = Math.hypot(second[0] - first[0], second[1] - first[1]) || 1;
-  const middle = [
+  const middle = opening ?? [
     (first[0] + second[0]) / 2 - ((second[1] - first[1]) / length) * bend,
     (first[1] + second[1]) / 2 + ((second[0] - first[0]) / length) * bend,
   ];
@@ -110,15 +135,14 @@ export function WorldMap({
   selected?: string;
   editable: boolean;
   onSelect: (id?: string) => void;
-  onChange: (place: Place) => void;
+  onChange: (change: WorldChange) => void;
 }) {
   const svg = useRef<SVGSVGElement>(null);
   const [drag, setDrag] = useState<{
-    place: Place;
-    corner: boolean;
+    from: Dragged;
     startX: number;
     startY: number;
-    next: Place;
+    next: Dragged;
   }>();
 
   // Framed on the saved world, so the map doesn't rescale under the pointer.
@@ -137,7 +161,13 @@ export function WorldMap({
   ];
   const height = frame.height * scale;
 
-  const places = world.places.map((place) => (drag?.place.id === place.id ? drag.next : place));
+  const moving = drag?.next;
+  const places = world.places.map((place) =>
+    moving && "place" in moving && moving.place.id === place.id ? moving.place : place,
+  );
+  const links = world.links.map((link) =>
+    moving && "link" in moving && moving.link.id === link.id ? moving.link : link,
+  );
   const boxes = new Map(
     places.map((place) => {
       const rect = rectOf(place, side);
@@ -150,12 +180,12 @@ export function WorldMap({
     return [x + w / 2, y + h / 2];
   };
 
-  function start(event: React.PointerEvent, place: Place, corner: boolean) {
+  function start(event: React.PointerEvent, from: Dragged) {
     event.stopPropagation();
-    onSelect(place.id);
+    if ("place" in from) onSelect(from.place.id);
     if (!editable || event.button !== 0) return;
     svg.current!.setPointerCapture(event.pointerId);
-    setDrag({ place, corner, startX: event.clientX, startY: event.clientY, next: place });
+    setDrag({ from, startX: event.clientX, startY: event.clientY, next: from });
   }
 
   function move(event: React.PointerEvent) {
@@ -163,13 +193,21 @@ export function WorldMap({
     const metresPerPixel = 1 / (svg.current!.getScreenCTM()!.a * scale);
     const dx = Math.round((event.clientX - drag.startX) * metresPerPixel);
     const down = Math.round((event.clientY - drag.startY) * metresPerPixel);
-    setDrag({ ...drag, next: dragged(drag.place, side, drag.corner, dx, down) });
+    const { from } = drag;
+    if ("place" in from) {
+      const place = movedPlace(from.place, side, from.corner, dx, down);
+      setDrag({ ...drag, next: { ...from, place } });
+    } else {
+      const opening = from.link.opening!;
+      const at = shifted(opening.at, side, dx, down);
+      setDrag({ ...drag, next: { link: { ...from.link, opening: { ...opening, at } } } });
+    }
   }
 
   function finish() {
     if (!drag) return;
     setDrag(undefined);
-    if (JSON.stringify(drag.next) !== JSON.stringify(drag.place)) onChange(drag.next);
+    if (JSON.stringify(drag.next) !== JSON.stringify(drag.from)) onChange(changeOf(drag.next));
   }
 
   const gridStep = [5, 10, 25, 50, 100, 250, 500, 1000].find((step) => step * scale >= 40) ?? 2500;
@@ -224,7 +262,7 @@ export function WorldMap({
               tabIndex={0}
               aria-label={place.title}
               aria-pressed={active}
-              onPointerDown={(event) => start(event, place, false)}
+              onPointerDown={(event) => start(event, { place, corner: false })}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
                   event.preventDefault();
@@ -235,8 +273,11 @@ export function WorldMap({
             />
           );
         })}
-        {world.links.map((link) => {
-          const { path, middle, angle } = curveOf(link, world.links, centre);
+        {links.map((link) => {
+          const { opening } = link;
+          const spot =
+            opening && toPage(opening.at[0], side === "above" ? opening.at[2] : -opening.at[1]);
+          const { path, middle, angle } = curveOf(link, links, centre, spot);
           const { slot, line } = linkLook[link.kind];
           const colour = slotFill(slot);
           return (
@@ -250,11 +291,25 @@ export function WorldMap({
                 const [x, y] = centre(id);
                 return <circle key={id} cx={x} cy={y} r={4} fill={colour} />;
               })}
+              {spot ? (
+                <rect
+                  x={spot[0] - 8}
+                  y={spot[1] - 8}
+                  width={16}
+                  height={16}
+                  rx={3}
+                  stroke={colour}
+                  onPointerDown={(event) => start(event, { link })}
+                  className={`fill-card [stroke-width:3] ${editable ? "pointer-events-auto cursor-move" : ""}`}
+                >
+                  <title>Opening</title>
+                </rect>
+              ) : null}
               {isDirected(link.kind) ? (
                 <path
                   d="M-8,-8 L9,0 L-8,8 Z"
                   fill={colour}
-                  transform={`translate(${middle.join(",")}) rotate(${angle})`}
+                  transform={`translate(${middle.join(",")}) rotate(${angle})${spot ? " scale(0.6)" : ""}`}
                 />
               ) : null}
               {link.label ? (
@@ -295,7 +350,7 @@ export function WorldMap({
                 width={14}
                 height={14}
                 rx={3}
-                onPointerDown={(event) => start(event, place, true)}
+                onPointerDown={(event) => start(event, { place, corner: true })}
                 className={`fill-primary ${side === "above" ? "cursor-nwse-resize" : "cursor-nesw-resize"}`}
               >
                 <title>Drag to resize</title>

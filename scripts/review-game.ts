@@ -6,6 +6,7 @@ import { DEFAULT_PLAYER, type Area, type PlayerSpec } from "../src/area/types.ts
 import { resolveAppPaths } from "../src/workspace/paths.ts";
 import { workspaceStore } from "../src/workspace/store.ts";
 import { gamePlayer } from "../src/workspace/types.ts";
+import { mapPromises } from "./walk-review.ts";
 import { compileVariant, inspectProject } from "./project-review.ts";
 
 const { values, positionals } = parseArgs({
@@ -36,7 +37,7 @@ function load(id: string) {
   const path = join(paths.areasDir, id + ".json");
   const area = JSON.parse(readFileSync(path, "utf8")) as Area;
   if (area.id !== id) throw new Error("Area ID mismatch");
-  return { path, ...snapshot(area, player) };
+  return { path, ...snapshot(area, player, mapPromises(game!.id, id)) };
 }
 const levels =
   values.against === undefined

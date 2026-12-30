@@ -49,6 +49,7 @@ function makeHarness(gameId = "game-2") {
   const notesByLevel = new Map<string, NotesFile>();
   const areas = new Map<string, typeof sampleArea>([["sunken-bell", sampleArea]]);
   const heard: StoryEvent[] = [];
+  const worlds = worldStore(join(root, "worlds"), () => workspace.listGames());
 
   const tools = storyTools({
     stories,
@@ -56,6 +57,7 @@ function makeHarness(gameId = "game-2") {
     onCreateStoryboard: (g, storyId) => {
       if (g) workspace.addStoryToGame(g, storyId);
     },
+    worldOf: (id) => worlds.read(id).world,
     view: () => ({ page: "levels", game: gameId, level: "sunken-bell", variant: "sunken-bell" }),
     levels: {
       list: () => [...areas.values()].map(({ id, title }) => ({ id, title })),
@@ -103,7 +105,9 @@ function makeHarness(gameId = "game-2") {
     root,
     stories,
     workspace,
+    worlds,
     notesByLevel,
+    areas,
     heard,
     run,
     cleanup: () => rmSync(root, { recursive: true, force: true }),
@@ -114,8 +118,7 @@ describe("agent tools", () => {
   test("world.agent: changes the active game's map and tells open pages", async () => {
     const h = makeHarness();
     try {
-      const worlds = worldStore(join(h.root, "worlds"), () => h.workspace.listGames());
-      const change = worldTools(worlds, () => ({ page: "world", game: "game-2" })).find(
+      const change = worldTools(h.worlds, () => ({ page: "world", game: "game-2" })).find(
         ({ name }) => name === "change_world",
       )!;
       const heard: unknown[] = [];
@@ -124,9 +127,56 @@ describe("agent tools", () => {
         { places: [place] },
         { signal: new AbortController().signal, notify: (event) => heard.push(event) },
       );
-      expect(worlds.read("game-2").world.places).toEqual([place]);
-      expect(worlds.read("game-1").world.places).toEqual([]);
+      expect(h.worlds.read("game-2").world.places).toEqual([place]);
+      expect(h.worlds.read("game-1").world.places).toEqual([]);
       expect(heard).toEqual([{ type: "world-changed" }]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  test("world.fit: reading, checking and previewing a level all name the exit the map needs", async () => {
+    const h = makeHarness();
+    try {
+      const { id: _id, ...sketch } = sampleArea;
+      const kept = h.workspace.keepSketch("game-2", undefined, {
+        ...sampleArea,
+        id: "sunken-bell",
+      });
+      const spot = { at: [0, 0, 0], size: [60, 30, 60] };
+      h.worlds.change("game-2", {
+        places: [
+          { ...spot, id: "bell", title: "Bell", level: kept.levelId },
+          { ...spot, id: "sewer", title: "Sewer" },
+        ],
+        links: [
+          {
+            id: "grate",
+            kind: "path",
+            from: "bell",
+            to: "sewer",
+            opening: { at: [19, 4, 0], out: "east", width: 2, height: 3 },
+          },
+        ],
+      });
+      h.areas.set(kept.variantId, { ...sampleArea, id: kept.variantId });
+      const failing = [expect.objectContaining({ id: "world:grate", ok: false })];
+      expect(await h.run("get_level", { level: kept.variantId })).toMatchObject({
+        worldMapNeeds: [expect.stringContaining('exit "grate" at [19, 4, 0]')],
+      });
+      expect(await h.run("check_level", { level: kept.variantId })).toMatchObject({
+        issues: failing,
+      });
+      const ask = { game: "game-2", level: kept.levelId, sketch };
+      expect(await h.run("preview_level", ask)).toMatchObject({ issues: failing });
+      const exits = [{ id: "grate", at: [19, 4, 0], out: [1, 0], width: 2, height: 3 }];
+      const { issues } = (await h.run("preview_level", {
+        ...ask,
+        sketch: { ...sketch, exits },
+      })) as {
+        issues: { id: string; detail: string }[];
+      };
+      expect(issues.find(({ id }) => id === "world:grate")?.detail).not.toContain("no such exit");
     } finally {
       h.cleanup();
     }

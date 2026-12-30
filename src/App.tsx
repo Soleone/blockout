@@ -404,6 +404,7 @@ export function App() {
                   {previews.length > 0 && (
                     <Suspense fallback={<p>Loading sketches…</p>}>
                       <SketchReview
+                        changes={changes}
                         key={batch}
                         game={activeGame}
                         previews={previews.filter((p) => p.game === activeGame.id)}

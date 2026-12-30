@@ -2,6 +2,7 @@ import { z } from "zod";
 import { areaConnections, connectionErrors } from "../area/connections.ts";
 import { snapshot, compareReviews } from "../area/regression.ts";
 
+import type { LinkPromise } from "../area/promises.ts";
 import type { Area, PlayerSpec } from "../area/types.ts";
 
 const name = z.string().trim().min(1);
@@ -202,13 +203,18 @@ const sketch = z.strictObject({
     .optional(),
 });
 
-export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>, baseline?: Area) {
-  const current = snapshot(area, player);
+export function summarizeAreaChecks(
+  area: Area,
+  player?: Partial<PlayerSpec>,
+  baseline?: Area,
+  promises?: LinkPromise[],
+) {
+  const current = snapshot(area, player, promises);
   const { report, review } = current;
   const { profile } = report;
   return {
     issues: report.checks.filter((c) => !c.ok),
-    changes: baseline ? compareReviews(snapshot(baseline, player), current) : undefined,
+    changes: baseline ? compareReviews(snapshot(baseline, player, promises), current) : undefined,
     advisory: review.items.filter((item) => item.source === "candidate"),
     summary: profile && {
       branches: review.branches,
@@ -271,9 +277,14 @@ export function parseSketch(input: unknown, areaId: string): Area {
   return area;
 }
 
-export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>, baseline?: Area) {
+export function reviewSketch(
+  input: unknown,
+  player?: Partial<PlayerSpec>,
+  baseline?: Area,
+  promises?: LinkPromise[],
+) {
   const area = parseSketch(input, "preview");
-  return { area, ...summarizeAreaChecks(area, player, baseline) };
+  return { area, ...summarizeAreaChecks(area, player, baseline, promises) };
 }
 
 // Keep the model's output proportional to the change. Validate the assembled result below.

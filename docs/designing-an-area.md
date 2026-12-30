@@ -14,6 +14,8 @@ Write 3 to 5 plain sentences before placing a single box:
 
 Story comes first because it explains the geometry: why a bridge is raised, why a wall has a barred window with no door, why a drain shaft drops below the floor, or why a shortcut opens from the far side. If a room or secret has no reason to exist in the story, cut it or give it one.
 
+If the level builds a place on the game's world map, the map decides its exits and views. Register the draft as a variant of its level and run `pnpm check-area` once before drawing: each `World map` line gives an exit's `id`, spot, facing and size in the level's own metres. The level's `[0, 0, 0]` is the middle of the place's floor. Build all of them. When the design needs something else, propose the change to the map and wait for the director's yes.
+
 Make a short state table before drawing. Record what the player sees, what each action changes, what persists across a reset, and which exits work in each state.
 
 ## 2. Spatial graph: loop, height and secrets

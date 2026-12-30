@@ -4,18 +4,22 @@ import { Button } from "@/components/ui/button";
 import type { StoryEvent } from "@/story/types.ts";
 import { keepSketch } from "@/workspace/api.ts";
 import type { Game } from "@/workspace/types.ts";
+import { levelOfVariant } from "@/world/promises.ts";
+import { useWorld } from "@/world/useWorld.ts";
 import { CompareView } from "./CompareView.tsx";
 
 type Proposal = Extract<StoryEvent, { type: "sketch" }>;
 export function SketchReview({
   game,
   previews,
+  changes,
   onDiscard,
   onKeep,
   onApply,
 }: {
   game: Game;
   previews: Proposal[];
+  changes: number;
   onDiscard: (id: string) => void;
   onKeep: (id: string, result: Awaited<ReturnType<typeof keepSketch>>) => void;
   onApply: (id: string, sourceVariantId: string) => void;
@@ -25,6 +29,7 @@ export function SketchReview({
   const [error, setError] = useState("");
   const [destinations, setDestinations] = useState<Record<string, string>>({});
   const [collapsed, setCollapsed] = useState(false);
+  const { open } = useWorld(game.id, changes);
   const section = useRef<HTMLElement>(null);
   const latest = previews[0];
   useEffect(() => {
@@ -89,6 +94,11 @@ export function SketchReview({
           </p>
           <CompareView
             player={game.player}
+            world={open?.world}
+            levelOf={(id) => {
+              const p = previews.find(({ area }) => area.id === id);
+              return p ? destination(p) : levelOfVariant(game, id);
+            }}
             previews={previews.map((p) => p.area)}
             variants={variants}
             selectedIds={selectedIds}

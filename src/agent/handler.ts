@@ -154,6 +154,7 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
           const targetGame = gameId ?? workspace.listGames()[0]?.id;
           if (targetGame) workspace.addStoryToGame(targetGame, storyId);
         },
+        worldOf: (gameId) => worlds.read(gameId).world,
         view: () => ({
           ...view,
           player: gamePlayer(workspace.listGames().find((g) => g.id === view.game)?.player),

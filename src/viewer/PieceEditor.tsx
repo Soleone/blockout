@@ -3,6 +3,7 @@ import { Minus, Plus, Redo2, Undo2 } from "lucide-react";
 import type { NoteCamera } from "@/annotations/types.ts";
 import { stairMeasurements } from "@/area/expand.ts";
 import { checkArea } from "@/area/checks.ts";
+import type { LinkPromise } from "@/area/promises.ts";
 import type { Area, Bounds, Piece, Vec3 } from "@/area/types.ts";
 import { ConnectionsEditor } from "./ConnectionsPanel.tsx";
 import { Button } from "@/components/ui/button";
@@ -114,12 +115,14 @@ export function PieceEditor({
   source,
   game,
   levelId,
+  promises,
   onClose,
   onSave,
 }: {
   source: Area;
   game: Game;
   levelId: string;
+  promises?: LinkPromise[];
   onClose: () => void;
   onSave: (games: Game[], variantId: string) => void;
 }) {
@@ -150,8 +153,8 @@ export function PieceEditor({
   const pose = useRef<NoteCamera | null>(null);
   const displayed = original ? source : area;
   const failed = useMemo(
-    () => checkArea(area, gamePlayer(game.player)).checks.filter((c) => !c.ok),
-    [area, game.player],
+    () => checkArea(area, gamePlayer(game.player), promises).checks.filter((c) => !c.ok),
+    [area, game.player, promises],
   );
 
   function clearDraft() {

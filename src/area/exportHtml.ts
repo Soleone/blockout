@@ -4,6 +4,7 @@ import { MATERIAL_TINT, LIT_COLORS } from "./palette.ts";
 import { checkArea, locateOnRoute } from "./checks.ts";
 import { openAtStop } from "./routeState.ts";
 import { expandArea } from "./expand.ts";
+import type { LinkPromise } from "./promises.ts";
 import type { Area, PlayerSpec } from "./types.ts";
 import { practiceWalk, stepWalker, usableFrom } from "./walker.ts";
 
@@ -11,6 +12,7 @@ export interface ExportHtmlOptions {
   /** Module URL for three.js; defaults to CDN for standalone sharing. */
   threeModuleUrl?: string;
   player?: Partial<PlayerSpec>;
+  promises?: LinkPromise[];
 }
 
 function escapeHtml(text: string): string {
@@ -30,7 +32,7 @@ function safeJson(value: unknown): string {
  */
 export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): string {
   const expanded = expandArea(area);
-  const report = checkArea(area, options.player);
+  const report = checkArea(area, options.player, options.promises);
   const exits = connectionOverlay(area)
     .exits.map(
       (exit) =>

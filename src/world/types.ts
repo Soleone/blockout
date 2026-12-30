@@ -20,6 +20,19 @@ const place = z.strictObject({
 });
 export type Place = z.infer<typeof place>;
 
+export const COMPASS = ["north", "east", "south", "west"] as const;
+export type Compass = (typeof COMPASS)[number];
+
+const opening = z.strictObject({
+  /** Bottom centre in world metres. A drop falls from here. */
+  at: z.tuple([metres, metres, metres]),
+  /** Where the player faces when leaving `from`. North is -Z, east is +X. */
+  out: z.enum(COMPASS),
+  width: extent,
+  height: extent,
+});
+export type Opening = z.infer<typeof opening>;
+
 const link = z.strictObject({
   id: slug,
   /** A drop falls towards `to`, a shortcut is opened at `from`, and a view looks from `from`. */
@@ -27,6 +40,8 @@ const link = z.strictObject({
   from: slug,
   to: slug,
   label: z.string().optional(),
+  /** The doorway or window. Once it is set, the levels on the link have to have it. */
+  opening: opening.optional(),
 });
 export type Link = z.infer<typeof link>;
 
@@ -45,7 +60,11 @@ export const worldChange = z.strictObject({
       }),
     )
     .optional(),
-  links: z.array(link.partial().extend({ id: slug, label: z.string().nullish() })).optional(),
+  links: z
+    .array(
+      link.partial().extend({ id: slug, label: z.string().nullish(), opening: opening.nullish() }),
+    )
+    .optional(),
   removePlaces: z.array(slug).optional(),
   removeLinks: z.array(slug).optional(),
 });

@@ -12,6 +12,8 @@ import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { loadAreaById } from "@/viewer/catalog.ts";
 import { createAreaViewer, type AreaViewer, type ViewerState } from "@/viewer/scene.ts";
 import { CameraModeToggle, LightToggleButton } from "@/viewer/ViewerControls.tsx";
+import { promisesFor } from "@/world/promises.ts";
+import type { World } from "@/world/types.ts";
 import { gamePlayer, type Game, type LevelVariant } from "@/workspace/types.ts";
 
 interface SharedViewControls {
@@ -28,6 +30,8 @@ interface CompareCardProps {
   baseline?: Snapshot;
   publish?: (snapshot: Snapshot) => void;
   player?: Game["player"];
+  world?: World;
+  levelId?: string;
   preview?: Area;
   actions?: React.ReactNode;
   variant: LevelVariant;
@@ -43,6 +47,8 @@ function CompareCard({
   baseline,
   publish,
   player,
+  world,
+  levelId,
   preview,
   actions,
   variant,
@@ -93,7 +99,10 @@ function CompareCard({
     };
   }, [variant.id, preview, mpMode, fetchRemoteResource, syncVersion]);
 
-  const current = useMemo(() => (area ? snapshot(area, gamePlayer(player)) : null), [area, player]);
+  const current = useMemo(
+    () => (area ? snapshot(area, gamePlayer(player), world && promisesFor(world, levelId)) : null),
+    [area, player, world, levelId],
+  );
   const report = current?.report;
   useEffect(() => {
     if (current && publish) publish(current);
@@ -329,6 +338,9 @@ function CompareCard({
 }
 
 interface CompareViewProps {
+  world?: World;
+  /** The level group a variant belongs to, so it is held to that place on the map. */
+  levelOf: (variantId: string) => string | undefined;
   player?: Game["player"];
   previews?: Area[];
   actions?: (id: string) => React.ReactNode;
@@ -344,6 +356,8 @@ const MAX_COMPARE = 3;
 
 export function CompareView({
   player,
+  world,
+  levelOf,
   previews,
   actions,
   variants,
@@ -530,6 +544,8 @@ export function CompareView({
                   : undefined
               }
               player={player}
+              world={world}
+              levelId={levelOf(variant.id)}
               preview={previews?.find((p) => p.id === variant.id)}
               actions={actions?.(variant.id)}
               key={variant.id}

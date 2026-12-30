@@ -59,6 +59,8 @@ import {
   unpickLevelVariant,
   updateLevel,
 } from "@/workspace/api.ts";
+import { promisesFor } from "@/world/promises.ts";
+import { useWorld } from "@/world/useWorld.ts";
 import { gamePlayer, type AppRoute, type Game, type LevelGroup } from "@/workspace/types.ts";
 import { IndexCard, IndexGrid, IndexHeader, type IndexCardState } from "@/workspace/IndexCard.tsx";
 import { VariantMenu } from "@/workspace/VariantMenu.tsx";
@@ -309,6 +311,10 @@ export function LevelsPage({
     [game.levels, route.levelId],
   );
 
+  const { open: openWorld, failure: worldFailure } = useWorld(game.id, changes);
+  const world = openWorld?.world;
+  const promises = useMemo(() => world && promisesFor(world, level?.id), [world, level?.id]);
+
   const compareMode = Boolean(
     level && (route.compare || (!route.variantId && !level.picked && level.variants.length > 1)),
   );
@@ -454,8 +460,8 @@ export function LevelsPage({
   }, [area, notes, route.noteId]);
 
   const report = useMemo(
-    () => (area ? checkArea(area, gamePlayer(game.player)) : null),
-    [area, game.player],
+    () => (area ? checkArea(area, gamePlayer(game.player), promises) : null),
+    [area, game.player, promises],
   );
 
   // Keep viewer synced with notes and draft marker.
@@ -597,7 +603,7 @@ export function LevelsPage({
 
   const handleExportHtml = useCallback(() => {
     if (!area) return;
-    const html = exportAreaHtml(area, { player: gamePlayer(game.player) });
+    const html = exportAreaHtml(area, { player: gamePlayer(game.player), promises });
     const blob = new Blob([html], { type: "text/html;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -605,7 +611,7 @@ export function LevelsPage({
     a.download = `${area.id}.html`;
     a.click();
     URL.revokeObjectURL(url);
-  }, [area, game.player]);
+  }, [area, game.player, promises]);
 
   useHotkey({
     id: "viewer.mode",
@@ -996,6 +1002,7 @@ export function LevelsPage({
         source={area}
         game={game}
         levelId={level.id}
+        promises={promises}
         onClose={() => setEditing(false)}
         onSave={(games, variantId) => {
           onGamesChange(games);
@@ -1127,6 +1134,8 @@ export function LevelsPage({
       {compareMode && level ? (
         <CompareView
           player={game.player}
+          world={world}
+          levelOf={() => level.id}
           variants={level.variants}
           pickedId={level.picked}
           selectedIds={compareIds}
@@ -1453,6 +1462,11 @@ export function LevelsPage({
                 {report.player.maxStep} m step, {report.player.maxJumpDist} m jump
               </p>
             </div>
+            {worldFailure ? (
+              <p role="status" className="mt-2 text-sm text-muted-foreground">
+                Not checked against the world map: {worldFailure}
+              </p>
+            ) : null}
             <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2 lg:grid-cols-4">
               {report.checks.map((c) => (
                 <div key={c.id} className="border-t border-border py-2">

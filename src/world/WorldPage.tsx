@@ -1,14 +1,15 @@
 import { Plus, Undo2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useHotkey } from "@/hotkeys/HotkeysProvider.tsx";
 import { HotkeyTooltip } from "@/hotkeys/HotkeyTooltip.tsx";
 import { useMultiplayer } from "@/multiplayer/session.tsx";
 import { IndexHeader } from "@/workspace/IndexCard.tsx";
 import type { AppRoute, Game } from "@/workspace/types.ts";
-import { changeWorld, loadWorld, undoWorld } from "./api.ts";
+import { changeWorld, undoWorld } from "./api.ts";
 import { PlacePanel } from "./PlacePanel.tsx";
 import type { OpenWorld, World, WorldChange } from "./types.ts";
+import { useWorld } from "./useWorld.ts";
 import { WorldLegend, WorldMap } from "./WorldMap.tsx";
 
 function freeId(prefix: string, items: { id: string }[]): string {
@@ -39,37 +40,14 @@ export function WorldPage({
   changes: number;
   onNavigate: (route: AppRoute) => void;
 }) {
-  const [open, setOpen] = useState<OpenWorld>();
-  const [failure, setFailure] = useState<string>();
+  const { open, setOpen, failure, setFailure } = useWorld(game.id, changes);
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState<string>();
   /** The next place clicked gets linked to the selected one. */
   const [linking, setLinking] = useState(false);
-  const {
-    mode: mpMode,
-    myPermissions,
-    fetchRemoteResource,
-    sendMutation,
-    syncVersion,
-  } = useMultiplayer();
+  const { mode: mpMode, myPermissions, sendMutation } = useMultiplayer();
   const isGuest = mpMode === "guest";
   const canEdit = !isGuest || myPermissions.canEdit;
-
-  useEffect(() => {
-    let current = true;
-    const request = isGuest ? fetchRemoteResource<OpenWorld>("world", game.id) : loadWorld(game.id);
-    request.then(
-      (loaded) => {
-        if (!current) return;
-        setOpen(loaded);
-        setFailure(undefined);
-      },
-      (error: Error) => current && setFailure(error.message),
-    );
-    return () => {
-      current = false;
-    };
-  }, [game.id, changes, fetchRemoteResource, isGuest, syncVersion]);
 
   async function run(request: Promise<OpenWorld>) {
     setBusy(true);
@@ -193,7 +171,7 @@ export function WorldPage({
                 selected={selected}
                 editable={ready && !linking}
                 onSelect={select}
-                onChange={({ id, at, size }) => void change({ places: [{ id, at, size }] })}
+                onChange={(edit) => void change(edit)}
               />
             ))}
             <WorldLegend links={world.links} />

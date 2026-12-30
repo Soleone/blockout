@@ -5,7 +5,7 @@ import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { gameMeasurements, gameOf, walkRevision } from "./walk-review.ts";
+import { gameMeasurements, gameOf, mapPromises, walkRevision } from "./walk-review.ts";
 import { readWalk } from "../src/area/walkEvidence.ts";
 import { parseSketch } from "../src/agent/sketch.ts";
 import { snapshot } from "../src/area/regression.ts";
@@ -266,7 +266,8 @@ async function main() {
   const { id, ...sketch } = source;
   const area = parseSketch(sketch, id);
 
-  const { report, review } = snapshot(area, player);
+  const promises = game === undefined ? undefined : mapPromises(game, id);
+  const { report, review } = snapshot(area, player, promises);
   console.log(`\nArea: ${area.title} (${area.id})`);
   console.log(
     `Player (${game ?? (player ? "given" : "Blockout defaults")}): ${report.player.height} m tall, ${report.player.radius} m radius, ${report.player.walkSpeed} m/s, ${report.player.maxStep} m step, ${report.player.maxJumpDist} m jump\n`,
@@ -274,6 +275,9 @@ async function main() {
   for (const c of report.checks) {
     console.log(`  [${c.ok ? "PASS" : "FAIL"}] ${c.label}: ${c.detail}`);
   }
+
+  if (game !== undefined && !promises)
+    console.log("\nWorld map: not checked. Register this draft as a variant of a level first.");
 
   let ok = report.ok;
   const questions = review.items.filter((item) => item.source === "candidate");
@@ -305,7 +309,7 @@ async function main() {
   if (exportHtmlPath) {
     const dest = resolve(exportHtmlPath);
     mkdirSync(dirname(dest), { recursive: true });
-    writeFileSync(dest, exportAreaHtml(area, { player }), "utf8");
+    writeFileSync(dest, exportAreaHtml(area, { player, promises }), "utf8");
     console.log(`\nExported single-file HTML: ${dest}`);
   }
 

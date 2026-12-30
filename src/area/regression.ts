@@ -1,5 +1,6 @@
 import { checkArea, type CheckReport } from "./checks.ts";
 import { reviewArea } from "./review.ts";
+import type { LinkPromise } from "./promises.ts";
 import type { Area, PlayerSpec, Vec3 } from "./types.ts";
 
 export interface Snapshot {
@@ -8,8 +9,12 @@ export interface Snapshot {
   review: ReturnType<typeof reviewArea>;
 }
 
-export function snapshot(area: Area, player?: Partial<PlayerSpec>): Snapshot {
-  const report = checkArea(area, player);
+export function snapshot(
+  area: Area,
+  player?: Partial<PlayerSpec>,
+  promises?: LinkPromise[],
+): Snapshot {
+  const report = checkArea(area, player, promises);
   return { area, report, review: reviewArea(area, report) };
 }
 

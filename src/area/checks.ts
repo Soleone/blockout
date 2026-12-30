@@ -1,6 +1,7 @@
 import { gateBypasses } from "./gates.ts";
 import { openAtStop, usableSwitches, withinUse } from "./routeState.ts";
 import { connectionErrors, fitsAperture } from "./connections.ts";
+import { checkPromises, type LinkPromise } from "./promises.ts";
 import { expandArea, stairMeasurements } from "./expand.ts";
 import {
   DEFAULT_PLAYER,
@@ -15,7 +16,7 @@ import {
   type Vec3,
 } from "./types.ts";
 
-interface CheckResult {
+export interface CheckResult {
   id: string;
   category:
     | "sightline"
@@ -25,6 +26,7 @@ interface CheckResult {
     | "headroom"
     | "obstruction"
     | "overlap"
+    | "world"
     | "summary";
   label: string;
   target?: string | Vec3;
@@ -743,7 +745,11 @@ function checkCoplanarOverlaps(expanded: ExpandedArea): CheckResult {
   };
 }
 
-export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): CheckReport {
+export function checkArea(
+  area: Area,
+  playerOverrides?: Partial<PlayerSpec>,
+  promises: LinkPromise[] = [],
+): CheckReport {
   const player: PlayerSpec = { ...DEFAULT_PLAYER, ...playerOverrides };
   const expanded = expandArea(area);
   const pacing = checkPacing(area, expanded, player);
@@ -753,6 +759,7 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
     ...pacing.checks,
     ...traversal.checks,
     checkCoplanarOverlaps(expanded),
+    ...checkPromises(area, expanded, player, promises),
   ];
   const gatePaths: CheckReport["gatePaths"] = [];
   for (const [door, { path, secret }] of gateBypasses(area, expanded, player)) {

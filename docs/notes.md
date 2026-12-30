@@ -137,9 +137,10 @@ Soleone felt there was no real way to connect areas and build out a larger world
 
 Decided: each game gets a World map of rough places and the links between them, next to Storyboards and Levels. When a level and the map disagree, the map wins: a draft can propose a change to the map, and Soleone approves it.
 
-Proposed next, in this order:
+Decided next: the links are binding. Every variant of a level needs the exits and views the map promises, at the agreed spot and size.
 
-1. The links become rules for drafts: every variant of a level needs the exits and views the map promises, at the agreed spot and size.
-2. The locked variants stand together in 3D, with checks for exits that don't meet, overlaps, long empty walks and shortcuts that save nothing.
+How it works now, chosen while building it: a link binds once it has an opening, so rough links can stay rough. A level's [0, 0, 0] is the middle of its place's floor. A missing or wrong exit is a failed check, not a question a draft can answer away.
+
+Proposed next: the locked variants stand together in 3D, with checks for exits that don't meet, overlaps, long empty walks and shortcuts that save nothing.
 
 Also open: storyboard beats pointing to places on the map, and reading places from an existing Unreal level inside the app.

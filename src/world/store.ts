@@ -36,8 +36,13 @@ function checkReferences({ places, links }: World, game: Game): void {
     }
     if (from === to) throw new Error(`Link ${id} must join two different places`);
   }
+  const builders = new Map<string, string>();
   for (const { id, level } of places) {
-    if (level && !game.levels.some((each) => each.id === level)) {
+    if (!level) continue;
+    const other = builders.get(level);
+    if (other) throw new Error(`${level} already builds ${other}, so it can't build ${id} as well`);
+    builders.set(level, id);
+    if (!game.levels.some((each) => each.id === level)) {
       throw new Error(`${id} names a level that is not in this game: ${level}`);
     }
   }

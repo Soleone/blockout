@@ -47,6 +47,8 @@ test.each([
   ["a link to itself", { links: [{ id: "stairs", to: "hall" }] }],
   ["a new place without a size", { places: [{ id: "x", title: "X", at: [0, 0, 0] }] }],
   ["a level outside the game", { places: [{ id: "hall", level: "elsewhere" }] }],
+  ["a second place for one level", { places: [{ id: "hall", level: "cellar" }] }],
+  ["an opening without a size", { links: [{ id: "stairs", opening: { at: [0, 0, 0] } }] }],
   ["an empty box", { places: [{ id: "hall", size: [0, 6, 20] }] }],
 ])("world.check: refuses %s and saves nothing", (_what, change) => {
   const worlds = store();

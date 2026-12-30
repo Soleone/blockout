@@ -1,8 +1,8 @@
 import { runInThisContext } from "node:vm";
 import { expect, test } from "vite-plus/test";
 import { exportAreaHtml } from "./exportHtml.ts";
-import { DEFAULT_PLAYER, type Area, type Bounds } from "./types.ts";
-import { stepWalker, type Walker } from "./walker.ts";
+import { DEFAULT_PLAYER, type Area, type Bounds, type Interactive, type Vec3 } from "./types.ts";
+import { stepWalker, usableFrom, type Walker } from "./walker.ts";
 
 const floor: Bounds = [-20, 20, -1, 0, -20, 20];
 
@@ -37,6 +37,13 @@ test("area.walk: a jump is as high and as long as the game's player", () => {
   expect(hold([[-1, 1, -1, 0, -1, 1]], [1, 0], 2).feet[1]).toBeLessThan(-1);
 });
 
+test("area.walk: a frame stamped in the past does not sink the player into the floor", () => {
+  const start: Walker = { feet: [0, 0, 0], rise: 0, grounded: false };
+  const input = { move: [0, 0] as [number, number], jump: false, climb: 0 };
+  const late = stepWalker(start, input, [floor], [], DEFAULT_PLAYER, -0.02);
+  expect(stepWalker(late, input, [floor], [], DEFAULT_PLAYER, 1 / 60).feet[1]).toBe(0);
+});
+
 test("area.walk: an exported sketch carries a walker that runs on its own", () => {
   const area: Area = {
     id: "a",
@@ -64,4 +71,33 @@ test("area.walk: an exported sketch carries a walker that runs on its own", () =
   expect(embedded(start, input, [floor], [], DEFAULT_PLAYER, 0.1)).toEqual(
     stepWalker(start, input, [floor], [], DEFAULT_PLAYER, 0.1),
   );
+});
+
+test("area.walk: a switch works in view and within reach, once, and not through a wall", () => {
+  const lever: Interactive = {
+    id: "lever",
+    label: "Lever",
+    action: "Opens the gate",
+    kind: "lever",
+    at: [0, 1.5, 2],
+    opens: "gate",
+  };
+  const lift: Interactive = { ...lever, id: "lift", kind: "lift", at: [9, 0, 0], to: [9, 5, 0] };
+  const from = (feet: Vec3, facing: Vec3, solids: Bounds[] = [], opened: string[] = []) => {
+    const eye: Vec3 = [feet[0], feet[1] + 1.6, feet[2]];
+    return usableFrom(
+      feet,
+      eye,
+      facing,
+      [{ ...lift, opens: undefined }, lever],
+      new Set(opened),
+      solids,
+    );
+  };
+  expect(from([0, 0, 0], [0, 0, 1])?.inter.id).toBe("lever");
+  expect(from([0, 0, 0], [0, 0, -1])).toBeUndefined();
+  expect(from([0, 0, -2], [0, 0, 1])).toBeUndefined();
+  expect(from([0, 0, 0], [0, 0, 1], [[-1, 1, 0, 3, 1, 1.2]])).toBeUndefined();
+  expect(from([0, 0, 0], [0, 0, 1], [], ["gate"])).toBeUndefined();
+  expect(from([9, 5, 0.5], [0, 0, 1])?.at).toEqual([9, 5, 0]);
 });

@@ -1,4 +1,4 @@
-import type { Bounds, ExpandedLadder, PlayerSpec, Vec3 } from "./types.ts";
+import type { Bounds, ExpandedLadder, Interactive, PlayerSpec, Vec3 } from "./types.ts";
 
 export interface Walker {
   feet: Vec3;
@@ -17,8 +17,10 @@ export function stepWalker(
   solids: Bounds[],
   ladders: Pick<ExpandedLadder, "at" | "y">[],
   player: PlayerSpec,
-  seconds: number,
+  elapsed: number,
 ): Walker {
+  // The first animation frame can be stamped before the click that started the walk.
+  const seconds = Math.min(0.05, Math.max(0, elapsed));
   const r = player.radius;
   const airTime = player.maxJumpDist / player.walkSpeed;
   const gravity = (8 * player.maxJumpHeight) / airTime ** 2;
@@ -81,4 +83,42 @@ export function stepWalker(
   }
   feet[1] = to;
   return { feet, rise, grounded };
+}
+
+/**
+ * The switch or lift end the player can use: lifts from beside them, everything else within
+ * arm's reach, in view and not behind a wall. Embedded in exported sketches like stepWalker.
+ */
+export function usableFrom(
+  feet: Vec3,
+  eye: Vec3,
+  facing: Vec3,
+  interactives: Interactive[],
+  opened: ReadonlySet<string>,
+  solids: Bounds[],
+): { inter: Interactive; at: Vec3 } | undefined {
+  for (const inter of interactives) {
+    if (inter.opens && opened.has(inter.opens)) continue;
+    if (inter.kind === "lift") {
+      const at = [inter.at, inter.to].find(
+        (p) => p && Math.hypot(p[0] - feet[0], p[1] - feet[1], p[2] - feet[2]) < 1.5,
+      );
+      if (at) return { inter, at };
+      continue;
+    }
+    const to = [inter.at[0] - eye[0], inter.at[1] - eye[1], inter.at[2] - eye[2]];
+    const away = Math.hypot(to[0], to[1], to[2]) || 1;
+    const dir = [to[0] / away, to[1] / away, to[2] / away];
+    if (away > 2.4 || dir[0] * facing[0] + dir[1] * facing[1] + dir[2] * facing[2] < 0.85) continue;
+    // Sketches often put a switch just inside the piece it sits on, so the last stretch is free.
+    let hidden = false;
+    for (let d = 0; d < away - 0.35 && !hidden; d += 0.05) {
+      const [x, y, z] = [eye[0] + dir[0] * d, eye[1] + dir[1] * d, eye[2] + dir[2] * d];
+      hidden = solids.some(
+        (b) => x > b[0] && x < b[1] && y > b[2] && y < b[3] && z > b[4] && z < b[5],
+      );
+    }
+    if (!hidden) return { inter, at: inter.at };
+  }
+  return undefined;
 }

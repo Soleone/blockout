@@ -2,12 +2,21 @@ import { openAtStop } from "@/area/routeState.ts";
 import { connectionOverlay } from "@/area/connections.ts";
 import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
-import { locateOnRoute } from "@/area/checks.ts";
+import { activeBoxes, locateOnRoute } from "@/area/checks.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "@/area/palette.ts";
 import { slotFill } from "@/story/palette.ts";
 import { expandArea } from "@/area/expand.ts";
 import { DEFAULT_PLAYER } from "@/area/types.ts";
-import type { Area, Bounds, ExpandedBox, Interactive, Stop, Vec3 } from "@/area/types.ts";
+import type {
+  Area,
+  Bounds,
+  ExpandedBox,
+  Interactive,
+  PlayerSpec,
+  Stop,
+  Vec3,
+} from "@/area/types.ts";
+import { stepWalker, usableFrom, type Walker } from "@/area/walker.ts";
 import {
   advanceTour,
   MAX_ORBIT_DIST,
@@ -37,6 +46,8 @@ export interface ViewerState {
   selectedStop: number;
   progress: number;
   playing: boolean;
+  /** Walking with the player's body instead of flying the camera. */
+  onFoot: boolean;
 }
 
 interface OrbitParams {
@@ -71,6 +82,7 @@ export interface AreaViewer {
   setSecrets: (secrets: boolean) => void;
   setProgress: (t: number) => void;
   toggleTour: (speed: number) => void;
+  walkFreely: (player: PlayerSpec) => void;
   selectStop: (index: number, look?: Vec3) => void;
   selectStopById: (id: string) => void;
   setOrbit: (orbit: OrbitParams) => void;
@@ -555,6 +567,14 @@ export function createAreaViewer(
   let walkFreePos: THREE.Vector3 | null = null;
   let freeYaw = 0;
   let freePitch = 0;
+  let onFoot: { player: PlayerSpec; body: Walker; opened: Set<string>; frame: number } | null =
+    null;
+  let footNote = "";
+  const footKeys = new Set<string>();
+  const footHint = document.createElement("div");
+  footHint.className = "ld-foot-hint";
+  const crosshair = document.createElement("div");
+  crosshair.className = "ld-crosshair";
   let drag: [number, number] | null = null;
   let tapStart: { moved: number; button: number } | null = null;
   const activePointers = new Set<number>();
@@ -584,6 +604,7 @@ export function createAreaViewer(
       secrets: showSecrets,
       selectedStop,
       playing: tourFrame !== null,
+      onFoot: onFoot !== null,
       progress: routePos / totalLen,
     });
   };
@@ -608,6 +629,7 @@ export function createAreaViewer(
   };
 
   const openedPieces = (): Set<string> => {
+    if (onFoot) return onFoot.opened;
     if (offRouteStop) return openAtStop(area, offRouteStop);
     const open = new Set(mainRoute?.opened);
     for (const inter of area.interactives) {
@@ -895,9 +917,121 @@ export function createAreaViewer(
     tourFrame = null;
     notify();
   };
+
+  const leaveFoot = () => {
+    if (!onFoot) return;
+    cancelAnimationFrame(onFoot.frame);
+    onFoot = null;
+    walkFreePos = null;
+    footKeys.clear();
+    footHint.remove();
+    crosshair.remove();
+    if (document.pointerLockElement === container) document.exitPointerLock();
+  };
+
+  /** Stand somewhere, a step above it so the body never starts inside a stair. */
+  const standAt = ([x, y, z]: Vec3): Walker => ({
+    feet: [x, y + (onFoot?.player.maxStep ?? 0), z],
+    rise: 0,
+    grounded: false,
+  });
+
+  const footSolids = () => activeBoxes(expanded, onFoot!.opened).map((b) => b.bounds);
+
+  const inReach = () => {
+    const { x, y, z } = walkFreePos!;
+    const facing: Vec3 = [
+      Math.sin(freeYaw) * Math.cos(freePitch),
+      Math.sin(freePitch),
+      Math.cos(freeYaw) * Math.cos(freePitch),
+    ];
+    const { body, opened } = onFoot!;
+    return usableFrom(body.feet, [x, y, z], facing, area.interactives, opened, footSolids());
+  };
+
+  const pullInReach = () => {
+    const found = inReach();
+    if (!onFoot || !found) return;
+    const { inter, at } = found;
+    if (inter.opens) onFoot.opened.add(inter.opens);
+    if (inter.kind === "lift" && inter.to)
+      onFoot.body = standAt(at === inter.to ? inter.at : inter.to);
+    footNote = inter.action;
+  };
+
+  const lowest = Math.min(...expanded.boxes.map((b) => b.bounds[2]));
+  const returnToStart = (note: string) => {
+    if (!onFoot || !mainRoute) return;
+    onFoot.body = standAt(mainRoute.points[0]);
+    footNote = note;
+  };
+
+  const walkFreely = (player: PlayerSpec) => {
+    if (onFoot) {
+      setMode("walk");
+      return;
+    }
+    pauseTour();
+    smoothCameraGoal = null;
+    walkFreePos = null;
+    captured = null;
+    const { eye, yaw: startYaw, pitch: startPitch } = getRailLook();
+    freeYaw = startYaw;
+    freePitch = startPitch;
+    onFoot = {
+      player,
+      opened: openedPieces(),
+      body: { feet: [0, 0, 0], rise: 0, grounded: false },
+      frame: 0,
+    };
+    onFoot.body = standAt([eye.x, eye.y - eyeHeight, eye.z]);
+    walkFreePos = eye.clone();
+    footNote = "";
+    container.append(footHint, crosshair);
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    mode = "walk";
+    repaint();
+    notify();
+
+    let previous = performance.now();
+    const tick = (now: number) => {
+      if (!onFoot || !walkFreePos) return;
+      const seconds = (now - previous) / 1000;
+      previous = now;
+      const held = (...codes: string[]) => (codes.some((code) => footKeys.has(code)) ? 1 : 0);
+      const forward = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown");
+      const right = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft");
+      const [x, , z] = moveWalkPosition([0, 0, 0], freeYaw, forward, right, 0, 1);
+      onFoot.body = stepWalker(
+        onFoot.body,
+        { move: [x, z], jump: footKeys.has("Space"), climb: forward },
+        footSolids(),
+        expanded.ladders,
+        player,
+        seconds,
+      );
+      const { feet } = onFoot.body;
+      if (feet[1] < lowest - 15)
+        returnToStart(
+          `You fell out of the level near ${feet[0].toFixed(1)}, ${feet[2].toFixed(1)}. Back at the start.`,
+        );
+      const [px, py, pz] = onFoot.body.feet;
+      walkFreePos.set(px, py + player.eyeHeight, pz);
+      draw();
+      const found = inReach();
+      footHint.textContent = found
+        ? `E: ${found.inter.label}`
+        : footNote ||
+          "Click to look with the mouse · WASD move · Space jump · E use · N note · R back to the start, doors stay open · Esc release mouse";
+      onFoot.frame = requestAnimationFrame(tick);
+    };
+    onFoot.frame = requestAnimationFrame(tick);
+  };
+
   const selectStop = (idx: number, look?: Vec3) => {
     if (idx < 0 || idx >= indexedStops.length) return;
     pauseTour();
+    leaveFoot();
     captured = null;
     selectedStop = idx;
     walkFreePos = null;
@@ -932,7 +1066,9 @@ export function createAreaViewer(
 
   const setMode = (next: ViewerMode) => {
     pauseTour();
-    if (mode === next) return;
+    const wasOnFoot = onFoot !== null;
+    leaveFoot();
+    if (mode === next && !wasOnFoot) return;
     mode = next;
     walkFreePos = null;
     lookYaw = 0;
@@ -956,6 +1092,7 @@ export function createAreaViewer(
   };
 
   const moveToDistance = (metres: number) => {
+    leaveFoot();
     captured = null;
     offRouteStop = null;
     walkFreePos = null;
@@ -1020,6 +1157,7 @@ export function createAreaViewer(
     const exit = area.exits?.find((item) => item.id === id);
     if (!exit) return;
     pauseTour();
+    leaveFoot();
     captured = null;
     connections.visible = true;
     if (mode === "walk") {
@@ -1415,6 +1553,7 @@ export function createAreaViewer(
 
   const applyCamera = (cam: NoteCamera, options?: { smooth?: boolean }) => {
     pauseTour();
+    leaveFoot();
     if (options?.smooth && mode === cam.mode) {
       if (cam.mode === "above") {
         let nextYaw: number;
@@ -1573,6 +1712,7 @@ export function createAreaViewer(
   const onContextMenu = (e: MouseEvent) => e.preventDefault();
 
   const onPointerDown = (e: PointerEvent) => {
+    if (document.pointerLockElement === container) return;
     pauseTour();
     smoothCameraGoal = null;
     if ((e.target as HTMLElement).closest(".ld-pin, .ld-note-pin")) return;
@@ -1638,12 +1778,16 @@ export function createAreaViewer(
       activePointers.size === 0;
     drag = null;
     tapStart = null;
-    if (wasTap) {
+    if (wasTap && onFoot) {
+      // Refused when the page is embedded or was just released. Dragging still looks around.
+      void container.requestPointerLock()?.catch(() => {});
+    } else if (wasTap) {
       pickSpot(e.clientX, e.clientY, e.altKey);
     }
   };
   const onWheel = (e: WheelEvent) => {
     e.preventDefault();
+    if (onFoot) return;
     smoothCameraGoal = null;
     if (mode === "walk") {
       pauseTour();
@@ -1734,6 +1878,34 @@ export function createAreaViewer(
     moveRaf = requestAnimationFrame(stepMove);
   };
 
+  const onLockedMouse = (e: MouseEvent) => {
+    if (!onFoot || document.pointerLockElement !== container) return;
+    const next = lookWalkDelta(freeYaw, freePitch, e.movementX, e.movementY, 0.0025);
+    freeYaw = next.yaw;
+    freePitch = next.pitch;
+  };
+
+  const FOOT_KEYS = /^(Key[WASDERN]|Arrow(Up|Down|Left|Right)|Space)$/;
+  // Runs before the app's shortcuts, which use some of the same keys.
+  const onFootKeyDown = (e: KeyboardEvent) => {
+    if (!onFoot || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (!FOOT_KEYS.test(e.code)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (e.code === "KeyE") pullInReach();
+    else if (e.code === "KeyR") returnToStart("Back at the start. Doors stay as you left them.");
+    else if (e.code === "KeyN") {
+      footKeys.clear();
+      document.exitPointerLock();
+      const rect = container.getBoundingClientRect();
+      pickSpot(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    } else {
+      footKeys.add(e.code);
+      footNote = "";
+    }
+  };
+
   const onKeyDown = (e: KeyboardEvent) => {
     shiftHeld = e.shiftKey;
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
@@ -1751,11 +1923,13 @@ export function createAreaViewer(
   const onKeyUp = (e: KeyboardEvent) => {
     shiftHeld = e.shiftKey;
     heldKeys.delete(e.code);
+    footKeys.delete(e.code);
   };
   const onBlur = () => {
     pauseTour();
     shiftHeld = false;
     heldKeys.clear();
+    footKeys.clear();
   };
 
   container.addEventListener("contextmenu", onContextMenu);
@@ -1764,6 +1938,8 @@ export function createAreaViewer(
   container.addEventListener("pointerup", onPointerUp);
   container.addEventListener("pointercancel", onPointerUp);
   container.addEventListener("wheel", onWheel, { passive: false });
+  document.addEventListener("mousemove", onLockedMouse);
+  window.addEventListener("keydown", onFootKeyDown, { capture: true });
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
   window.addEventListener("blur", onBlur);
@@ -1788,6 +1964,7 @@ export function createAreaViewer(
   notify();
 
   const dispose = () => {
+    leaveFoot();
     if (tourFrame !== null) cancelAnimationFrame(tourFrame);
     if (moveRaf !== null) cancelAnimationFrame(moveRaf);
     if (smoothRaf !== null) cancelAnimationFrame(smoothRaf);
@@ -1797,6 +1974,8 @@ export function createAreaViewer(
     container.removeEventListener("pointerup", onPointerUp);
     container.removeEventListener("pointercancel", onPointerUp);
     container.removeEventListener("wheel", onWheel);
+    document.removeEventListener("mousemove", onLockedMouse);
+    window.removeEventListener("keydown", onFootKeyDown, { capture: true });
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);
     window.removeEventListener("blur", onBlur);
@@ -1832,6 +2011,7 @@ export function createAreaViewer(
     setSecrets,
     setProgress,
     toggleTour,
+    walkFreely,
     getCurrentCamera,
     highlight,
     selectStop,

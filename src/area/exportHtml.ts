@@ -4,7 +4,7 @@ import { checkArea, locateOnRoute } from "./checks.ts";
 import { openAtStop } from "./routeState.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, PlayerSpec } from "./types.ts";
-import { stepWalker } from "./walker.ts";
+import { stepWalker, usableFrom } from "./walker.ts";
 
 export interface ExportHtmlOptions {
   /** Module URL for three.js; defaults to CDN for standalone sharing. */
@@ -197,6 +197,7 @@ for (const lt of area.lights) {
 
 const stepWalker = ${stepWalker.toString()};
 // end walker
+const usableFrom = ${usableFrom.toString()};
 const V = p => new T.Vector3(...p);
 const mainR = area.routes.find(r => r.kind === 'main') || area.routes[0];
 const pts = (mainR ? mainR.points : [[0,0,0]]).map(V), acc = [0];
@@ -353,36 +354,25 @@ function toStart() {
   freeYaw = Math.atan2(d.x, d.z); freePitch = Math.asin(d.y);
 }
 const isActive = b => b.state === undefined || (b.state === 'open') === freeOpen.has(b.pieceId);
-function inReach() {
-  const eye = cam.position, look = facing();
-  return area.interactives.flatMap(i => [i.at, ...(i.kind === 'lift' && i.to ? [i.to] : [])].map(at => ({ i, at }))).find(({ i, at }) => {
-    if (i.opens && freeOpen.has(i.opens)) return false;
-    if (i.kind === 'lift') return Math.hypot(at[0]-body.feet[0], at[1]-body.feet[1], at[2]-body.feet[2]) < 1.5;
-    const to = V(at).sub(eye), away = to.length();
-    if (away > 2.4 || to.normalize().dot(look) < 0.85) return false;
-    ray.set(eye, to);
-    const hit = ray.intersectObjects(shapes.filter(s => s.o.visible).map(s => s.m), false)[0];
-    return !hit || hit.distance > away - 0.4;
-  });
-}
+const solidNow = () => expanded.boxes.filter(b => b.solid && isActive(b)).map(b => b.bounds);
+const inReach = () => usableFrom(body.feet, cam.position.toArray(), facing().toArray(), area.interactives, freeOpen, solidNow());
 function use() {
   const found = inReach(); if (!found) return;
-  const { i, at } = found;
+  const { inter: i, at } = found;
   if (i.opens) freeOpen.add(i.opens);
   if (i.kind === 'lift' && i.to) body = { feet: [...(at === i.to ? i.at : i.to)], rise: 0, grounded: false };
   note = i.action;
 }
 function frame(now) {
   if (mode !== 'free') return;
-  const seconds = Math.min(0.05, (now - last) / 1000); last = now;
+  const seconds = (now - last) / 1000; last = now;
   const f = held.has('w') - held.has('s'), side = held.has('d') - held.has('a'), n = Math.hypot(f, side) || 1;
   const move = [(Math.sin(freeYaw)*f - Math.cos(freeYaw)*side) / n, (Math.cos(freeYaw)*f + Math.sin(freeYaw)*side) / n];
-  const solids = expanded.boxes.filter(b => b.solid && isActive(b)).map(b => b.bounds);
-  body = stepWalker(body, { move, jump: held.has('jump'), climb: f }, solids, expanded.ladders, report.player, seconds);
+  body = stepWalker(body, { move, jump: held.has('jump'), climb: f }, solidNow(), expanded.ladders, report.player, seconds);
   if (body.feet[1] < LOWEST - 15) { note = 'You fell out of the level near ' + body.feet[0].toFixed(1) + ', ' + body.feet[2].toFixed(1) + '. Back at the start.'; toStart(); }
   draw();
   const found = inReach();
-  $('hint').textContent = found ? 'E: ' + found.i.label : note || 'Click to look with the mouse · WASD move · Space jump · E use · N note · R back to the start, doors stay open · Esc release mouse';
+  $('hint').textContent = found ? 'E: ' + found.inter.label : note || 'Click to look with the mouse · WASD move · Space jump · E use · N note · R back to the start, doors stay open · Esc release mouse';
   requestAnimationFrame(frame);
 }
 $('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); setMode('free'); $('free').blur(); last = performance.now(); requestAnimationFrame(frame); };

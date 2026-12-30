@@ -1,4 +1,14 @@
-import { BookOpen, Camera, Download, FolderOpen, Lock, Pause, Play, Plus } from "lucide-react";
+import {
+  BookOpen,
+  Camera,
+  Download,
+  FolderOpen,
+  Footprints,
+  Lock,
+  Pause,
+  Play,
+  Plus,
+} from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 
 import { ConnectionList } from "./ConnectionsPanel.tsx";
@@ -327,6 +337,7 @@ export function LevelsPage({
     lit: true,
     secrets: true,
     playing: false,
+    onFoot: false,
     selectedStop: 0,
     progress: 0,
   });
@@ -600,6 +611,17 @@ export function LevelsPage({
     enabled: singleViewerActive,
     handler: () => {
       viewerRef.current?.setMode(viewerState.mode === "above" ? "walk" : "above");
+    },
+  });
+
+  useHotkey({
+    id: "viewer.foot",
+    shortcut: "f",
+    label: "Walk freely",
+    group: "3D Viewer",
+    enabled: singleViewerActive && !editing && !draftPick,
+    handler: () => {
+      if (report) viewerRef.current?.walkFreely(report.player);
     },
   });
 
@@ -1131,6 +1153,21 @@ export function LevelsPage({
                   tooltipSide="top"
                 />
                 <HotkeyTooltip
+                  label="Walk with the player's size and jump, from the selected stop"
+                  shortcut="f"
+                  side="top"
+                >
+                  <Button
+                    size="sm"
+                    variant={viewerState.onFoot ? "default" : "outline"}
+                    disabled={!!draftPick}
+                    aria-pressed={viewerState.onFoot}
+                    onClick={() => viewerRef.current?.walkFreely(report.player)}
+                  >
+                    <Footprints /> Walk freely
+                  </Button>
+                </HotkeyTooltip>
+                <HotkeyTooltip
                   label={
                     viewerState.playing ? "Pause tour" : "Play main route with a pause at each stop"
                   }
@@ -1189,17 +1226,19 @@ export function LevelsPage({
                   </Button>
                 </HotkeyTooltip>
               </div>
-              <p className="text-xs text-muted-foreground">
-                {viewerState.mode === "walk"
-                  ? "Drag to look · WASD / Q,E to move freely (Shift faster) · Scroll to step along route · Slider or stops snap back"
-                  : "Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move"}{" "}
-                ·{" "}
-                {mpMode !== "solo"
-                  ? sidebarTab === "notes"
-                    ? "Click a spot to leave a note · Alt+click to ping"
-                    : "Click a spot to ping · Switch to Notes to annotate"
-                  : "Click a spot to leave a note"}
-              </p>
+              {!viewerState.onFoot && (
+                <p className="text-xs text-muted-foreground">
+                  {viewerState.mode === "walk"
+                    ? "Drag to look · WASD / Q,E to move freely (Shift faster) · Scroll to step along route · Slider or stops snap back"
+                    : "Left-drag to orbit · Right-drag or Shift+drag to pan · Scroll to zoom · WASD to move"}{" "}
+                  ·{" "}
+                  {mpMode !== "solo"
+                    ? sidebarTab === "notes"
+                      ? "Click a spot to leave a note · Alt+click to ping"
+                      : "Click a spot to ping · Switch to Notes to annotate"
+                    : "Click a spot to leave a note"}
+                </p>
+              )}
             </div>
 
             <aside className="flex flex-col gap-3">

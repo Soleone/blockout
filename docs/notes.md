@@ -107,7 +107,7 @@ Prompt, seed 0: "Repaint this plain 3D blockout as a finished environment concep
 - After Unreal, which is the source: the sketch or the level? Going back and forth is the hard part.
 - How do several areas and the shortcuts between them show up together?
 - Which model designs best for its price? Give the same brief to several and compare.
-- Free walking with a controller, and inside the app? The exported page has it with keyboard and mouse.
+- Free walking with a controller? The app and the exported page have it with keyboard and mouse.
 
 ## Review priorities, 2026-12-27
 
@@ -130,4 +130,4 @@ Soleone wants route and discovery analysis, visual storytelling review and autom
 
 ## Walking a level before Unreal, 2026-12-29
 
-Soleone asked for a walkable version of a level, not a camera on a route. An exported page has **Walk freely**: the game's body size, step and jump, closed doors that block, switches that open them, and a way back to the start with the doors left as they are. The player can also skip an ordinary switch, so checks now ask about that too, not only about secret ones.
+Soleone asked for a walkable version of a level, not a camera on a route. Soleone then asked for it inside the app too. The level viewer (`F`) and an exported page have **Walk freely**: the game's body size, step and jump, closed doors that block, switches that open them, and a way back to the start with the doors left as they are. The player can also skip an ordinary switch, so checks now ask about that too, not only about secret ones.

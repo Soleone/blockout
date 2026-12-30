@@ -61,6 +61,7 @@ function CompareCard({
     lit: shared.lit,
     secrets: shared.secrets,
     playing: false,
+    onFoot: false,
     selectedStop: 0,
     progress: shared.progress,
   });

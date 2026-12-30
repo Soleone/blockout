@@ -113,6 +113,33 @@
   display: block;
 }
 
+.ld-foot-hint {
+  position: absolute;
+  inset: auto 0 12px;
+  margin: auto;
+  width: fit-content;
+  max-width: 94%;
+  padding: 4px 12px;
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.ld-crosshair {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 5px;
+  height: 5px;
+  border-radius: 9999px;
+  background: var(--foreground);
+  outline: 1px solid var(--background);
+  pointer-events: none;
+}
+
 .ld-pin {
   position: absolute;
   left: 0;

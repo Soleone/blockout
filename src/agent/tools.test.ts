@@ -240,6 +240,18 @@ describe("agent tools", () => {
     }
   });
 
+  test("agent.level_id: a level's id is answered with its variants instead of an empty result", async () => {
+    const h = makeHarness();
+    try {
+      const created = h.workspace.createLevel("game-2", "Belfry", "Tower climb.");
+      for (const name of ["list_notes", "check_level", "get_level"])
+        expect(() => h.run(name, { level: created.levelId })).toThrow(created.variantId);
+      expect(() => h.run("list_notes", { level: "nowhere" })).toThrow(/nowhere/);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   test("agent.preview: preview_level accepts inline sketch object and gives clear error when sketch is missing", async () => {
     const h = makeHarness();
     try {

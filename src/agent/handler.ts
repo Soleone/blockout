@@ -44,7 +44,10 @@ function levelsIn(folder: string) {
   const history = historyStore(folder);
   const read = (id: string) => {
     checkSlug(id, "A level");
-    return JSON.parse(readFileSync(join(folder, `${id}.json`), "utf8")) as Area;
+    const path = join(folder, `${id}.json`);
+    if (!existsSync(path))
+      throw new Error(`No level variant ${id}. list_storyboards names them all`);
+    return JSON.parse(readFileSync(path, "utf8")) as Area;
   };
   const readNotesFile = (id: string): NotesFile => {
     checkSlug(id, "A level");

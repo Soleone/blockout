@@ -32,8 +32,9 @@ Run `pnpm review-evidence first.review.json second.review.json` with one final e
 | `opening.sightline` | Is the first stop along the main route missing a declared target? A deliberate blind reveal can be effective. |
 | `opening.drop` | Is a player-sized wall opening onto a drop a deliberate way down, or does it look like an exit? |
 | `bars.gap` · `bars.around` | Can the player slip between the bars or walk around the end of the row? |
+| `switch.skip` | Can the player get past a door on the main route while it is closed, by jumping over it, dropping past it or going around? Every other ordinary door is open. A shortcut back towards the start is not asked about. |
 | `secret.beside` | Is a secret switch in plain reach of the main path? A tutorial secret can be. |
-| `secret.reach` | Can the player walk, drop, jump, climb or ride to a secret with its switch untouched? The search opens ordinary doors, moves on a 0.2 m grid and jumps flat. |
+| `secret.reach` | Can the player walk, drop, jump, climb or ride to a secret with its switch untouched? The search opens ordinary doors, moves on a 0.2 m grid and jumps in eight directions. |
 | `opening.frame` | Is a promise at the first stop outside the 16:9 view the player starts with? |
 | `accepted.stale` | Did a revision remove the finding a reason was written for? |
 | `bridge.bypass` | Does a single solid floor span a jump between parallel decks at the same height with at least a player's diameter of overlap? Try walking across it. Rails and walls can block the apparent bypass. |

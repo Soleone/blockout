@@ -1,9 +1,17 @@
 import { analyzeDesign } from "./design.ts";
-import { activeBoxes, locateOnRoute, sightBlocker, type CheckReport } from "./checks.ts";
+import {
+  activeBoxes,
+  bodySweepBounds,
+  delta,
+  locateOnRoute,
+  rayHitBox,
+  sightBlocker,
+  type CheckReport,
+} from "./checks.ts";
 import { outsideFrame } from "./framing.ts";
 import { wallOpenings } from "./openings.ts";
 import { reachFrom } from "./reach.ts";
-import { isSecretSwitch, samplePath, withinUse } from "./routeState.ts";
+import { isSecretSwitch, samplePath, usableSwitches, withinUse } from "./routeState.ts";
 import { connectionErrors, connectionOverlay } from "./connections.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, ExpandedArea, PlayerSpec, Vec3 } from "./types.ts";
@@ -75,6 +83,59 @@ function bridgeBypasses(area: Area, expanded: ExpandedArea, player: PlayerSpec):
   return items;
 }
 
+/** Every ordinary door, for a player who has not found any secret switch. */
+function ordinaryDoors(area: Area): Set<string> {
+  return new Set(
+    area.interactives.filter((i) => i.opens && !isSecretSwitch(area, i)).map((i) => i.opens!),
+  );
+}
+
+function wayIn(path: Vec3[]): string {
+  return path
+    .slice(-4)
+    .map((p) => `[${p.map((n) => +n.toFixed(1)).join(", ")}]`)
+    .join(" → ");
+}
+
+/** Doors on the main route that the player can get past with the switch untouched. */
+function skippedSwitches(area: Area, expanded: ExpandedArea, player: PlayerSpec): ReviewItem[] {
+  const main = area.routes.find((r) => r.kind === "main");
+  if (!main) return [];
+  const [start] = main.points;
+  /** First route point past a closed door. A door back to the start's side is a shortcut home. */
+  const past = (door: string): Vec3 | undefined => {
+    const closed = expanded.boxes.find((b) => b.pieceId === door && b.state === "closed");
+    if (!closed) return;
+    const sweep = bodySweepBounds(closed.bounds, player);
+    const [x0, x1, , , z0, z1] = closed.bounds;
+    const axis = x1 - x0 < z1 - z0 ? 0 : 2;
+    const middle = axis === 0 ? (x0 + x1) / 2 : (z0 + z1) / 2;
+    return main.points.find((to, i) => {
+      if (i === 0 || (start[axis] - middle) * (to[axis] - middle) >= 0) return false;
+      const from = main.points[i - 1];
+      return rayHitBox(from, delta(to, from), sweep, 0, 1) !== null;
+    });
+  };
+  const doors = new Set(usableSwitches(area, main).map((i) => i.opens!));
+  return [...doors].flatMap((door): ReviewItem[] => {
+    const beyond = main.opened?.includes(door) ? undefined : past(door);
+    if (!beyond) return [];
+    const others = ordinaryDoors(area);
+    others.delete(door);
+    const path = reachFrom(start, area, expanded, player, others)(beyond);
+    if (!path) return [];
+    return [
+      {
+        source: "candidate",
+        rule: "switch.skip",
+        subject: door,
+        point: path.at(-2) ?? path[0],
+        prompt: `The player can get past ${door} on the main route while it is still closed. The way past ends ${wayIn(path)}. Close that way or explain the skip.`,
+      },
+    ];
+  });
+}
+
 /** Secrets that give themselves away: reachable without their switch, or beside the main path. */
 function exposedSecrets(area: Area, expanded: ExpandedArea, report: CheckReport): ReviewItem[] {
   const { player } = report;
@@ -91,7 +152,9 @@ function exposedSecrets(area: Area, expanded: ExpandedArea, report: CheckReport)
       !secrets.some((i) => withinUse(stop.at, i))
     );
   });
-  const pathTo = guarded.length ? reachFrom(main.points[0], area, expanded, player) : undefined;
+  const pathTo = guarded.length
+    ? reachFrom(main.points[0], area, expanded, player, ordinaryDoors(area))
+    : undefined;
   for (const stop of guarded) {
     const path = pathTo?.(stop.at);
     if (!path) continue;
@@ -100,10 +163,7 @@ function exposedSecrets(area: Area, expanded: ExpandedArea, report: CheckReport)
       rule: "secret.reach",
       subject: stop.id,
       point: path.at(-2) ?? path[0],
-      prompt: `The player can reach ${stop.name} without its switch. The way in ends ${path
-        .slice(-4)
-        .map((p) => `[${p.map((n) => +n.toFixed(1)).join(", ")}]`)
-        .join(" → ")}. Close that way or explain the skip.`,
+      prompt: `The player can reach ${stop.name} without its switch. The way in ends ${wayIn(path)}. Close that way or explain the skip.`,
     });
   }
   const boxes = activeBoxes(expanded, new Set());
@@ -181,6 +241,7 @@ export function reviewArea(area: Area, report: CheckReport) {
   items.push(
     ...bridgeBypasses(area, expanded, report.player),
     ...wallOpenings(area, activeBoxes(expanded, new Set()), report.player),
+    ...skippedSwitches(area, expanded, report.player),
     ...exposedSecrets(area, expanded, report),
     ...design,
   );

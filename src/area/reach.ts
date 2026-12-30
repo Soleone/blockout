@@ -1,5 +1,4 @@
 import { activeBoxes, delta, rayHitBox } from "./checks.ts";
-import { isSecretSwitch } from "./routeState.ts";
 import type { Area, ExpandedArea, PlayerSpec, Vec3 } from "./types.ts";
 
 const CELL = 0.2;
@@ -16,18 +15,20 @@ interface Place {
 }
 
 /**
- * Where a player can get from the start without finding a secret switch: every ordinary
- * door is open, every secret one closed. Covers walking, stepping up,
- * dropping any height, jumping, climbing ladders and riding lifts. Returns a lookup that
- * gives the path to a point, or nothing when it is out of reach.
- * shortcut: a 0.2 m grid misses gaps less than 0.2 m wider than the player, and a jump is
- * flat. Use a real capsule solver if either lets a bypass through.
+ * Where a player can get from the start with only the given doors open. Covers walking,
+ * stepping up, dropping any height, jumping, climbing ladders and riding lifts. Returns a
+ * lookup that gives the path to a point, or nothing when it is out of reach.
+ * shortcut: a 0.2 m grid misses gaps less than 0.2 m wider than the player, and jumps go in
+ * eight directions. Use a real capsule solver if either lets a bypass through.
  */
-export function reachFrom(start: Vec3, area: Area, expanded: ExpandedArea, player: PlayerSpec) {
+export function reachFrom(
+  start: Vec3,
+  area: Area,
+  expanded: ExpandedArea,
+  player: PlayerSpec,
+  opened: Set<string>,
+) {
   const r = player.radius - 0.02;
-  const opened = new Set(
-    area.interactives.filter((i) => i.opens && !isSecretSwitch(area, i)).map((i) => i.opens!),
-  );
   const solids = activeBoxes(expanded, opened).map((b) => b.bounds);
   const buckets = new Map<string, typeof solids>();
   for (const b of solids) {
@@ -65,6 +66,20 @@ export function reachFrom(start: Vec3, area: Area, expanded: ExpandedArea, playe
   function clear(blocks: [number, number][], feet: number, head: number): boolean {
     return blocks.every(([y0, y1]) => y1 <= feet + player.maxStep + 0.01 || y0 >= head - 0.05);
   }
+  const airborne = (blocks: [number, number][], feet: number) =>
+    blocks.every(([y0, y1]) => y1 <= feet + 0.05 || y0 >= feet + player.height - 0.05);
+
+  // Height of the feet above take-off after a distance. Past the far end both keep falling.
+  const { maxJumpDist: far, maxJumpHeight: high } = player;
+  const jumps = [
+    // Under a low ceiling, or off an edge.
+    (d: number) => (d <= far ? 0 : -Infinity),
+    // At a run.
+    (d: number) => 4 * high * (d / far) * (1 - d / far),
+    // Straight up against an edge, then over it.
+    (d: number) => high * (1 - ((2 * d) / far) ** 2),
+  ];
+  const lowest = Math.min(...solids.map((b) => b[3]));
 
   const seen = new Map<string, Place>();
   const queue: Place[] = [];
@@ -121,13 +136,16 @@ export function reachFrom(start: Vec3, area: Area, expanded: ExpandedArea, playe
         visit(i + dx, k + dz, floor, here);
       }
       if (level) continue;
-      const reach = Math.floor(player.maxJumpDist / (CELL * Math.hypot(dx, dz)));
-      for (let step = 1; step <= reach; step++) {
-        const air = column(i + dx * step, k + dz * step);
-        if (!clear(air.blocks, y, y + player.height)) break;
-        for (const floor of air.floors) {
-          if (floor <= y + player.maxStep && clear(air.blocks, floor, y + player.height))
-            visit(i + dx * step, k + dz * step, floor, here);
+      for (const rise of jumps) {
+        for (let step = 1; ; step++) {
+          const feet = y + rise(step * CELL * Math.hypot(dx, dz));
+          if (feet < lowest) break;
+          const air = column(i + dx * step, k + dz * step);
+          if (!airborne(air.blocks, feet)) break;
+          for (const floor of air.floors) {
+            if (floor <= feet + 0.05 && clear(air.blocks, floor, feet + player.height))
+              visit(i + dx * step, k + dz * step, floor, here);
+          }
         }
       }
     }

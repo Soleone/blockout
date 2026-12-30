@@ -71,7 +71,7 @@ Fix every `[FAIL]` check before doing visual critique:
 - Longest walk > 8 s: tighten geometry or add a meaningful beat between stops.
 - Step risers, jump gaps, headroom, obstructions: adjust piece coordinates or route points so every route is physically walkable.
 
-Then answer every `[ASK]`. These are the things a player would trip over: an arch that opens onto a drop, a cell row you can walk around, a secret beside the path or reachable without its switch, a shortcut that saves nothing. Change the sketch when the question has no good answer. When it does, add it to `accepted` with the design reason, for example `{ "rule": "opening.drop", "subject": "gallery-wall/arch", "reason": "Unrailed on purpose. The drop is the fast way down for a player who dares." }`. "Intentional" on its own is not a reason. With `--strict` the command fails until every question is answered.
+Then answer every `[ASK]`. These are the things a player would trip over: an arch that opens onto a drop, a cell row you can walk around, a gate the player can jump past without its lever, a secret beside the path or reachable without its switch, a shortcut that saves nothing. Change the sketch when the question has no good answer. When it does, add it to `accepted` with the design reason, for example `{ "rule": "opening.drop", "subject": "gallery-wall/arch", "reason": "Unrailed on purpose. The drop is the fast way down for a player who dares." }`. "Intentional" on its own is not a reason. With `--strict` the command fails until every question is answered.
 
 ## 5. Look at every picture, criticise, fix
 

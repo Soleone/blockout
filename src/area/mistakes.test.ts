@@ -169,6 +169,40 @@ test("area.secrets: finds a drop into a vault that skips its switch, until the l
   expect(rules(open)).toContain("secret.reach");
 });
 
+test("area.switches: asks when a jump clears the gate that the main route opens with a lever", () => {
+  const floor: Piece = { id: "floor", type: "box", bounds: [0, 4, -0.4, 0, 0, 12] };
+  const ledge: Piece = { id: "ledge", type: "box", bounds: [0, 1, 0, 0.8, 2, 4] };
+  const gate = (top: number): Piece => ({
+    id: "gate",
+    type: "box",
+    states: { closed: [0, 4, 0, top, 5, 5.2], open: [0, 4, top + 0.1, 2 * top, 5, 5.2] },
+  });
+  const sketch = (top: number) =>
+    area(
+      [floor, ledge, gate(top)],
+      [
+        [2.5, 0, 1],
+        [2.5, 0, 11],
+      ],
+      {
+        interactives: [
+          {
+            id: "lever",
+            label: "Lever",
+            action: "Opens the gate",
+            kind: "lever",
+            at: [2.5, 1, 1.5],
+            opens: "gate",
+          },
+        ],
+      },
+    );
+  expect(questions(sketch(1.2))).toContainEqual(
+    expect.objectContaining({ rule: "switch.skip", subject: "gate", point: expect.any(Array) }),
+  );
+  expect(rules(sketch(3))).not.toContain("switch.skip");
+});
+
 test("area.secrets: asks about a secret switch in plain reach of the main path", () => {
   const sketch = vault();
   sketch.interactives[0].at = [5, 5, 0.1];

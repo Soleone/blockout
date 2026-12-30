@@ -211,8 +211,10 @@ async function captureShots(
 
   try {
     mkdirSync(profileBase, { recursive: true });
-    const results = await Promise.allSettled(
-      views.map(async (view) => {
+    const waiting = [...views];
+    // Starting a browser for every view at once hangs some of them.
+    const worker = async () => {
+      for (let view = waiting.shift(); view; view = waiting.shift()) {
         const shotPath = resolve(outDir, `${view.id}.png`);
         const profDir = join(profileBase, view.id);
         mkdirSync(profDir, { recursive: true });
@@ -241,8 +243,9 @@ async function captureShots(
           );
         }
         saved.push(shotPath);
-      }),
-    );
+      }
+    };
+    const results = await Promise.allSettled(Array.from({ length: 4 }, worker));
     for (const result of results) if (result.status === "rejected") throw result.reason;
   } finally {
     server.close();

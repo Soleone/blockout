@@ -13,7 +13,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const SERVER_DEPS = ["@soleone/agent-host", "zod"];
+const SERVER_DEPS = ["@soleone/agent-host", "@soleone/interactives", "three", "zod"];
 const BACKEND_SRC_DIRS = [
   "agent",
   "annotations",

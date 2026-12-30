@@ -128,6 +128,11 @@
   pointer-events: none;
 }
 
+.ld-practice {
+  inset: 12px auto auto 12px;
+  font-variant-numeric: tabular-nums;
+}
+
 .ld-crosshair {
   position: absolute;
   inset: 0;

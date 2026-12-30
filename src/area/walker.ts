@@ -5,6 +5,7 @@ export interface Walker {
   /** Upward speed in m/s. */
   rise: number;
   grounded: boolean;
+  climbing?: boolean;
 }
 
 /**
@@ -58,15 +59,17 @@ export function stepWalker(
       feet[1] > y[0] - 0.5 &&
       feet[1] < y[1] + 0.3,
   );
+  // Integrate the full ballistic arc, including gravity on the launch frame.
+  const ballistic = !ladder || (grounded && !input.climb);
   if (ladder && input.climb) rise = input.climb * 2.5;
   else if (ladder && !grounded) rise = 0;
   else if (grounded && input.jump) rise = (gravity * airTime) / 2;
-  else rise -= gravity * seconds;
+  if (ballistic) rise -= gravity * seconds;
 
   const from = feet[1];
   // On the ground, follow steps down instead of hopping off each one.
   const stick = grounded && rise <= 0 && !ladder ? player.maxStep : 0;
-  let to = from + rise * seconds;
+  let to = from + rise * seconds + (ballistic ? 0.5 * gravity * seconds ** 2 : 0);
   const over = walls.filter((b) => hits([feet[0], b[2], feet[2]], b));
   const floor = Math.max(...over.map((b) => b[3]).filter((top) => top <= from + 1e-3));
   const ceiling = Math.min(
@@ -76,13 +79,13 @@ export function stepWalker(
     to = ceiling - player.height;
     rise = Math.min(0, rise);
   }
-  grounded = rise <= 0 && to - stick <= floor;
+  grounded = rise <= 0 && to - stick <= floor + 1e-8;
   if (grounded) {
     to = floor;
     rise = 0;
   }
   feet[1] = to;
-  return { feet, rise, grounded };
+  return { feet, rise, grounded, climbing: !!ladder && !!input.climb };
 }
 
 /**
@@ -126,4 +129,65 @@ export function usableFrom(
     if (!hidden) return { inter, at: inter.at };
   }
   return undefined;
+}
+
+// Exported sketches embed this alongside stepWalker.
+export function practiceWalk() {
+  let spot: { feet: Vec3; yaw: number; pitch: number; opened: string[] } | undefined;
+  let takeoff: Vec3 | undefined;
+  let result = "";
+  let message = "";
+  let retries = 0;
+  return {
+    save(body: Walker, yaw: number, pitch: number, opened: ReadonlySet<string>) {
+      if (!body.grounded) {
+        message = "Land before saving";
+        return;
+      }
+      spot = { feet: [...body.feet], yaw, pitch, opened: [...opened] };
+      retries = 0;
+      message = "Checkpoint saved";
+      result = "";
+    },
+    retry(opened: Set<string>) {
+      if (!spot) {
+        message = "Save a checkpoint first";
+        return;
+      }
+      opened.clear();
+      for (const id of spot.opened) opened.add(id);
+      retries++;
+      takeoff = undefined;
+      message = "";
+      const body: Walker = { feet: [...spot.feet], rise: 0, grounded: true };
+      return { body, yaw: spot.yaw, pitch: spot.pitch };
+    },
+    interrupt() {
+      takeoff = undefined;
+      message = "";
+    },
+    step(before: Walker, after: Walker) {
+      if (after.climbing) takeoff = undefined;
+      else if (before.grounded && after.rise > 0) takeoff = before.feet;
+      if (!takeoff || !after.grounded) return;
+      const [x, y, z] = after.feet;
+      const distance = Math.hypot(x - takeoff[0], z - takeoff[2]);
+      const height = y - takeoff[1];
+      result =
+        "Jump " +
+        distance.toFixed(2) +
+        " m" +
+        (Math.abs(height) < 0.01
+          ? ""
+          : " · " + (height > 0 ? "↑ " : "↓ ") + Math.abs(height).toFixed(2) + " m");
+      takeoff = undefined;
+      message = "";
+    },
+    status() {
+      const controls = spot ? "C replace · V retry" : "C save checkpoint";
+      return [message, retries ? "Attempt " + (retries + 1) : "", result, controls]
+        .filter(Boolean)
+        .join("  ·  ");
+    },
+  };
 }

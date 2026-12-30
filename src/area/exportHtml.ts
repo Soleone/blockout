@@ -5,7 +5,7 @@ import { checkArea, locateOnRoute } from "./checks.ts";
 import { openAtStop } from "./routeState.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, PlayerSpec } from "./types.ts";
-import { stepWalker, usableFrom } from "./walker.ts";
+import { practiceWalk, stepWalker, usableFrom } from "./walker.ts";
 
 export interface ExportHtmlOptions {
   /** Module URL for three.js; defaults to CDN for standalone sharing. */
@@ -78,8 +78,9 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-top
 .npin{position:absolute;left:0;top:0;min-width:28px;height:24px;margin:-12px 0 0 -14px;padding:0 6px;border-radius:6px;border:2px solid var(--bg);background:var(--cut);color:var(--bg);font:700 11px/1 system-ui,sans-serif;cursor:pointer}
 .badge{position:absolute;left:0;top:0;margin:-10px 0 0 12px;padding:2px 6px;border-radius:4px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:11px;font-weight:600;pointer-events:none;white-space:nowrap}
 .badge.secret{border-color:var(--secret);color:var(--secret)}
-#hint{position:absolute;inset:auto 0 12px;margin:auto;width:fit-content;max-width:94%;padding:4px 12px;background:var(--bg);font-size:14px;text-align:center;pointer-events:none}
-#hint:empty,body.shot #hint{display:none}
+#practice,#hint{position:absolute;inset:auto 0 12px;margin:auto;width:fit-content;max-width:94%;padding:4px 12px;background:var(--bg);font-size:14px;text-align:center;pointer-events:none}
+#practice{inset:12px auto auto 12px;font-variant-numeric:tabular-nums}
+#practice:empty,body.shot #practice,#hint:empty,body.shot #hint{display:none}
 .bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center}
 .draft{display:none;flex-wrap:wrap;gap:8px;margin-top:10px;padding:8px;border:1px solid var(--line);align-items:center}
 .draft.on{display:flex}.draft input{flex:1 1 180px;min-height:38px;padding:0 10px;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line)}
@@ -108,7 +109,7 @@ body.shot #stage{height:100vh;border:0}
 </style></head><body>
 <header><h1>${escapeHtml(area.title)}</h1><p>${escapeHtml(area.brief)}</p></header>
 <main><div>
-<div id="stage" aria-label="3D sketch. Drag to turn or look around."><div id="hint" role="status"></div></div>
+<div id="stage" aria-label="3D sketch. Drag to turn or look around."><div id="practice" role="status"></div><div id="hint" role="status"></div></div>
 <div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><button class="b" id="free" aria-pressed="false">Walk freely</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
 <form class="draft" id="draft"><span class="note-meta" id="draftMeta"></span><input id="draftText" type="text" placeholder="Type a note for this spot"><button class="b" type="submit">Save note</button><button class="b" type="button" id="draftCancel">Cancel</button></form>
 </div><aside><ol id="list"></ol>${exits ? `<div class="inter"><h2>Connections</h2><ul>${exits}</ul></div>` : ""}<div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
@@ -197,6 +198,7 @@ for (const lt of area.lights) {
 }
 
 const updateSwitches = (${addSwitches.toString()})(T,S,area.interactives);
+const practice = (${practiceWalk.toString()})();
 const stepWalker = ${stepWalker.toString()};
 // end walker
 const usableFrom = ${usableFrom.toString()};
@@ -341,7 +343,7 @@ function pickSpot(cx, cy) {
 }
 function mark(i) { sel = i; [...$('list').children].forEach((l, k) => l.classList.toggle('on', k === i)); pins.forEach((p, k) => p.classList.toggle('on', k === i)); }
 function pick(i) { mark(i); const entry = stops[i]; ly = lp = 0; offWay = entry.s === null ? entry.st : null; if (entry.s !== null) pos = entry.s; $('s').value = pos / total * 1000; setMode('walk'); }
-function setMode(m) { mode = m; held.clear(); $('hint').textContent = ''; $('free').setAttribute('aria-pressed', m === 'free'); if (m !== 'free') document.exitPointerLock?.(); $('above').setAttribute('aria-pressed', m === 'above'); $('walk').setAttribute('aria-pressed', m === 'walk'); ly = lp = 0; paint(); }
+function setMode(m) { mode = m; held.clear(); $('practice').textContent=''; $('hint').textContent = ''; $('free').setAttribute('aria-pressed', m === 'free'); if (m !== 'free') document.exitPointerLock?.(); $('above').setAttribute('aria-pressed', m === 'above'); $('walk').setAttribute('aria-pressed', m === 'walk'); ly = lp = 0; paint(); }
 $('above').onclick = () => setMode('above'); $('walk').onclick = () => setMode('walk');
 
 // Walking freely, with the player's size, step and jump. Switches stay used after a return to the start.
@@ -351,6 +353,7 @@ const KEYS = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', Ar
 let body, freeYaw = 0, freePitch = 0, last = 0, note = '';
 function facing() { return new T.Vector3(Math.sin(freeYaw)*Math.cos(freePitch), Math.sin(freePitch), Math.cos(freeYaw)*Math.cos(freePitch)); }
 function toStart() {
+  practice.interrupt();
   body = { feet: [...START], rise: 0, grounded: false };
   const look = area.stops[0]?.look ?? pts[1]?.toArray() ?? [0, 0, 1];
   const d = V(look).sub(V(START)).sub(new T.Vector3(0, EYE, 0)).normalize();
@@ -363,7 +366,7 @@ function use() {
   const found = inReach(); if (!found) return;
   const { inter: i, at } = found;
   if (i.opens) freeOpen.add(i.opens);
-  if (i.kind === 'lift' && i.to) body = { feet: [...(at === i.to ? i.at : i.to)], rise: 0, grounded: false };
+  if (i.kind === 'lift' && i.to) { practice.interrupt(); body = { feet: [...(at === i.to ? i.at : i.to)], rise: 0, grounded: false }; }
   note = i.action;
 }
 function frame(now) {
@@ -371,7 +374,11 @@ function frame(now) {
   const seconds = (now - last) / 1000; last = now;
   const f = held.has('w') - held.has('s'), side = held.has('d') - held.has('a'), n = Math.hypot(f, side) || 1;
   const move = [(Math.sin(freeYaw)*f - Math.cos(freeYaw)*side) / n, (Math.cos(freeYaw)*f + Math.sin(freeYaw)*side) / n];
+  const before = body;
   body = stepWalker(body, { move, jump: held.has('jump'), climb: f }, solidNow(), expanded.ladders, report.player, seconds);
+  practice.step(before,body);
+  const status=practice.status();
+  if($('practice').textContent!==status) $('practice').textContent=status;
   if (body.feet[1] < LOWEST - 15) { note = 'You fell out of the level near ' + body.feet[0].toFixed(1) + ', ' + body.feet[2].toFixed(1) + '. Back at the start.'; toStart(); }
   draw();
   const found = inReach();
@@ -384,6 +391,11 @@ addEventListener('keydown', e => {
   if (KEYS[e.code]) { held.add(KEYS[e.code]); note = ''; }
   else if (e.repeat) return;
   else if (e.code === 'KeyE') use();
+  else if (e.code === 'KeyC') practice.save(body,freeYaw,freePitch,freeOpen);
+  else if (e.code === 'KeyV') {
+    const saved=practice.retry(freeOpen);
+    if(saved){ held.clear(); note=''; body=saved.body; freeYaw=saved.yaw; freePitch=saved.pitch; }
+  }
   else if (e.code === 'KeyR') { if (e.shiftKey) freeOpen.clear(); note = e.shiftKey ? 'Back at the start. All doors closed.' : 'Back at the start. Doors stay as you left them.'; toStart(); }
   else if (e.code === 'KeyN') { held.clear(); document.exitPointerLock?.(); const b = el.getBoundingClientRect(); pickSpot(b.left + b.width/2, b.top + b.height/2); }
   else return;

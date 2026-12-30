@@ -4,7 +4,7 @@ import { runInThisContext } from "node:vm";
 import { expect, test } from "vite-plus/test";
 import { exportAreaHtml } from "./exportHtml.ts";
 import { DEFAULT_PLAYER, type Area, type Bounds, type Interactive, type Vec3 } from "./types.ts";
-import { stepWalker, usableFrom, type Walker } from "./walker.ts";
+import { practiceWalk, stepWalker, usableFrom, type Walker } from "./walker.ts";
 
 const floor: Bounds = [-20, 20, -1, 0, -20, 20];
 
@@ -129,4 +129,62 @@ test("area.walk: a floor lever can be used at handle height and returns to its s
   expect(handle.rotation.z).toBe(-rest);
   update(new Set());
   expect(handle.rotation.z).toBe(rest);
+});
+
+test("area.walk: retry restores a grounded checkpoint, facing and switches on every attempt", () => {
+  const session = practiceWalk();
+  const opened = new Set(["entrance"]);
+  const body: Walker = { feet: [2, 1, 3], rise: 0, grounded: true };
+  expect(session.retry(opened)).toBeUndefined();
+  session.save(body, 1, -0.3, opened);
+  opened.clear();
+  opened.add("secret");
+  body.feet[0] = 20;
+  session.save({ ...body, grounded: false }, 2, 0, opened);
+  const retry = session.retry(opened)!;
+  expect(retry).toEqual({
+    body: { feet: [2, 1, 3], rise: 0, grounded: true },
+    yaw: 1,
+    pitch: -0.3,
+  });
+  expect([...opened]).toEqual(["entrance"]);
+  retry.body.feet[1] = 10;
+  expect(session.retry(opened)?.body.feet).toEqual([2, 1, 3]);
+  expect(session.status()).toContain("Attempt 3");
+});
+
+test("area.walk: measure jump displacement, excluding climbs and interrupted flights", () => {
+  const session = practiceWalk();
+  const start: Walker = { feet: [0, 3, 0], grounded: true, rise: 0 };
+  const air: Walker = { feet: [0, 4, 1], grounded: false, rise: 2 };
+  const end: Walker = { feet: [3, 1, 4], grounded: true, rise: 0 };
+  session.step(start, { ...air, climbing: true });
+  session.step(air, end);
+  expect(session.status()).not.toContain("Jump");
+  session.step(start, air);
+  session.interrupt();
+  session.step(air, end);
+  expect(session.status()).not.toContain("Jump");
+  session.step(start, air);
+  session.step(air, end);
+  expect(session.status()).toContain("Jump 5.00 m · ↓ 2.00 m");
+});
+
+test("area.walk: equal-height jumps land at the configured range at 30, 60 and 120 fps", () => {
+  for (const fps of [30, 60, 120]) {
+    let body: Walker = { feet: [0, 0, 0], rise: 0, grounded: true };
+    for (let frame = 0; frame < fps; frame++) {
+      body = stepWalker(
+        body,
+        { move: [1, 0], climb: 0, jump: frame === 0 },
+        [floor],
+        [],
+        DEFAULT_PLAYER,
+        1 / fps,
+      );
+      if (body.grounded) break;
+    }
+    expect(body.grounded).toBe(true);
+    expect(body.feet[0]).toBeCloseTo(DEFAULT_PLAYER.maxJumpDist, 5);
+  }
 });

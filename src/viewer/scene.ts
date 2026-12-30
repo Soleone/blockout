@@ -17,7 +17,7 @@ import type {
   Stop,
   Vec3,
 } from "@/area/types.ts";
-import { stepWalker, usableFrom, type Walker } from "@/area/walker.ts";
+import { practiceWalk, stepWalker, usableFrom, type Walker } from "@/area/walker.ts";
 import {
   advanceTour,
   MAX_ORBIT_DIST,
@@ -571,6 +571,10 @@ export function createAreaViewer(
   let freePitch = 0;
   let onFoot: { player: PlayerSpec; body: Walker; opened: Set<string>; frame: number } | null =
     null;
+  let practice = practiceWalk();
+  const practiceHint = document.createElement("div");
+  practiceHint.className = "ld-foot-hint ld-practice";
+  practiceHint.setAttribute("role", "status");
   let footNote = "";
   const footKeys = new Set<string>();
   const footHint = document.createElement("div");
@@ -940,6 +944,7 @@ export function createAreaViewer(
     walkFreePos = null;
     footKeys.clear();
     footHint.remove();
+    practiceHint.remove();
     crosshair.remove();
     if (document.pointerLockElement === container) document.exitPointerLock();
   };
@@ -969,8 +974,10 @@ export function createAreaViewer(
     if (!onFoot || !found) return;
     const { inter, at } = found;
     if (inter.opens) onFoot.opened.add(inter.opens);
-    if (inter.kind === "lift" && inter.to)
+    if (inter.kind === "lift" && inter.to) {
+      practice.interrupt();
       onFoot.body = standAt(at === inter.to ? inter.at : inter.to);
+    }
     footNote = inter.action;
   };
 
@@ -978,6 +985,7 @@ export function createAreaViewer(
   const returnToStart = (note: string) => {
     if (!onFoot || !mainRoute) return;
     clearTrail();
+    practice.interrupt();
     onFoot.body = standAt(mainRoute.points[0]);
     footNote = note;
   };
@@ -1022,7 +1030,8 @@ export function createAreaViewer(
         trail.add(mark);
       }
     }
-    container.append(footHint, crosshair);
+    practice = practiceWalk();
+    container.append(footHint, practiceHint, crosshair);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     mode = "walk";
     repaint();
@@ -1037,6 +1046,7 @@ export function createAreaViewer(
       const forward = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown");
       const right = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft");
       const [x, , z] = moveWalkPosition([0, 0, 0], freeYaw, forward, right, 0, 1);
+      const before = onFoot.body;
       onFoot.body = stepWalker(
         onFoot.body,
         { move: [x, z], jump: footKeys.has("Space"), climb: forward },
@@ -1045,6 +1055,9 @@ export function createAreaViewer(
         player,
         seconds,
       );
+      practice.step(before, onFoot.body);
+      const status = practice.status();
+      if (practiceHint.textContent !== status) practiceHint.textContent = status;
       const { feet } = onFoot.body;
       if (feet[1] < lowest - 15)
         returnToStart(
@@ -1922,7 +1935,7 @@ export function createAreaViewer(
     freePitch = next.pitch;
   };
 
-  const FOOT_KEYS = /^(Key[WASDERN]|Arrow(Up|Down|Left|Right)|Space)$/;
+  const FOOT_KEYS = /^(Key[WASDERNCV]|Arrow(Up|Down|Left|Right)|Space)$/;
   // Runs before the app's shortcuts, which use some of the same keys.
   const onFootKeyDown = (e: KeyboardEvent) => {
     if (!onFoot || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
@@ -1931,7 +1944,18 @@ export function createAreaViewer(
     e.stopImmediatePropagation();
     if (e.repeat) return;
     if (e.code === "KeyE") pullInReach();
-    else if (e.code === "KeyR") {
+    else if (e.code === "KeyC") practice.save(onFoot.body, freeYaw, freePitch, onFoot.opened);
+    else if (e.code === "KeyV") {
+      const saved = practice.retry(onFoot.opened);
+      if (!saved) return;
+      footKeys.clear();
+      footNote = "";
+      onFoot.body = saved.body;
+      freeYaw = saved.yaw;
+      freePitch = saved.pitch;
+      const [x, y, z] = saved.body.feet;
+      walkFreePos?.set(x, y + onFoot.player.eyeHeight, z);
+    } else if (e.code === "KeyR") {
       if (e.shiftKey) onFoot.opened.clear();
       returnToStart(
         e.shiftKey

@@ -209,7 +209,8 @@ describe("desktop server", () => {
       const { prompt } = (await promptRes.json()) as { prompt: string };
       expect(prompt).toContain("Flooded lighthouse approach");
       expect(prompt).toContain("Pirates");
-      expect(prompt).toContain("pnpm check-area");
+      expect(prompt).toMatch(/pnpm check-area \S+ --strict --out/);
+      expect(prompt).toContain("designing-an-area.md");
     } finally {
       await running.close();
     }

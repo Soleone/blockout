@@ -4,6 +4,10 @@
 
 Soleone wants Blockout to catch secret entrances that players can bypass before pressing the switch, across all levels. A successful walk after activation alone misses this.
 
+## Fix mistakes at the source, 2026-12-29
+
+After reviewing the prison drafts, Soleone wants mistakes like unexplained openings and a secret brick beside the lever prevented in the framework, checks and prompts, for every level. Patching one level is not enough.
+
 ## Review pilot, 2026-12-29
 
 Soleone wants a temporary QA phase to find what makes drafts better before tightening the design rules and lint checks. Review speed and the handoff between Blockout, the game and Supplydrop matter. The [pilot](review.md) records evidence and leaves promotion of each rule to the director.
@@ -31,6 +35,7 @@ The person is the director: they review, choose and adjust. Agents draft and che
 - Storyboards come before levels, in the same app: what the player does, from where to where, where the way splits, and the pacing. An agent quickly makes a few different drafts, Soleone picks one and goes into detail.
 - An agent chat inside the app, as in Supplydrop, so these talks happen beside the storyboard and not in a coding session.
 - For the SoulsLoop opening: "The same night twice", which also introduces the time loop. Open: how the cell's tutorial (journal, hammer, crate, key) changes. The questions are kept in the storyboard itself.
+- For the SoulsLoop prison review: a player who finds the drain on the first night can use it to reach the ravine before the captain's trap or a rewind.
 - Domain hierarchy: Game -> Storyboards and Levels -> Variants. One active game per session, navigated from an always-visible top header (game dropdown, Storyboards/Levels tabs, breadcrumbs) instead of a left sidebar, leaving full width for the 3D viewport and side-by-side comparisons. Path-based routes reflect this hierarchy.
 - Index pages and creation: both Storyboards and Levels land on a consistent index showing each item's state (Draft, Exploring with variant count, or Locked) and a `+ New` button to create one.
 - Variants and lock-in: competing drafts during exploration are variants (for both storyboards and levels) and open in Compare view. Once a variant is locked in, opening the storyboard or level always goes straight to that locked variant in full screen; other variants stay tucked away in a compact Variants menu (peek, compare, switch lock, unlock, or duplicate as a new variant).

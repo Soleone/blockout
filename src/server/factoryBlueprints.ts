@@ -85,6 +85,12 @@ const first = (parameters: Record<string, string[]> | undefined, label: string) 
   parameters?.[label]?.[0]?.trim() || "";
 
 export function createFactoryBlueprintsHandler(paths: AppPaths, repoRoot: string) {
+  const checkStep = (area: string) => `From \`${repoRoot}\` run:
+   \`\`\`sh
+   pnpm check-area ${area} --strict --out <scratch-shot-directory>
+   \`\`\`
+   It must end in PASS. Fix every FAIL. For each ASK, change the sketch, or accept it with a reason the director can judge. Confirm the Player line names the right game. Open every picture, because the checks cannot tell what a player notices.`;
+
   return async (req: IncomingMessage, res: ServerResponse): Promise<boolean> => {
     const url = new URL(req.url ?? "/", "http://localhost");
     if (req.method === "GET" && url.pathname === "/api/factory/blueprints") {
@@ -152,14 +158,10 @@ Draft a new 3D level blockout in Blockout (\`${paths.dataDir}\`).
 ${game ? `- Game: ${game}\n` : ""}${areaId ? `- Area ID: ${areaId}\n` : ""}
 ## Task
 
-1. Read \`${join(repoRoot, "docs/area-format.md")}\` and \`${join(repoRoot, "docs/design-rules.md")}\`.
+1. Follow \`${join(repoRoot, "docs/designing-an-area.md")}\`, including the state table, route design and eye-level review.
 2. Write the new area JSON under \`${paths.areasDir}\` and register it in \`${paths.gamesFile}\`.
-3. Run geometry checks from \`${repoRoot}\`:
-   \`\`\`sh
-   pnpm check-area <area-json-path> --no-shots
-   \`\`\`
-   Fix any failed sightline, traversal, step, or headroom checks before finishing.
-4. Report the area id, file path, and check results in \`factory result\`.
+3. ${checkStep("<area-json-path>")}
+4. Report the area id, file path, check results and accepted reasons in \`factory result\`.
 `,
         });
         return true;
@@ -179,10 +181,10 @@ Revise the Blockout level \`${area}\` under \`${paths.areasDir}\` as a new varia
 
 ## Task
 
-1. Read the existing area JSON, any open spot notes, and \`${join(repoRoot, "docs/area-format.md")}\`.
+1. Read the area and open spot notes. Follow \`${join(repoRoot, "docs/designing-an-area.md")}\` for the changed routes, states and views.
 2. Preserve named exit IDs and the selected kit. Use any worldContext as a dated reference and keep proposed destinations separate from verified game links. Save the revised variant under \`${paths.areasDir}\` and add it to the level's variants in \`${paths.gamesFile}\`.
-3. Run \`pnpm check-area <variant-json-path> --no-shots\` from \`${repoRoot}\` and fix any failed checks.
-4. Report the new variant id and what changed in \`factory result\`.
+3. ${checkStep("<variant-json-path>")}
+4. Report the new variant id, what changed and the accepted reasons in \`factory result\`.
 `,
         });
         return true;

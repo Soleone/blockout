@@ -14,6 +14,8 @@ Write 3 to 5 plain sentences before placing a single box:
 
 Story comes first because it explains the geometry: why a bridge is raised, why a wall has a barred window with no door, why a drain shaft drops below the floor, or why a shortcut opens from the far side. If a room or secret has no reason to exist in the story, cut it or give it one.
 
+Make a short state table before drawing. Record what the player sees, what each action changes, what persists across a reset, and which exits work in each state.
+
 ## 2. Spatial graph: loop, height and secrets
 
 Sketch the structure in plain text before writing JSON:
@@ -22,6 +24,7 @@ Sketch the structure in plain text before writing JSON:
 - **Vertical loop**: plan at least 2 to 3 height levels (for example high entry, mid gallery, low floor) so the player descends or climbs, sees an earlier spot from another height, and loops back via a one-way shortcut (drawbridge, lift, kicked ladder, barred door) that compresses travel back to the start.
 - **Fork**: include at least one clear choice along the way (two ways on, or a main path and a risky detour) so the area is not a single corridor.
 - **Secrets (1 to 2)**: foreshadow at least one secret from the main route (a chest behind bars, a ledge overhead, a prop pointing at a wall). Place its entry in the negative space off the main path's light and framing, with a subtle visual cue and a world purpose. Never require blind wall-humping.
+- **Separate routes**: trace the normal exit with optional switches untouched. Trace the optional route from a reachable fork through clue, action, feedback and reward, then back to the normal route.
 - **Promise for later**: include one visible hook beyond this area (a broken aqueduct overhead, a high perch, a sealed gate) that invites a mental note for later.
 - **Stops (5 to 8)**: place stops along the main and side routes so no walk between consecutive main stops exceeds ~8 s (~48 m at default 6 m/s). At every stop, decide what the player only notices if they look away from the walking direction.
 
@@ -35,10 +38,13 @@ Write one clean JSON file following [area-format.md](area-format.md):
   - `tag: "near"` on outer front walls that would block the 3D overview camera.
   - `tag: "hidden"` on secret interior rooms, ladders and rewards so the viewer's Secrets toggle reveals them.
   - `tag: "secret"` on concealed doors and triggers.
-- **Wire interactives cleanly**: every shortcut or secret door uses `states: { closed, open }` and a matching `interactive` (`lever`, `lift`, `trigger`) with `opens` or `to` placed within 2 m of the route so `check-area` activates it when walking the route.
+- **Wire interactives cleanly**: connect moving pieces and switches with `states: { closed, open }`, `opens` and an intended `atStop`. Place a switch within 2 m of the walk that uses it. Give it a visible consequence, or a physical or audible cue leading to it.
+- **Declare each walk's state**: list the switches a route needs in `uses`. A walk after a reset or on a second visit lists the doors that stayed open in `opened`, so it is checked and pictured in that state. Never stop a route short of a door to get past a check.
+- **Join pieces edge to edge**: two pieces that share volume and a face plane flicker and fail. End a wall where the next one starts, and let a floor stop at the wall instead of running under it.
+- **Close what looks closed**: end walls and bars where the player cannot slip past. A walk-through opening leads to a floor, or has a sill or railing.
 - **Declare sightlines (`sees`) on stops**: list every visual promise (goal from stop 1, look-back to an earlier ledge, secret reward through bars, clue from two angles) by piece `id` or `[x, y, z]` so code verifies none of them are blocked.
 - **Light with restraint**: place `lights` at key thresholds, landmarks and visible interior hints. Leave quiet darker zones so lit targets pull the eye. Do not light unreachable decoration as if it were a path.
-- **Include a `views` entry for every stop**, plus `above` (`lit: false, secrets: true`) and `above-lit` (`lit: true, secrets: false`). If `views` is omitted, `check-area` only renders the first two stops; listing every stop ensures you inspect all of them.
+- **Views**: `check-area` pictures every stop. Add `views` for the overviews (`above` with `lit: false, secrets: true`, `above-lit` with `lit: true, secrets: false`) and wherever a stop needs its own lighting.
 
 Example `views` pattern:
 ```json
@@ -55,7 +61,7 @@ Example `views` pattern:
 Run the checker and save screenshots to a scratch folder (never commit screenshots into the repo unless asked):
 
 ```sh
-pnpm check-area areas/<id>.json --game <game-id> --out /tmp/<id>-shots
+pnpm check-area areas/<id>.json --game <game-id> --strict --out /tmp/<id>-shots
 ```
 
 Add `--player '{"height":...,"walkSpeed":...,"maxStep":...,"maxJumpDist":...}'` when designing for a game with custom player measurements.
@@ -64,6 +70,8 @@ Fix every `[FAIL]` check before doing visual critique:
 - Blocked sightlines: widen an opening, move a roof/bar, or adjust stop height.
 - Longest walk > 8 s: tighten geometry or add a meaningful beat between stops.
 - Step risers, jump gaps, headroom, obstructions: adjust piece coordinates or route points so every route is physically walkable.
+
+Then answer every `[ASK]`. These are the things a player would trip over: an arch that opens onto a drop, a cell row you can walk around, a secret beside the path or reachable without its switch, a shortcut that saves nothing. Change the sketch when the question has no good answer. When it does, add it to `accepted` with the design reason, for example `{ "rule": "opening.drop", "subject": "gallery-wall/arch", "reason": "Unrailed on purpose. The drop is the fast way down for a player who dares." }`. "Intentional" on its own is not a reason. With `--strict` the command fails until every question is answered.
 
 ## 5. Look at every picture, criticise, fix
 
@@ -76,8 +84,9 @@ Check each view against these questions:
 4. **Verticality and look-backs**: Can you see where you were or where you are going at another height?
 5. **Secrets**: Does the foreshadowing read as a promise without giving away the hidden entrance?
 6. **Lighting (`lit: true`)**: Do lights guide toward real destinations and leave quiet contrast elsewhere?
+7. **Openings and interactions**: Check both sides of entrances and the ends of barriers at player height. Decide where each opening leads or what it is for. Inspect every interaction from the approach with captions and pins off, then look for what changed from the use position.
 
-Write down concrete defects (for example "stop 3's view of the bridge is clipped by the north pier" or "the east landing feels flat and empty"). Fix only the affected pieces, stops or lights, re-run `pnpm check-area`, and re-inspect the changed views. Stop after 2 to 3 critique passes once all checks pass and every view reads cleanly.
+Write down concrete defects (for example "stop 3's view of the bridge is clipped by the north pier" or "the east landing feels flat and empty"). Fix only the affected pieces, stops or lights, re-run `pnpm check-area`, and re-inspect the changed views. Where another agent is available, give it only the stop pictures in walking order, without the file, the brief or the stop texts. Ask where it would go, what each opening leads to and what the switch did. Treat a wrong guess as a defect in the space. Stop after 2 to 3 critique passes once all checks pass and every view reads cleanly.
 
 ## 6. Multiple versions for review
 

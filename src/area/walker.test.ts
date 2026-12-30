@@ -1,3 +1,5 @@
+import * as THREE from "three";
+import { addSwitches } from "./switches.ts";
 import { runInThisContext } from "node:vm";
 import { expect, test } from "vite-plus/test";
 import { exportAreaHtml } from "./exportHtml.ts";
@@ -100,4 +102,31 @@ test("area.walk: a switch works in view and within reach, once, and not through 
   expect(from([0, 0, 0], [0, 0, 1], [[-1, 1, 0, 3, 1, 1.2]])).toBeUndefined();
   expect(from([0, 0, 0], [0, 0, 1], [], ["gate"])).toBeUndefined();
   expect(from([9, 5, 0.5], [0, 0, 1])?.at).toEqual([9, 5, 0]);
+});
+
+test("area.walk: a floor lever can be used at handle height and returns to its starting angle on reset", () => {
+  const lever: Interactive = {
+    id: "handle",
+    label: "Handle",
+    kind: "lever",
+    at: [0, 0, 2],
+    action: "Raise gate",
+    opens: "gate",
+  };
+  const scene = new THREE.Scene();
+  const update = addSwitches(THREE, scene, [lever]);
+  const handle = scene.children[1];
+  const eye: Vec3 = [0, 1.7, 0];
+  const aim = handle.position
+    .clone()
+    .sub(new THREE.Vector3(...eye))
+    .normalize()
+    .toArray();
+  expect(usableFrom([0, 0, 0], eye, aim, [lever], new Set(), [])?.inter).toBe(lever);
+  update(new Set());
+  const rest = handle.rotation.z;
+  update(new Set(["gate"]));
+  expect(handle.rotation.z).toBe(-rest);
+  update(new Set());
+  expect(handle.rotation.z).toBe(rest);
 });

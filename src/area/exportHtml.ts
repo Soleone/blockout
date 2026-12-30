@@ -1,3 +1,4 @@
+import { addSwitches } from "./switches.ts";
 import { connectionOverlay } from "./connections.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "./palette.ts";
 import { checkArea, locateOnRoute } from "./checks.ts";
@@ -195,6 +196,7 @@ for (const lt of area.lights) {
   const f = new T.Mesh(new T.SphereGeometry(0.16, 8, 6), new T.MeshBasicMaterial({ color: lt.color || '#ffd08a',toneMapped:false })); f.position.copy(pt.position); S.add(pt, f); emitters.push(f);
 }
 
+const updateSwitches = (${addSwitches.toString()})(T,S,area.interactives);
 const stepWalker = ${stepWalker.toString()};
 // end walker
 const usableFrom = ${usableFrom.toString()};
@@ -255,6 +257,7 @@ function draw() {
       if (st && st.s !== null && !offWay && pos >= st.s - 0.1) open.add(inter.opens);
     }
   }
+  updateSwitches(open);
   stateful.forEach(x => x.o.visible = x.state === 'open' ? open.has(x.pieceId) : !open.has(x.pieceId));
   near.forEach(o => o.visible = eyeMode);
   routeLines.forEach(r => r.l.visible = !eyeMode && (r.kind === 'main' || secrets));
@@ -372,7 +375,7 @@ function frame(now) {
   if (body.feet[1] < LOWEST - 15) { note = 'You fell out of the level near ' + body.feet[0].toFixed(1) + ', ' + body.feet[2].toFixed(1) + '. Back at the start.'; toStart(); }
   draw();
   const found = inReach();
-  $('hint').textContent = found ? 'E: ' + found.inter.label : note || 'Click to look with the mouse · WASD move · Space jump · E use · N note · R back to the start, doors stay open · Esc release mouse';
+  $('hint').textContent = found ? 'E: ' + found.inter.label : note || 'Click to look with the mouse · WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc release mouse';
   requestAnimationFrame(frame);
 }
 $('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); setMode('free'); $('free').blur(); last = performance.now(); requestAnimationFrame(frame); };
@@ -381,7 +384,7 @@ addEventListener('keydown', e => {
   if (KEYS[e.code]) { held.add(KEYS[e.code]); note = ''; }
   else if (e.repeat) return;
   else if (e.code === 'KeyE') use();
-  else if (e.code === 'KeyR') { note = 'Back at the start. Doors stay as you left them.'; toStart(); }
+  else if (e.code === 'KeyR') { if (e.shiftKey) freeOpen.clear(); note = e.shiftKey ? 'Back at the start. All doors closed.' : 'Back at the start. Doors stay as you left them.'; toStart(); }
   else if (e.code === 'KeyN') { held.clear(); document.exitPointerLock?.(); const b = el.getBoundingClientRect(); pickSpot(b.left + b.width/2, b.top + b.height/2); }
   else return;
   e.preventDefault();

@@ -1,3 +1,4 @@
+import { isSecretSwitch } from "./routeState.ts";
 import type { Area, ExpandedArea, PlayerSpec, Vec3 } from "./types.ts";
 
 // Search the whole sill floor, independent of authored routes. Split at every
@@ -77,11 +78,14 @@ export function gateBypasses(area: Area, expanded: ExpandedArea, player: PlayerS
       path.push(point);
       direction = step;
     }
-    const secret =
-      door.tag === "secret" ||
-      door.material === "secret" ||
-      area.interactives.some((i) => i.opens === door.pieceId && i.tag === "secret");
-    paths.set(door.pieceId, { path: path.reverse(), secret });
+    const secret = area.interactives.some(
+      (i) => i.opens === door.pieceId && isSecretSwitch(area, i),
+    );
+    // Approach the closed door from the same side as the spawn.
+    const spawn = area.routes.find((route) => route.kind === "main")?.points[0];
+    const axis = acrossX ? 0 : 2;
+    if (spawn && spawn[axis] < (faces[0][axis] + faces[1][axis]) / 2) path.reverse();
+    paths.set(door.pieceId, { path, secret });
   }
   return paths;
 }

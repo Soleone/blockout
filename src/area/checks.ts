@@ -38,7 +38,7 @@ export interface CheckReport {
   ok: boolean;
   player: PlayerSpec;
   checks: CheckResult[];
-  alternateGatePaths: { door: string; point: Vec3 }[];
+  gatePaths: { door: string; path: Vec3[]; secret: boolean }[];
   routes: {
     id: string;
     opened: string[];
@@ -754,19 +754,17 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
     ...traversal.checks,
     checkCoplanarOverlaps(expanded),
   ];
-  const alternateGatePaths: CheckReport["alternateGatePaths"] = [];
+  const gatePaths: CheckReport["gatePaths"] = [];
   for (const [door, { path, secret }] of gateBypasses(area, expanded, player)) {
-    if (!secret) {
-      alternateGatePaths.push({ door, point: path[1] });
-      continue;
-    }
+    gatePaths.push({ door, path, secret });
+    if (!secret) continue;
     checks.push({
       id: "geo:bypass:" + door,
       label: "Closed door bypass",
       category: "obstruction",
       ok: false,
       focus: { point: path[1] },
-      detail: `Can walk around ${door} without activating ${area.interactives.find((i) => i.opens === door)!.id}. Path (m): ${path.map((p) => p.map((n) => +n.toFixed(2)).join(", ")).join(" → ")}`,
+      detail: `Can walk around ${door} without activating ${area.interactives.find((i) => i.opens === door)!.id}.`,
     });
   }
   for (const stop of area.stops) {
@@ -811,7 +809,7 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
   }
   return {
     areaId: area.id,
-    alternateGatePaths,
+    gatePaths,
     routes: traversal.routes,
     profile: pacing.profile,
     ok: checks.every((c) => c.ok),

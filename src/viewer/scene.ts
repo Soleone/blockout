@@ -1,3 +1,4 @@
+import { addSwitches } from "@/area/switches.ts";
 import { openAtStop } from "@/area/routeState.ts";
 import { connectionOverlay } from "@/area/connections.ts";
 import * as THREE from "three";
@@ -82,7 +83,7 @@ export interface AreaViewer {
   setSecrets: (secrets: boolean) => void;
   setProgress: (t: number) => void;
   toggleTour: (speed: number) => void;
-  walkFreely: (player: PlayerSpec) => void;
+  walkFreely: (player: PlayerSpec, path?: Vec3[]) => void;
   selectStop: (index: number, look?: Vec3) => void;
   selectStopById: (id: string) => void;
   setOrbit: (orbit: OrbitParams) => void;
@@ -159,6 +160,7 @@ export function createAreaViewer(
   const rendererSize = new THREE.Vector2();
 
   const scene = new THREE.Scene();
+  const updateSwitches = addSwitches(THREE, scene, area.interactives);
   const connections = new THREE.Group();
   scene.add(connections);
   const overlay = connectionOverlay(area);
@@ -722,6 +724,7 @@ export function createAreaViewer(
     const eyeMode = mode === "walk";
 
     const opened = openedPieces();
+    updateSwitches(opened);
     for (const st of statefulObjects) {
       const isOpen = opened.has(st.pieceId);
       st.obj.visible = st.state === "open" ? isOpen : !isOpen;
@@ -918,9 +921,21 @@ export function createAreaViewer(
     notify();
   };
 
+  const trail = new THREE.Group();
+  scene.add(trail);
+  const clearTrail = () => {
+    for (const mark of trail.children)
+      if (mark instanceof THREE.Mesh) {
+        mark.geometry.dispose();
+        mark.material.dispose();
+      }
+    trail.clear();
+  };
+
   const leaveFoot = () => {
     if (!onFoot) return;
     cancelAnimationFrame(onFoot.frame);
+    clearTrail();
     onFoot = null;
     walkFreePos = null;
     footKeys.clear();
@@ -962,12 +977,13 @@ export function createAreaViewer(
   const lowest = Math.min(...expanded.boxes.map((b) => b.bounds[2]));
   const returnToStart = (note: string) => {
     if (!onFoot || !mainRoute) return;
+    clearTrail();
     onFoot.body = standAt(mainRoute.points[0]);
     footNote = note;
   };
 
-  const walkFreely = (player: PlayerSpec) => {
-    if (onFoot) {
+  const walkFreely = (player: PlayerSpec, path?: Vec3[]) => {
+    if (onFoot && !path) {
       setMode("walk");
       return;
     }
@@ -975,18 +991,37 @@ export function createAreaViewer(
     smoothCameraGoal = null;
     walkFreePos = null;
     captured = null;
+    leaveFoot();
     const { eye, yaw: startYaw, pitch: startPitch } = getRailLook();
     freeYaw = startYaw;
     freePitch = startPitch;
     onFoot = {
       player,
-      opened: openedPieces(),
+      opened: path ? new Set() : openedPieces(),
       body: { feet: [0, 0, 0], rise: 0, grounded: false },
       frame: 0,
     };
     onFoot.body = standAt([eye.x, eye.y - eyeHeight, eye.z]);
     walkFreePos = eye.clone();
     footNote = "";
+    if (path) {
+      const [start, next] = path;
+      onFoot.body = { feet: [...start], rise: 0, grounded: true };
+      walkFreePos.set(start[0], start[1] + player.eyeHeight, start[2]);
+      freeYaw = Math.atan2(next[0] - start[0], next[2] - start[2]);
+      freePitch = -0.65;
+      for (let i = 1; i < path.length; i++) {
+        const a = v3(path[i - 1]),
+          b = v3(path[i]);
+        const mark = new THREE.Mesh(
+          new THREE.BoxGeometry(Math.abs(a.x - b.x) + 0.09, 0.012, Math.abs(a.z - b.z) + 0.09),
+          new THREE.MeshBasicMaterial({ color: 0xffad24, toneMapped: false }),
+        );
+        mark.position.copy(a.lerp(b, 0.5));
+        mark.position.y += 0.03;
+        trail.add(mark);
+      }
+    }
     container.append(footHint, crosshair);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     mode = "walk";
@@ -1022,7 +1057,9 @@ export function createAreaViewer(
       footHint.textContent = found
         ? `E: ${found.inter.label}`
         : footNote ||
-          "Click to look with the mouse · WASD move · Space jump · E use · N note · R back to the start, doors stay open · Esc release mouse";
+          (trail.children.length
+            ? "Follow the gold line · WASD move · Click to look · Shift+R restart with doors closed"
+            : "Click to look · WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc release mouse");
       onFoot.frame = requestAnimationFrame(tick);
     };
     onFoot.frame = requestAnimationFrame(tick);
@@ -1894,8 +1931,14 @@ export function createAreaViewer(
     e.stopImmediatePropagation();
     if (e.repeat) return;
     if (e.code === "KeyE") pullInReach();
-    else if (e.code === "KeyR") returnToStart("Back at the start. Doors stay as you left them.");
-    else if (e.code === "KeyN") {
+    else if (e.code === "KeyR") {
+      if (e.shiftKey) onFoot.opened.clear();
+      returnToStart(
+        e.shiftKey
+          ? "Back at the start. All doors closed."
+          : "Back at the start. Doors stay as you left them.",
+      );
+    } else if (e.code === "KeyN") {
       footKeys.clear();
       document.exitPointerLock();
       const rect = container.getBoundingClientRect();

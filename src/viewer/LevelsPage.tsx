@@ -1146,6 +1146,33 @@ export function LevelsPage({
                 className="ld-stage h-[64vh] min-h-[360px] w-full rounded-md border border-border"
                 aria-label="3D level design sketch. Left-drag to orbit, right-drag or Shift-drag to pan, scroll to zoom, WASD to move. Click a spot to leave a note."
               />
+              {report.gatePaths.map(({ door, path, secret }) => (
+                <div
+                  key={door}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm"
+                >
+                  <div>
+                    <strong className={secret ? "text-destructive" : undefined}>
+                      {secret ? "Secret accessible before activation" : "Alternate route found"}
+                    </strong>
+                    <p className="text-muted-foreground">
+                      You can walk around {door} while it’s closed.
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!!draftPick}
+                    onClick={() => {
+                      viewerRef.current?.walkFreely(report.player, path);
+                      stageRef.current?.scrollIntoView({ block: "center" });
+                    }}
+                  >
+                    <Footprints />
+                    Try bypass
+                  </Button>
+                </div>
+              ))}
               <div className="flex flex-wrap items-center gap-2">
                 <CameraModeToggle
                   mode={viewerState.mode}

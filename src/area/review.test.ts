@@ -300,6 +300,10 @@ test("area.traversal: closed doors cannot be bypassed off-route on either axis",
   if (door.type !== "box" || !door.states) throw new Error();
   door.tag = "secret";
   door.states.closed[4] = -0.2;
+  const [bypass] = checkArea(area).gatePaths;
+  expect(bypass).toMatchObject({ door: "gate", secret: true });
+  expect(bypass.path[0][0]).toBeLessThan(6);
+  expect(bypass.path.at(-1)![0]).toBeGreaterThan(7);
   area.pieces.push({ type: "box", id: "wall", bounds: [-1, 11, 0, 3, -2, -1] });
   expect(checkArea(area).ok).toBe(false);
   expect(reviewItems(area, checkArea(area))).toContainEqual(

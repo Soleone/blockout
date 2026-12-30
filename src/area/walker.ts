@@ -106,7 +106,12 @@ export function usableFrom(
       if (at) return { inter, at };
       continue;
     }
-    const to = [inter.at[0] - eye[0], inter.at[1] - eye[1], inter.at[2] - eye[2]];
+    // A lever's anchor is on the floor. Aim at its handle.
+    const to = [
+      inter.at[0] - eye[0],
+      inter.at[1] + (inter.kind === "lever" ? 1.05 : 0) - eye[1],
+      inter.at[2] - eye[2],
+    ];
     const away = Math.hypot(to[0], to[1], to[2]) || 1;
     const dir = [to[0] / away, to[1] / away, to[2] / away];
     if (away > 2.4 || dir[0] * facing[0] + dir[1] * facing[1] + dir[2] * facing[2] < 0.85) continue;

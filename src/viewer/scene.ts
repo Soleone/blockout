@@ -1,3 +1,4 @@
+import { recordWalk, type Playthrough, type WalkFrame } from "./playthrough.ts";
 import { addSwitches } from "@/area/switches.ts";
 import { openAtStop } from "@/area/routeState.ts";
 import { connectionOverlay } from "@/area/connections.ts";
@@ -83,6 +84,7 @@ export interface AreaViewer {
   setSecrets: (secrets: boolean) => void;
   setProgress: (t: number) => void;
   toggleTour: (speed: number) => void;
+  inspectWalk: (frame: WalkFrame) => void;
   walkFreely: (player: PlayerSpec, path?: Vec3[]) => void;
   selectStop: (index: number, look?: Vec3) => void;
   selectStopById: (id: string) => void;
@@ -103,6 +105,7 @@ interface ViewerCallbacks {
   onPiece?: (id: string | undefined, point: Vec3, bounds?: Bounds) => void;
   eyeHeight?: number;
   initialStop?: number;
+  onWalk?: (run: Playthrough) => void;
   onStateChange?: (state: ViewerState) => void;
   onPickSpot?: (pick: SpotPick) => void;
   onClickDraft?: () => void;
@@ -571,6 +574,21 @@ export function createAreaViewer(
   let freePitch = 0;
   let onFoot: { player: PlayerSpec; body: Walker; opened: Set<string>; frame: number } | null =
     null;
+  let recording: ReturnType<typeof recordWalk> | undefined;
+  let inspectedDoors: Set<string> | undefined;
+  const sampleWalk = (event?: string, cut = false, used?: string) => {
+    if (onFoot)
+      recording?.sample(
+        performance.now(),
+        onFoot.body.feet,
+        freeYaw,
+        freePitch,
+        onFoot.opened,
+        event,
+        cut,
+        used,
+      );
+  };
   let practice = practiceWalk();
   const practiceHint = document.createElement("div");
   practiceHint.className = "ld-foot-hint ld-practice";
@@ -636,6 +654,7 @@ export function createAreaViewer(
 
   const openedPieces = (): Set<string> => {
     if (onFoot) return onFoot.opened;
+    if (inspectedDoors) return inspectedDoors;
     if (offRouteStop) return openAtStop(area, offRouteStop);
     const open = new Set(mainRoute?.opened);
     for (const inter of area.interactives) {
@@ -937,7 +956,13 @@ export function createAreaViewer(
   };
 
   const leaveFoot = () => {
+    inspectedDoors = undefined;
     if (!onFoot) return;
+    if (recording) {
+      sampleWalk("Finish");
+      callbacks.onWalk?.(recording.run);
+      recording = undefined;
+    }
     cancelAnimationFrame(onFoot.frame);
     clearTrail();
     onFoot = null;
@@ -978,6 +1003,7 @@ export function createAreaViewer(
       practice.interrupt();
       onFoot.body = standAt(at === inter.to ? inter.at : inter.to);
     }
+    sampleWalk(inter.label, inter.kind === "lift", inter.id);
     footNote = inter.action;
   };
 
@@ -987,6 +1013,7 @@ export function createAreaViewer(
     clearTrail();
     practice.interrupt();
     onFoot.body = standAt(mainRoute.points[0]);
+    sampleWalk("Restart", true);
     footNote = note;
   };
 
@@ -996,20 +1023,26 @@ export function createAreaViewer(
       return;
     }
     pauseTour();
+    const selected =
+      inspectedDoors && walkFreePos && !path
+        ? { eye: walkFreePos.clone(), yaw: freeYaw, pitch: freePitch, opened: inspectedDoors }
+        : undefined;
     smoothCameraGoal = null;
     walkFreePos = null;
     captured = null;
     leaveFoot();
-    const { eye, yaw: startYaw, pitch: startPitch } = getRailLook();
+    const { eye, yaw: startYaw, pitch: startPitch } = selected ?? getRailLook();
     freeYaw = startYaw;
     freePitch = startPitch;
     onFoot = {
       player,
-      opened: path ? new Set() : openedPieces(),
+      opened: path ? new Set() : (selected?.opened ?? openedPieces()),
       body: { feet: [0, 0, 0], rise: 0, grounded: false },
       frame: 0,
     };
-    onFoot.body = standAt([eye.x, eye.y - eyeHeight, eye.z]);
+    onFoot.body = selected
+      ? { feet: [eye.x, eye.y - eyeHeight, eye.z], rise: 0, grounded: false }
+      : standAt([eye.x, eye.y - eyeHeight, eye.z]);
     walkFreePos = eye.clone();
     footNote = "";
     if (path) {
@@ -1031,6 +1064,10 @@ export function createAreaViewer(
       }
     }
     practice = practiceWalk();
+    if (callbacks.onWalk) {
+      recording = recordWalk(performance.now());
+      sampleWalk(path ? "Bypass test" : "Start");
+    }
     container.append(footHint, practiceHint, crosshair);
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     mode = "walk";
@@ -1055,14 +1092,19 @@ export function createAreaViewer(
         player,
         seconds,
       );
-      practice.step(before, onFoot.body);
+      const landed = practice.step(before, onFoot.body);
+      if (before.grounded && onFoot.body.rise > 0 && !onFoot.body.climbing) sampleWalk("Jump");
+      else if (landed) sampleWalk("Landed · " + landed);
+      else sampleWalk();
       const status = practice.status();
       if (practiceHint.textContent !== status) practiceHint.textContent = status;
       const { feet } = onFoot.body;
-      if (feet[1] < lowest - 15)
+      if (feet[1] < lowest - 15) {
+        sampleWalk("Fell out");
         returnToStart(
           `You fell out of the level near ${feet[0].toFixed(1)}, ${feet[2].toFixed(1)}. Back at the start.`,
         );
+      }
       const [px, py, pz] = onFoot.body.feet;
       walkFreePos.set(px, py + player.eyeHeight, pz);
       draw();
@@ -1116,7 +1158,7 @@ export function createAreaViewer(
 
   const setMode = (next: ViewerMode) => {
     pauseTour();
-    const wasOnFoot = onFoot !== null;
+    const wasOnFoot = onFoot !== null || !!inspectedDoors;
     leaveFoot();
     if (mode === next && !wasOnFoot) return;
     mode = next;
@@ -1944,8 +1986,10 @@ export function createAreaViewer(
     e.stopImmediatePropagation();
     if (e.repeat) return;
     if (e.code === "KeyE") pullInReach();
-    else if (e.code === "KeyC") practice.save(onFoot.body, freeYaw, freePitch, onFoot.opened);
-    else if (e.code === "KeyV") {
+    else if (e.code === "KeyC") {
+      practice.save(onFoot.body, freeYaw, freePitch, onFoot.opened);
+      if (onFoot.body.grounded) sampleWalk("Checkpoint");
+    } else if (e.code === "KeyV") {
       const saved = practice.retry(onFoot.opened);
       if (!saved) return;
       footKeys.clear();
@@ -1953,6 +1997,7 @@ export function createAreaViewer(
       onFoot.body = saved.body;
       freeYaw = saved.yaw;
       freePitch = saved.pitch;
+      sampleWalk("Retry", true);
       const [x, y, z] = saved.body.feet;
       walkFreePos?.set(x, y + onFoot.player.eyeHeight, z);
     } else if (e.code === "KeyR") {
@@ -2031,6 +2076,7 @@ export function createAreaViewer(
   notify();
 
   const dispose = () => {
+    recording = undefined;
     leaveFoot();
     if (tourFrame !== null) cancelAnimationFrame(tourFrame);
     if (moveRaf !== null) cancelAnimationFrame(moveRaf);
@@ -2079,6 +2125,20 @@ export function createAreaViewer(
     setProgress,
     toggleTour,
     walkFreely,
+    inspectWalk(frame) {
+      pauseTour();
+      leaveFoot();
+      smoothCameraGoal = null;
+      captured = null;
+      mode = "walk";
+      inspectedDoors = new Set(frame.opened);
+      walkFreePos = v3(frame.feet);
+      walkFreePos.y += eyeHeight;
+      freeYaw = frame.yaw;
+      freePitch = frame.pitch;
+      repaint();
+      notify();
+    },
     getCurrentCamera,
     highlight,
     selectStop,

@@ -182,6 +182,7 @@ export function practiceWalk() {
           : " · " + (height > 0 ? "↑ " : "↓ ") + Math.abs(height).toFixed(2) + " m");
       takeoff = undefined;
       message = "";
+      return result;
     },
     status() {
       const controls = spot ? "C replace · V retry" : "C save checkpoint";

@@ -1,3 +1,5 @@
+import { PlaythroughReview } from "./PlaythroughReview.tsx";
+import type { Playthrough } from "./playthrough.ts";
 import {
   BookOpen,
   Camera,
@@ -332,6 +334,7 @@ export function LevelsPage({
   const [area, setArea] = useState<Area | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
+  const [lastWalk, setLastWalk] = useState<{ area: Area; run: Playthrough }>();
   const [viewerState, setViewerState] = useState<ViewerState>({
     mode: "above",
     lit: true,
@@ -490,6 +493,7 @@ export function LevelsPage({
     const viewer = createAreaViewer(el, area, {
       eyeHeight: game.player?.eyeHeight,
       initialStop: restore?.selectedStop,
+      onWalk: (run) => setLastWalk({ area, run }),
       onStateChange: (next) => setViewerState(next),
       onPing: (point, altKey) => {
         if (mpModeRef.current === "solo") return false;
@@ -1191,7 +1195,7 @@ export function LevelsPage({
                     aria-pressed={viewerState.onFoot}
                     onClick={() => viewerRef.current?.walkFreely(report.player)}
                   >
-                    <Footprints /> Walk freely
+                    <Footprints /> {viewerState.onFoot ? "Finish walk" : "Walk freely"}
                   </Button>
                 </HotkeyTooltip>
                 <HotkeyTooltip
@@ -1253,6 +1257,23 @@ export function LevelsPage({
                   </Button>
                 </HotkeyTooltip>
               </div>
+              {viewerState.onFoot ? (
+                <p className="text-xs text-muted-foreground">
+                  Recording movement locally · Finish walk to review your route and switches
+                </p>
+              ) : (
+                lastWalk?.area === area && (
+                  <PlaythroughReview
+                    area={area}
+                    run={lastWalk.run}
+                    discard={() => setLastWalk(undefined)}
+                    inspect={(frame, focus = true) => {
+                      viewerRef.current?.inspectWalk(frame);
+                      if (focus) stageRef.current?.scrollIntoView({ block: "center" });
+                    }}
+                  />
+                )
+              )}
               {!viewerState.onFoot && (
                 <p className="text-xs text-muted-foreground">
                   {viewerState.mode === "walk"

@@ -1,5 +1,9 @@
 # Notes
 
+## Three camera modes, 2026-12-29
+
+Soleone wants one group with three modes: **Top** (was From above), **Explore** (was Walk freely) and **Walk it**. Explore captures the mouse, so looking around needs no button held. Escape goes to Walk it.
+
 ## Viewer controls, 2026-12-29
 
 Soleone wants the buttons that change the view grouped and icon only, a button that hides the numbers and notes for a clean map, and a button at the top right that gives the map as much of the window as possible.

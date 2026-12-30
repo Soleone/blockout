@@ -93,6 +93,7 @@ main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:20px;padding-top
 .note-meta{color:var(--soft);font-size:12px}
 button.b{min-height:40px;padding:0 14px;font:500 15px system-ui,sans-serif;color:var(--ink);background:none;border:1px solid var(--ink);cursor:pointer}
 button.b[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.modes{display:flex}.modes .b+.b{border-left:0}
 #s{flex:1 1 180px;height:40px;accent-color:var(--way)}
 ol{list-style:none;margin:0;padding:0}
 li button{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;cursor:pointer}
@@ -112,7 +113,7 @@ body.shot #stage{height:100vh;border:0}
 <header><h1>${escapeHtml(area.title)}</h1><p>${escapeHtml(area.brief)}</p></header>
 <main><div>
 <div id="stage" aria-label="3D sketch. Drag to turn or look around."><div id="practice" role="status"></div><div id="hint" role="status"></div></div>
-<div class="bar"><button class="b" id="above" aria-pressed="true">From above</button><button class="b" id="walk" aria-pressed="false">Walk it</button><button class="b" id="free" aria-pressed="false">Walk freely</button><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
+<div class="bar"><div class="modes" role="group" aria-label="Camera mode"><button class="b" id="above" aria-pressed="true">Top</button><button class="b" id="free" aria-pressed="false">Explore</button><button class="b" id="walk" aria-pressed="false">Walk it</button></div><input id="s" type="range" min="0" max="1000" value="0" aria-label="Position along route"><button class="b" id="light" aria-pressed="true">Light</button><button class="b" id="xray" aria-pressed="true">Secrets</button></div>
 <form class="draft" id="draft"><span class="note-meta" id="draftMeta"></span><input id="draftText" type="text" placeholder="Type a note for this spot"><button class="b" type="submit">Save note</button><button class="b" type="button" id="draftCancel">Cancel</button></form>
 </div><aside><ol id="list"></ol>${exits ? `<div class="inter"><h2>Connections</h2><ul>${exits}</ul></div>` : ""}<div class="inter" id="inter"></div><div class="notes" id="notesBox"><div class="notes-h"><b>Notes</b><span><button class="b" type="button" id="copyNotes">Copy notes</button></span></div><div class="notes-list" id="notesList"></div></div></aside></main>
 <section><h2>Checked against the geometry</h2><dl id="checks"></dl></section>
@@ -352,7 +353,7 @@ $('above').onclick = () => setMode('above'); $('walk').onclick = () => setMode('
 const START = mainR ? mainR.points[0] : [0, 0, 0], held = new Set(), freeOpen = new Set();
 const LOWEST = Math.min(...expanded.boxes.map(b => b.bounds[2]));
 const KEYS = { KeyW: 'w', ArrowUp: 'w', KeyS: 's', ArrowDown: 's', KeyA: 'a', ArrowLeft: 'a', KeyD: 'd', ArrowRight: 'd', Space: 'jump' };
-let body, freeYaw = 0, freePitch = 0, last = 0, note = '';
+let body, freeYaw = 0, freePitch = 0, last = 0, note = '', releasedForNote = false;
 function facing() { return new T.Vector3(Math.sin(freeYaw)*Math.cos(freePitch), Math.sin(freePitch), Math.cos(freeYaw)*Math.cos(freePitch)); }
 function toStart() {
   practice.interrupt();
@@ -384,14 +385,17 @@ function frame(now) {
   if (body.feet[1] < LOWEST - 15) { note = 'You fell out of the level near ' + body.feet[0].toFixed(1) + ', ' + body.feet[2].toFixed(1) + '. Back at the start.'; toStart(); }
   draw();
   const found = inReach();
-  $('hint').textContent = found ? 'E: ' + found.inter.label : note || 'Click to look with the mouse · WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc release mouse';
+  $('hint').textContent = found ? 'E: ' + found.inter.label : note || (document.pointerLockElement === el ? '' : 'Click to capture the mouse · ') + 'WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc leave';
   requestAnimationFrame(frame);
 }
-$('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); setMode('free'); $('free').blur(); last = performance.now(); requestAnimationFrame(frame); };
+// Refused when the page is embedded or was just released. Dragging still looks around.
+const captureMouse = () => el.requestPointerLock?.()?.catch?.(() => {});
+$('free').onclick = () => { if (mode === 'free') return; if (!body) toStart(); setMode('free'); $('free').blur(); captureMouse(); last = performance.now(); requestAnimationFrame(frame); };
 addEventListener('keydown', e => {
   if (mode !== 'free' || e.target.closest?.('input') || e.ctrlKey || e.metaKey) return;
   if (KEYS[e.code]) { held.add(KEYS[e.code]); note = ''; }
   else if (e.repeat) return;
+  else if (e.code === 'Escape') setMode('walk');
   else if (e.code === 'KeyE') use();
   else if (e.code === 'KeyC') practice.save(body,freeYaw,freePitch,freeOpen);
   else if (e.code === 'KeyV') {
@@ -399,12 +403,19 @@ addEventListener('keydown', e => {
     if(saved){ held.clear(); note=''; body=saved.body; freeYaw=saved.yaw; freePitch=saved.pitch; }
   }
   else if (e.code === 'KeyR') { if (e.shiftKey) freeOpen.clear(); note = e.shiftKey ? 'Back at the start. All doors closed.' : 'Back at the start. Doors stay as you left them.'; toStart(); }
-  else if (e.code === 'KeyN') { held.clear(); document.exitPointerLock?.(); const b = el.getBoundingClientRect(); pickSpot(b.left + b.width/2, b.top + b.height/2); }
+  else if (e.code === 'KeyN') { held.clear(); releasedForNote = document.pointerLockElement === el; document.exitPointerLock?.(); const b = el.getBoundingClientRect(); pickSpot(b.left + b.width/2, b.top + b.height/2); }
   else return;
   e.preventDefault();
 });
 addEventListener('keyup', e => held.delete(KEYS[e.code]));
 addEventListener('blur', () => held.clear());
+// The browser handles Escape itself while the mouse is captured, so losing the capture is the signal.
+document.addEventListener('pointerlockchange', () => {
+  const locked = document.pointerLockElement === el;
+  if (locked && mode !== 'free') document.exitPointerLock();
+  else if (!locked && mode === 'free' && !releasedForNote) setMode('walk');
+  releasedForNote = false;
+});
 function turn(dx, dy) { freeYaw -= dx*0.0025; freePitch = Math.max(-1.5, Math.min(1.5, freePitch - dy*0.0025)); }
 document.addEventListener('mousemove', e => { if (mode === 'free' && document.pointerLockElement === el) turn(e.movementX, e.movementY); });
 
@@ -413,7 +424,7 @@ $('xray').onclick = () => { secrets = !secrets; $('xray').setAttribute('aria-pre
 $('s').oninput = e => { offWay = null; pos = e.target.value / 1000 * total; ly = lp = 0; let n = 0; stops.forEach((x, i) => { if (x.s !== null && x.s <= pos + 0.5) n = i; }); mark(n); mode === 'walk' ? draw() : setMode('walk'); };
 el.onpointerdown = e => { if (mode === 'free' && document.pointerLockElement === el) return; if (e.target.className?.includes?.('pin')) return; drag = [e.clientX, e.clientY]; tap = { m: 0, b: e.button }; el.setPointerCapture(e.pointerId); };
 el.onpointermove = e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; if (tap) tap.m += Math.hypot(dx, dy); if (mode === 'free') turn(dx * 2, dy * 2); else if (mode === 'walk') { ly -= dx*0.005; lp -= dy*0.005; } else { yaw -= dx*0.006; pitch = Math.max(0.05, Math.min(1.5, pitch + dy*0.005)); } draw(); };
-el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') if (mode === 'free') el.requestPointerLock?.()?.catch?.(() => {}); else pickSpot(e.clientX, e.clientY); };
+el.onpointerup = el.onpointercancel = e => { const ok = e.type === 'pointerup' && tap && tap.b <= 0 && tap.m <= 6; drag = null; tap = null; if (ok && params.get('shot') !== '1') if (mode === 'free') captureMouse(); else pickSpot(e.clientX, e.clientY); };
 el.addEventListener('wheel', e => { if (mode !== 'above') return; e.preventDefault(); dist = Math.max(18, Math.min(120, dist * (1 + e.deltaY * 0.001))); draw(); }, { passive: false });
 
 // Apply URL view or custom note camera parameters for headless screenshot capture

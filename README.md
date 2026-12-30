@@ -29,7 +29,7 @@ pnpm install
 pnpm dev
 ```
 
-Open a sketch from **Levels**. Use **Open JSON** to load any other area JSON file, **From above / Walk it / Light / Secrets** to inspect it, **Walk freely** to walk it with the player's size and jump, **T** for themes, and **Export HTML** to save a standalone single-file page you can share.
+Open a sketch from **Levels**. Use **Open JSON** to load any other area JSON file, **Top / Walk it / Light / Secrets** to inspect it, **Explore** to walk it with the player's size and jump, **T** for themes, and **Export HTML** to save a standalone single-file page you can share.
 
 Choose **Edit pieces** on a saved variant. Try **North up**, select a piece in the scene or list and use the step buttons to move or resize it. To add geometry, choose a platform, wall, staircase or pillar and click a surface. For stairs, click the starting surface, choose **Fit to landing**, then click the destination platform. The steps meet its nearest edge and top height. Stairs and bridges turn around their start. Use **Show original** to compare, or Ctrl/Cmd+Z to undo and Shift+Ctrl/Cmd+Z to redo. Routes and stops stay fixed. Review the live checks and **Save as new variant** to keep the result. Reopening the editor in the same tab restores unsaved geometry as one undoable change if the source is unchanged and session storage is available.
 
@@ -43,7 +43,7 @@ pnpm check-area areas/sunken-bell.json --out /tmp/sunken-bell-shots
 
 Optional flags:
 
-- `--export-html <file.html>` saves a shareable single-file HTML sketch. **Walk freely** in it walks the level with the player's size and jump.
+- `--export-html <file.html>` saves a shareable single-file HTML sketch. **Explore** in it walks the level with the player's size and jump.
 - `--player '{"height":1.92,"walkSpeed":6,"maxStep":0.45,"maxJumpDist":5}'` overrides default player measurements.
 - `--no-shots` runs only the headless checks (takes < 1 s).
 

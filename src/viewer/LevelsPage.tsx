@@ -621,7 +621,7 @@ export function LevelsPage({
   useHotkey({
     id: "viewer.mode",
     shortcut: "v",
-    label: "Toggle From above / Walk it",
+    label: "Toggle Top / Walk it",
     group: "3D Viewer",
     enabled: singleViewerActive,
     handler: () => {
@@ -632,7 +632,7 @@ export function LevelsPage({
   useHotkey({
     id: "viewer.foot",
     shortcut: "f",
-    label: "Walk freely",
+    label: "Explore",
     group: "3D Viewer",
     enabled: singleViewerActive && !editing && !draftPick,
     handler: () => {
@@ -1268,8 +1268,8 @@ export function LevelsPage({
                   <HotkeyTooltip
                     label={
                       viewerState.onFoot
-                        ? "Finish walk"
-                        : "Walk freely with the player's size and jump, from the selected stop"
+                        ? "Finish exploring"
+                        : "Explore with the player's size and jump, from the selected stop"
                     }
                     shortcut="f"
                     side="top"
@@ -1278,7 +1278,7 @@ export function LevelsPage({
                       size="icon"
                       variant={viewerState.onFoot ? "default" : "outline"}
                       disabled={!!draftPick}
-                      aria-label="Walk freely"
+                      aria-label="Explore"
                       aria-pressed={viewerState.onFoot}
                       onClick={() => viewerRef.current?.walkFreely(report.player)}
                     >
@@ -1330,7 +1330,7 @@ export function LevelsPage({
               </div>
               {viewerState.onFoot ? (
                 <p className="text-xs text-muted-foreground">
-                  Recording movement locally · Finish the walk (F) to review your route and switches
+                  Recording movement locally · Leave Explore (Esc) to review your route and switches
                 </p>
               ) : (
                 lastWalk?.area === area && (

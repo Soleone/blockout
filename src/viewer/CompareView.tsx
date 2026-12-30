@@ -379,7 +379,7 @@ export function CompareView({
   useHotkey({
     id: "compare.mode",
     shortcut: "v",
-    label: "Toggle From above / Walk it",
+    label: "Toggle Top / Walk it",
     group: "3D Viewer",
     handler: () =>
       setShared((s) =>

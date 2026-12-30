@@ -595,6 +595,7 @@ export function createAreaViewer(
   practiceHint.setAttribute("role", "status");
   let footNote = "";
   const footKeys = new Set<string>();
+  let releasedForNote = false;
   const footHint = document.createElement("div");
   footHint.className = "ld-foot-hint";
   const crosshair = document.createElement("div");
@@ -1017,6 +1018,11 @@ export function createAreaViewer(
     footNote = note;
   };
 
+  const captureMouse = () => {
+    // Refused when the page is embedded or was just released. Dragging still looks around.
+    void container.requestPointerLock()?.catch(() => {});
+  };
+
   const walkFreely = (player: PlayerSpec, path?: Vec3[]) => {
     if (onFoot && !path) {
       setMode("walk");
@@ -1069,6 +1075,7 @@ export function createAreaViewer(
       sampleWalk(path ? "Bypass test" : "Start");
     }
     container.append(footHint, practiceHint, crosshair);
+    captureMouse();
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     mode = "walk";
     repaint();
@@ -1112,9 +1119,10 @@ export function createAreaViewer(
       footHint.textContent = found
         ? `E: ${found.inter.label}`
         : footNote ||
-          (trail.children.length
-            ? "Follow the gold line · WASD move · Click to look · Shift+R restart with doors closed"
-            : "Click to look · WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc release mouse");
+          (document.pointerLockElement === container ? "" : "Click to capture the mouse · ") +
+            (trail.children.length
+              ? "Follow the gold line · WASD move · Shift+R restart with doors closed · Esc leave"
+              : "WASD move · Space jump · E use · N note · R return · Shift+R reset doors · Esc leave");
       onFoot.frame = requestAnimationFrame(tick);
     };
     onFoot.frame = requestAnimationFrame(tick);
@@ -1871,8 +1879,7 @@ export function createAreaViewer(
     drag = null;
     tapStart = null;
     if (wasTap && onFoot) {
-      // Refused when the page is embedded or was just released. Dragging still looks around.
-      void container.requestPointerLock()?.catch(() => {});
+      captureMouse();
     } else if (wasTap) {
       pickSpot(e.clientX, e.clientY, e.altKey);
     }
@@ -1977,7 +1984,15 @@ export function createAreaViewer(
     freePitch = next.pitch;
   };
 
-  const FOOT_KEYS = /^(Key[WASDERNCV]|Arrow(Up|Down|Left|Right)|Space)$/;
+  // The browser handles Escape itself while the mouse is captured, so losing the capture is the signal.
+  const onPointerLockChange = () => {
+    const locked = document.pointerLockElement === container;
+    if (locked && !onFoot) document.exitPointerLock();
+    else if (!locked && onFoot && !releasedForNote) setMode("walk");
+    releasedForNote = false;
+  };
+
+  const FOOT_KEYS = /^(Key[WASDERNCV]|Arrow(Up|Down|Left|Right)|Space|Escape)$/;
   // Runs before the app's shortcuts, which use some of the same keys.
   const onFootKeyDown = (e: KeyboardEvent) => {
     if (!onFoot || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
@@ -1985,7 +2000,8 @@ export function createAreaViewer(
     e.preventDefault();
     e.stopImmediatePropagation();
     if (e.repeat) return;
-    if (e.code === "KeyE") pullInReach();
+    if (e.code === "Escape") setMode("walk");
+    else if (e.code === "KeyE") pullInReach();
     else if (e.code === "KeyC") {
       practice.save(onFoot.body, freeYaw, freePitch, onFoot.opened);
       if (onFoot.body.grounded) sampleWalk("Checkpoint");
@@ -2009,6 +2025,7 @@ export function createAreaViewer(
       );
     } else if (e.code === "KeyN") {
       footKeys.clear();
+      releasedForNote = document.pointerLockElement === container;
       document.exitPointerLock();
       const rect = container.getBoundingClientRect();
       pickSpot(rect.left + rect.width / 2, rect.top + rect.height / 2);
@@ -2051,6 +2068,7 @@ export function createAreaViewer(
   container.addEventListener("pointercancel", onPointerUp);
   container.addEventListener("wheel", onWheel, { passive: false });
   document.addEventListener("mousemove", onLockedMouse);
+  document.addEventListener("pointerlockchange", onPointerLockChange);
   window.addEventListener("keydown", onFootKeyDown, { capture: true });
   window.addEventListener("keydown", onKeyDown);
   window.addEventListener("keyup", onKeyUp);
@@ -2088,6 +2106,7 @@ export function createAreaViewer(
     container.removeEventListener("pointercancel", onPointerUp);
     container.removeEventListener("wheel", onWheel);
     document.removeEventListener("mousemove", onLockedMouse);
+    document.removeEventListener("pointerlockchange", onPointerLockChange);
     window.removeEventListener("keydown", onFootKeyDown, { capture: true });
     window.removeEventListener("keydown", onKeyDown);
     window.removeEventListener("keyup", onKeyUp);

@@ -32,29 +32,29 @@ export function CameraModeToggle({
 }) {
   return (
     <ButtonGroup aria-label="Camera mode">
-      <HotkeyTooltip label={`From above${scopeSuffix}`} shortcut="v" side={tooltipSide}>
+      <HotkeyTooltip label={`Top${scopeSuffix}`} shortcut="v" side={tooltipSide}>
         <Button
           variant={mode === "above" ? "default" : "outline"}
           size="icon"
-          aria-label="From above"
+          aria-label="Top"
           aria-pressed={mode === "above"}
           onClick={() => onChange("above")}
         >
           <Rotate3d />
         </Button>
       </HotkeyTooltip>
-      <HotkeyTooltip label={`Walk the route${scopeSuffix}`} shortcut="v" side={tooltipSide}>
+      {children}
+      <HotkeyTooltip label={`Walk it${scopeSuffix}`} shortcut="v" side={tooltipSide}>
         <Button
           variant={mode === "walk" ? "default" : "outline"}
           size="icon"
-          aria-label="Walk the route"
+          aria-label="Walk it"
           aria-pressed={mode === "walk"}
           onClick={() => onChange("walk")}
         >
           <Route />
         </Button>
       </HotkeyTooltip>
-      {children}
     </ButtonGroup>
   );
 }

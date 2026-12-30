@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Gamepad2,
   Keyboard,
+  Map as MapIcon,
   Settings2,
 } from "lucide-react";
 import { Fragment, useEffect, useState } from "react";
@@ -178,10 +179,23 @@ export function AppHeader({
             variant={route.section === "stories" ? "secondary" : "ghost"}
             size="sm"
             aria-current={route.section === "stories" ? "page" : undefined}
+            aria-label="Storyboards"
             onClick={() => onSelectTab("stories")}
           >
-            <BookOpen className="hidden sm:block" data-icon="inline-start" />
-            Storyboards
+            <BookOpen data-icon="inline-start" />
+            <span className="hidden sm:inline">Storyboards</span>
+          </Button>
+        </HotkeyTooltip>
+        <HotkeyTooltip label="World" shortcut="g w" side="bottom">
+          <Button
+            variant={route.section === "world" ? "secondary" : "ghost"}
+            size="sm"
+            aria-current={route.section === "world" ? "page" : undefined}
+            aria-label="World"
+            onClick={() => onSelectTab("world")}
+          >
+            <MapIcon data-icon="inline-start" />
+            <span className="hidden sm:inline">World</span>
           </Button>
         </HotkeyTooltip>
         <HotkeyTooltip label="Levels" shortcut="g l" side="bottom">
@@ -189,10 +203,11 @@ export function AppHeader({
             variant={route.section === "levels" ? "secondary" : "ghost"}
             size="sm"
             aria-current={route.section === "levels" ? "page" : undefined}
+            aria-label="Levels"
             onClick={() => onSelectTab("levels")}
           >
-            <Box className="hidden sm:block" data-icon="inline-start" />
-            Levels
+            <Box data-icon="inline-start" />
+            <span className="hidden sm:inline">Levels</span>
           </Button>
         </HotkeyTooltip>
       </nav>

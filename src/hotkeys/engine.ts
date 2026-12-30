@@ -1,4 +1,10 @@
-export type HotkeyGroup = "Navigation" | "Variants" | "Storyboard" | "3D Viewer" | "General";
+export type HotkeyGroup =
+  | "Navigation"
+  | "Variants"
+  | "Storyboard"
+  | "World"
+  | "3D Viewer"
+  | "General";
 
 export interface HotkeyBinding {
   id: string;

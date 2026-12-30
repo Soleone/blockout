@@ -19,7 +19,7 @@ export type CameraPose = z.infer<typeof CameraPoseSchema>;
 
 const PeerRouteSchema = z.object({
   game: z.string(),
-  section: z.enum(["stories", "levels"]),
+  section: z.enum(["stories", "world", "levels"]),
   storyId: z.string().optional(),
   levelId: z.string().optional(),
   variantId: z.string().optional(),
@@ -107,7 +107,7 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
     author: z.string().min(1).max(40),
     summary: z.string().min(1).max(200),
     timestamp: z.string(),
-    undoKind: z.enum(["area", "notes", "story"]).optional(),
+    undoKind: z.enum(["area", "notes", "story", "world"]).optional(),
     targetId: z.string().max(120).optional(),
   }),
   z.object({
@@ -139,13 +139,13 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("fetch_resource"),
     requestId: z.string().max(64),
-    kind: z.enum(["area", "notes", "story"]),
+    kind: z.enum(["area", "notes", "story", "world"]),
     id: z.string().min(1).max(120),
   }),
   z.object({
     type: z.literal("resource_data"),
     requestId: z.string().max(64),
-    kind: z.enum(["area", "notes", "story"]),
+    kind: z.enum(["area", "notes", "story", "world"]),
     id: z.string().min(1).max(120),
     data: z.unknown().optional(),
     error: z.string().optional(),
@@ -166,6 +166,8 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
       "story_link_level",
       "story_undo",
       "level_duplicate_variant",
+      "world_change",
+      "world_undo",
       "history_undo",
     ]),
     targetId: z.string().min(1).max(120),
@@ -180,7 +182,7 @@ const PeerMessageSchema = z.discriminatedUnion("type", [
   }),
   z.object({
     type: z.literal("sync_update"),
-    kind: z.enum(["game", "area", "notes", "story"]),
+    kind: z.enum(["game", "area", "notes", "story", "world"]),
     id: z.string().optional(),
     data: z.unknown(),
   }),

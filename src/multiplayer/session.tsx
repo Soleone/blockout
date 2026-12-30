@@ -12,6 +12,8 @@ import type { AreaNote, NotesFile } from "@/annotations/types.ts";
 import { normalizePalette, type Palette } from "@/story/palette.ts";
 import type { StoryEvent, StorySummary } from "@/story/types.ts";
 import type { AppRoute, Game } from "@/workspace/types.ts";
+import { changeWorld, undoWorld } from "@/world/api.ts";
+import type { WorldChange } from "@/world/types.ts";
 import { formatAgentContext, parseRoomInput } from "./mention.ts";
 import {
   type CameraPose,
@@ -60,7 +62,7 @@ export type RoomFeedItem =
       author: string;
       summary: string;
       timestamp: string;
-      undoKind?: "area" | "notes" | "story";
+      undoKind?: "area" | "notes" | "story" | "world";
       targetId?: string;
     }
   | {
@@ -117,7 +119,7 @@ function sameRoute(a?: AppRoute | null, b?: AppRoute | null): boolean {
       a.momentId === b.momentId
     );
   }
-  return false;
+  return a.section === "world";
 }
 
 export interface MultiplayerContextValue {
@@ -154,13 +156,13 @@ export interface MultiplayerContextValue {
   publishPresence: (camera?: CameraPose) => void;
   publishAgentState: (state: unknown, event?: StoryEvent) => void;
   registerHostAgentPrompter: (fn: ((text: string) => Promise<boolean>) | null) => void;
-  fetchRemoteResource: <T>(kind: "area" | "notes" | "story", id: string) => Promise<T>;
+  fetchRemoteResource: <T>(kind: "area" | "notes" | "story" | "world", id: string) => Promise<T>;
   sendMutation: <T = unknown>(
     action: Extract<PeerMessage, { type: "mutate" }>["action"],
     targetId: string,
     payload: unknown,
   ) => Promise<T>;
-  undoActivity: (kind: "area" | "notes" | "story", targetId: string) => Promise<void>;
+  undoActivity: (kind: "area" | "notes" | "story" | "world", targetId: string) => Promise<void>;
   jumpToPin: (pin: ChatPin) => void;
   latestJumpCamera: { pose: CameraPose; seq: number } | null;
   sendPing: (areaId: string, point: [number, number, number]) => void;
@@ -356,8 +358,8 @@ export function MultiplayerProvider({
     ): Promise<{
       data: unknown;
       summary: string;
-      syncKind: "area" | "notes" | "story" | "game";
-      undoKind?: "area" | "notes" | "story";
+      syncKind: "area" | "notes" | "story" | "world" | "game";
+      undoKind?: "area" | "notes" | "story" | "world";
     }> => {
       const qs = (summary: string) =>
         `author=${encodeURIComponent(author)}&summary=${encodeURIComponent(summary)}`;
@@ -439,6 +441,19 @@ export function MultiplayerProvider({
             summary: action === "story_undo" ? "Undid storyboard edit" : "Edited storyboard",
             syncKind: "story",
             undoKind: action === "story_undo" ? undefined : "story",
+          };
+        }
+        case "world_change":
+        case "world_undo": {
+          const undoing = action === "world_undo";
+          const data = undoing
+            ? await undoWorld(targetId)
+            : await changeWorld(targetId, payload as WorldChange);
+          return {
+            data,
+            summary: undoing ? "Undid world edit" : "Edited the world map",
+            syncKind: "world",
+            undoKind: undoing ? undefined : "world",
           };
         }
         case "level_duplicate_variant": {
@@ -593,7 +608,7 @@ export function MultiplayerProvider({
                   ? `/api/area/${encodeURIComponent(msg.id)}`
                   : msg.kind === "notes"
                     ? `/api/notes/${encodeURIComponent(msg.id)}`
-                    : `/api/story?id=${encodeURIComponent(msg.id)}`;
+                    : `/api/${msg.kind}?id=${encodeURIComponent(msg.id)}`;
               const res = await fetch(url, { cache: "no-store" });
               if (!res.ok) throw new Error(`Resource ${msg.kind}/${msg.id} not found`);
               const data = await res.json();
@@ -1335,7 +1350,7 @@ export function MultiplayerProvider({
   );
 
   const fetchRemoteResource = useCallback(
-    async <T,>(kind: "area" | "notes" | "story", id: string): Promise<T> => {
+    async <T,>(kind: "area" | "notes" | "story" | "world", id: string): Promise<T> => {
       const hostId = await waitForHost();
       return new Promise<T>((resolve, reject) => {
         if (!transportRef.current) {
@@ -1380,21 +1395,19 @@ export function MultiplayerProvider({
   );
 
   const undoActivity = useCallback(
-    async (kind: "area" | "notes" | "story", targetId: string) => {
+    async (kind: "area" | "notes" | "story" | "world", targetId: string) => {
+      const ownUndo = kind === "story" || kind === "world";
+      const action = ownUndo ? (`${kind}_undo` as const) : "history_undo";
+      const payload = ownUndo ? {} : { kind };
       if (isGuestConnection(connectionRef.current)) {
-        await sendMutation(
-          kind === "story" ? "story_undo" : "history_undo",
-          targetId,
-          kind === "story" ? {} : { kind },
-        );
+        await sendMutation(action, targetId, payload);
         return;
       }
-      const action = kind === "story" ? "story_undo" : "history_undo";
       const result = await executeHostMutation(
         nameRef.current.trim() || "Director",
         action,
         targetId,
-        kind === "story" ? {} : { kind },
+        payload,
       );
       if (transportRef.current) {
         transportRef.current.sendMessage({

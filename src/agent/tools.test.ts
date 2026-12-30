@@ -6,7 +6,8 @@ import type { AreaNote, NotesFile } from "../annotations/types.ts";
 import { storyStore } from "../story/store.ts";
 import type { Draft, StoryEvent } from "../story/types.ts";
 import { workspaceStore } from "../workspace/store.ts";
-import { type NoteAction, storyTools } from "./tools.ts";
+import { worldStore } from "../world/store.ts";
+import { type NoteAction, storyTools, worldTools } from "./tools.ts";
 
 const sampleArea = JSON.parse(readFileSync("areas/sunken-bell.json", "utf8"));
 
@@ -110,6 +111,27 @@ function makeHarness(gameId = "game-2") {
 }
 
 describe("agent tools", () => {
+  test("world.agent: changes the active game's map and tells open pages", async () => {
+    const h = makeHarness();
+    try {
+      const worlds = worldStore(join(h.root, "worlds"), () => h.workspace.listGames());
+      const change = worldTools(worlds, () => ({ page: "world", game: "game-2" })).find(
+        ({ name }) => name === "change_world",
+      )!;
+      const heard: unknown[] = [];
+      const place = { id: "hall", title: "Hall", at: [0, 0, 0], size: [20, 6, 20] };
+      await change.run(
+        { places: [place] },
+        { signal: new AbortController().signal, notify: (event) => heard.push(event) },
+      );
+      expect(worlds.read("game-2").world.places).toEqual([place]);
+      expect(worlds.read("game-1").world.places).toEqual([]);
+      expect(heard).toEqual([{ type: "world-changed" }]);
+    } finally {
+      h.cleanup();
+    }
+  });
+
   test("agent.notes: list_notes and update_note resolve, ask, reopen and notify open pages", async () => {
     const h = makeHarness();
     try {

@@ -23,8 +23,9 @@ import {
 } from "../workspace/pickDirectory.ts";
 import { workspaceStore } from "../workspace/store.ts";
 import { gamePlayer } from "../workspace/types.ts";
+import { worldStore } from "../world/store.ts";
 import { reviewSketch } from "./sketch.ts";
-import { instructions, type NoteAction, paletteTools, storyTools } from "./tools.ts";
+import { instructions, type NoteAction, paletteTools, storyTools, worldTools } from "./tools.ts";
 
 const defaultRoot = resolve(import.meta.dirname, "../..");
 
@@ -139,6 +140,7 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
   const desktop = options.desktop ?? process.env.BLOCKOUT_DESKTOP === "1";
   const stories = storyStore(paths.storiesDir);
   const workspace = workspaceStore(paths.dataDir);
+  const worlds = worldStore(paths.worldsDir, () => workspace.listGames());
   let view: View = { page: "story" };
   const agent = agentHost({
     folder: paths.agentDir,
@@ -158,6 +160,7 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
         }),
       }),
       ...paletteTools(workspace, () => view),
+      ...worldTools(worlds, () => view),
     ],
   });
 
@@ -249,6 +252,9 @@ export function createAgentHandler(options: AgentHandlerOptions = {}): AgentHand
       };
       return workspace.duplicateLevelVariant(gameId, levelId, sourceVariantId, label);
     },
+    "GET /api/world": (id) => worlds.read(id),
+    "POST /api/world/change": (id, body) => worlds.change(id, body),
+    "POST /api/world/undo": (id) => worlds.undo(id),
     "GET /api/stories": () =>
       stories.list().map((s) => ({
         id: s.id,

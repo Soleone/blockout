@@ -33,6 +33,11 @@ export function parseRoute(pathname: string, search: string, games: Game[]): App
     .map((s) => decodeURIComponent(s.trim()))
     .filter(Boolean);
 
+  if (segments[1] === "world") {
+    const game = games.some((g) => g.id === segments[0]) ? segments[0] : fallbackGame;
+    return { game, section: "world" };
+  }
+
   // Path-based route: /<game>/<section>/...
   if (segments.length >= 2 && (segments[1] === "stories" || segments[1] === "levels")) {
     const game = games.some((g) => g.id === segments[0]) ? segments[0] : fallbackGame;
@@ -115,7 +120,7 @@ export function sectionMemoryKey(gameId: string, section: AppRoute["section"]): 
   return `${gameId}:${section}`;
 }
 
-/** Resolve the target route when clicking a top-level Storyboards/Levels tab. */
+/** Resolve the target route when clicking a top-level Storyboards/World/Levels tab. */
 export function resolveTabRoute(
   current: AppRoute,
   targetSection: AppRoute["section"],
@@ -135,6 +140,7 @@ export function resolveTabRoute(
 /** Serialize an AppRoute into a clean path + optional query string. */
 export function formatRoute(route: AppRoute): string {
   const enc = encodeURIComponent;
+  if (route.section === "world") return `/${enc(route.game)}/world`;
   if (route.section === "stories") {
     const parts = [enc(route.game), "stories"];
     if (route.storyId) {

@@ -31,6 +31,7 @@ Rules live in one file per area, listed here. This README only explains the form
 | [Theme](theme.md)             | Picking a theme                           |
 | [Unreal](unreal.md)           | Exporting areas to Unreal Engine          |
 | [Workspace](workspace.md)     | Games, path routes, variants, 3D camera   |
+| [World](world.md)             | Places and links across a whole game      |
 
 ## Glossary
 

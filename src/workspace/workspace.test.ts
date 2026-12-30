@@ -126,6 +126,7 @@ describe("workspace", () => {
         },
         url: "/alpha/levels/prison/prison-v2",
       },
+      { route: { game: "alpha", section: "world" as const }, url: "/alpha/world" },
     ];
 
     for (const item of cases) {

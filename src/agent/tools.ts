@@ -14,6 +14,8 @@ import {
 } from "../story/types.ts";
 import type { workspaceStore } from "../workspace/store.ts";
 import type { Game } from "../workspace/types.ts";
+import type { WorldStore } from "../world/store.ts";
+import { LINK_KINDS } from "../world/types.ts";
 import { reviewSketch, reviseSketch, summarizeAreaChecks } from "./sketch.ts";
 
 export const instructions = `You work with a game director who makes games alone. You run in a panel beside their storyboards and levels, and take the part a studio spreads over its creative director, narrative designer and lead level designer: what the player does, where they go, where the way splits, what they feel, and what they learn. They judge and choose; you bring ideas and draw them up.
@@ -34,6 +36,8 @@ What makes a journey good:
 - Little empty walking. Places sit above and below each other rather than in a row.
 
 Beat palettes have ten color slots, each mapped to a theme token and display name. A game inherits the global palette except where it overrides a slot's token or name. Use get_beat_palette to inspect slots and available theme tokens. A moment's mood can be a slot ID or an existing storyboard tag ID. Use change_beat_palette only when asked, and prefer game scope unless the director wants the change to apply globally.
+
+The world map says where the game's places sit and what joins them, before they have levels. Read it with get_world and change it with change_world when asked to lay out or connect places. A place is a rough box in metres. Stack places above and below each other, and join them in loops instead of a chain. Storyboard beats happen in time, so several beats may share one place. The map wins over a level: when a level needs an exit, place or size the map doesn't have, propose the change to the map and wait for the director's yes.
 
 For 3D requests use preview_level({ game, level?, source?, sketch }). First get_view, then read the requested beat or get_level with geometry for a revision. Use check_level to inspect geometry issues on an existing variant. Use list_notes and update_note to inspect spot notes, ask follow-up questions, or resolve/archive notes once addressed. Each preview is temporary until the director keeps or applies it. Use the same level group id for alternatives. With source, omit unchanged fields and use edit:{collection:[{id,...}]} and remove:{collection:[id]} for targeted changes; sketch uses metres [x,y,z] (Y up) with pieces (box with bounds or states:{closed,open}, wall, stairs, bridge, tower, room, ladder, prop), routes (one main, optional side), stops (at floor height, look world target, optional sees), lights, and interactives. Vary the path and reveal, preserve stable ids when revising. Let pieces meet edge to edge, never share volume. The main route must work for a player who finds no secret. Give a route uses:[switch id] for the switches it needs, and opened:[door id] when it starts after a reset or an earlier visit. Every walk-through opening leads somewhere or has a railing, every barred row is closed at both ends, and a secret sits off the main path with no way around its door. Fix all issues before presenting a result. For each advisory, change the sketch, or add accepted:[{rule,subject,reason}] with a design reason and tell the director about it. Never claim a preview was saved.
 
@@ -113,6 +117,79 @@ export function paletteTools(
         const palette = workspace.updatePalette(gameId, changes);
         notify({ type: "palette-changed" } satisfies StoryEvent);
         return { gameId, palette };
+      },
+    },
+  ];
+}
+
+const triple = (description: string) => ({
+  type: "array",
+  items: { type: "number" },
+  minItems: 3,
+  maxItems: 3,
+  description,
+});
+const clearable = (description: string) => ({ type: ["string", "null"], description });
+
+export function worldTools(worlds: WorldStore, view: () => View): AppTool[] {
+  const activeGame = () => {
+    const { game } = view();
+    if (!game) throw new Error("No game is open");
+    return game;
+  };
+  return [
+    {
+      name: "get_world",
+      description: "The active game's world map: its places in metres and the links between them.",
+      inputSchema: object({}, []),
+      run: () => worlds.read(activeGame()).world,
+    },
+    {
+      name: "change_world",
+      description:
+        "Change the active game's world map. A known id changes only the fields given, a new id needs all required ones. Removing a place also removes its links. The page has an Undo.",
+      inputSchema: object(
+        {
+          places: list(
+            object(
+              {
+                id: text("Lowercase words with dashes."),
+                title: text("Required for a new place."),
+                brief: clearable("What the place is, in a sentence or two."),
+                at: triple("Centre of the floor as [x, y, z], Y up. Required for a new place."),
+                size: triple("Width along X, height, depth along Z. Required for a new place."),
+                level: clearable("The level group id that builds it, from list_storyboards."),
+              },
+              ["id"],
+            ),
+          ),
+          links: list(
+            object(
+              {
+                id: text("Lowercase words with dashes."),
+                kind: {
+                  type: "string",
+                  enum: LINK_KINDS,
+                  description:
+                    "A drop is one-way down to `to`. A shortcut is opened at `from`. A view means the player at `from` sees `to`.",
+                },
+                from: text("A place's id."),
+                to: text("A place's id."),
+                label: clearable("One to three words."),
+              },
+              ["id"],
+            ),
+            "A new link needs kind, from and to.",
+          ),
+          removePlaces: list({ type: "string" }, "Only when asked."),
+          removeLinks: list({ type: "string" }),
+        },
+        [],
+      ),
+      run: (change: unknown, { notify }) => {
+        const { world } = worlds.change(activeGame(), change);
+        notify({ type: "world-changed" } satisfies StoryEvent);
+        return world;
       },
     },
   ];

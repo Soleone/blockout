@@ -26,10 +26,13 @@ Every piece, interactive, stop, and route has a unique, readable `id` (for examp
 - `overview`: optional camera framing (`target`, `dist`, `yaw`, `pitch`).
 - `pieces`: geometry made from semantic pieces (`wall`, `bridge`, `stairs`, `tower`, `room`, `ladder`, `prop`) and plain `box` pieces.
 - `interactives`: levers, lifts, and triggers (`id`, `label`, `action`, `at`, `kind`, optional `opens`, `to`, `atStop`, `tag`).
-- `routes`: named polylines of feet positions (`main`, `side`).
+- `routes`: named polylines of feet positions (`main`, `side`). Each is checked from its own starting state:
+  - `uses`: ids of the switches the player uses on this walk. The check fails if the walk never comes within reach of one. Without `uses`, a walk uses every switch it passes, except that a main route never uses a secret one.
+  - `opened`: ids of doors that are already open when the walk starts, for a return visit or after a reset. Its stops are seen and drawn in that state.
 - `stops`: story/sightline beats (`id`, `name`, `text`, `at`, `look`, optional `route`, `kind`, `sees`).
 - `lights`: point light positions (`id`, `at`, optional `color`, `range`).
-- `views`: optional named camera views for headless screenshot checks.
+- `views`: optional named camera views for headless screenshot checks. Stops without a view are captured as well.
+- `accepted`: answers to design questions that the sketch means to keep, as `{ rule, subject, reason }`. Copy `rule` and `subject` from `check-area`. Failed checks cannot be accepted, and an answer whose question is gone is reported.
 
 ## Piece types
 

@@ -1,3 +1,4 @@
+import { openAtStop } from "@/area/routeState.ts";
 import { connectionOverlay } from "@/area/connections.ts";
 import * as THREE from "three";
 import type { AreaNote, NoteCamera } from "@/annotations/types.ts";
@@ -607,7 +608,8 @@ export function createAreaViewer(
   };
 
   const openedPieces = (): Set<string> => {
-    const open = new Set<string>();
+    if (offRouteStop) return openAtStop(area, offRouteStop);
+    const open = new Set(mainRoute?.opened);
     for (const inter of area.interactives) {
       if (!inter.opens) continue;
       if (inter.atStop) {

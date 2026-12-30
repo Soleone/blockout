@@ -479,14 +479,15 @@ def main():
         lifts = {item["id"]: item for item in plan["interactives"] if item["kind"] == "lift"}
         for route in plan["routes"]:
             for _, door in verified:
-                door.set_open_immediate(False)
+                door.set_open_immediate(door.get_actor_label() in route["opened"])
+            usable = [(sw, door) for sw, door in verified if sw.get_actor_label() in route["uses"]]
             for lid in lifts:
                 if checks.get(lid, {}).get("ok"):
                     by_label[lid].set_alpha_immediate(0.0)
             segments = []
             for index, seg in enumerate(route["segments"]):
                 if seg["kind"] == "walk":
-                    outcome = walk_segment(world, seg, player, [], verified)
+                    outcome = walk_segment(world, seg, player, [], usable)
                 else:
                     lid = seg["interactiveId"]
                     check = checks.get(lid, {})

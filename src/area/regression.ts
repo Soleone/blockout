@@ -38,7 +38,9 @@ function checks({ report }: Snapshot) {
       }
       // Declared stair risers are checked independently of any drawn path.
       if (check.id !== "geo:steps") continue;
-      if (report.routes.some((r) => r.problems.steps === check.detail)) {
+      if (
+        report.routes.some((r) => r.problems.steps && check.detail.startsWith(r.problems.steps))
+      ) {
         results.set(check.id, { ...check, ok: true });
         continue;
       }

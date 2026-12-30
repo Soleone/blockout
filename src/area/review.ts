@@ -1,5 +1,9 @@
 import { analyzeDesign } from "./design.ts";
-import { locateOnRoute, type CheckReport } from "./checks.ts";
+import { activeBoxes, locateOnRoute, sightBlocker, type CheckReport } from "./checks.ts";
+import { outsideFrame } from "./framing.ts";
+import { wallOpenings } from "./openings.ts";
+import { reachFrom } from "./reach.ts";
+import { isSecretSwitch, samplePath, withinUse } from "./routeState.ts";
 import { connectionErrors, connectionOverlay } from "./connections.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, ExpandedArea, PlayerSpec, Vec3 } from "./types.ts";
@@ -12,6 +16,8 @@ export interface ReviewItem {
   look?: Vec3;
   point?: Vec3;
   source: "check" | "candidate" | "playtest";
+  /** The designer's reason for keeping it, from the sketch's accepted findings. */
+  accepted?: string;
 }
 
 /** A floor spanning two deck ends can turn an intended jump into a walk.
@@ -69,6 +75,83 @@ function bridgeBypasses(area: Area, expanded: ExpandedArea, player: PlayerSpec):
   return items;
 }
 
+/** Secrets that give themselves away: reachable without their switch, or beside the main path. */
+function exposedSecrets(area: Area, expanded: ExpandedArea, report: CheckReport): ReviewItem[] {
+  const { player } = report;
+  const main = area.routes.find((r) => r.kind === "main");
+  if (!main) return [];
+  const items: ReviewItem[] = [];
+  const secrets = area.interactives.filter((i) => i.opens && isSecretSwitch(area, i));
+  // A stop at the switch itself is where the player finds it, not what it hides.
+  const guarded = area.stops.filter((stop) => {
+    const opened = report.routes.find((r) => r.id === stop.route)?.opened ?? [];
+    return (
+      stop.kind === "secret" &&
+      secrets.some((i) => opened.includes(i.opens!)) &&
+      !secrets.some((i) => withinUse(stop.at, i))
+    );
+  });
+  const pathTo = guarded.length ? reachFrom(main.points[0], area, expanded, player) : undefined;
+  for (const stop of guarded) {
+    const path = pathTo?.(stop.at);
+    if (!path) continue;
+    items.push({
+      source: "candidate",
+      rule: "secret.reach",
+      subject: stop.id,
+      point: path.at(-2) ?? path[0],
+      prompt: `The player can reach ${stop.name} without its switch. The way in ends ${path
+        .slice(-4)
+        .map((p) => `[${p.map((n) => +n.toFixed(1)).join(", ")}]`)
+        .join(" → ")}. Close that way or explain the skip.`,
+    });
+  }
+  const boxes = activeBoxes(expanded, new Set());
+  for (const inter of secrets) {
+    if (main.uses?.includes(inter.id)) continue;
+    const beside = area.stops.find(
+      (stop) =>
+        (!stop.route || stop.route === main.id) &&
+        withinUse(stop.at, inter) &&
+        !sightBlocker(stop.at, player.eyeHeight, inter.at, null, boxes),
+    );
+    const passed = samplePath(main).find(
+      (p) => withinUse(p, inter) && !sightBlocker(p, player.eyeHeight, inter.at, null, boxes),
+    );
+    const point = beside?.at ?? passed;
+    if (!point) continue;
+    items.push({
+      source: "candidate",
+      rule: "secret.beside",
+      subject: inter.id,
+      stopId: beside?.id,
+      point,
+      prompt: `${inter.id} is in plain reach of the main path${beside ? ` at ${beside.name}` : ""}. Is it still a secret there? Move it off the path, or say what it teaches.`,
+    });
+  }
+  return items;
+}
+
+/** Attach the designer's reasons, and flag reasons whose finding is gone. */
+function answer(area: Area, items: ReviewItem[]): ReviewItem[] {
+  const open = [...(area.accepted ?? [])];
+  const answered = items.map((item) => {
+    const index = open.findIndex((a) => a.rule === item.rule && a.subject === item.subject);
+    if (index < 0 || item.source !== "candidate") return item;
+    const [{ reason }] = open.splice(index, 1);
+    return { ...item, accepted: reason };
+  });
+  return [
+    ...answered,
+    ...open.map(({ rule, subject }): ReviewItem => ({
+      source: "candidate",
+      rule: "accepted.stale",
+      subject: rule + " " + subject,
+      prompt: `Nothing reports ${rule} for ${subject} any more, or it is a failed check that has to be fixed. Remove the accepted entry.`,
+    })),
+  ];
+}
+
 /** Keep human judgement and experimental rules out of the pass/fail contract. */
 export function reviewItems(area: Area, report: CheckReport): ReviewItem[] {
   return reviewArea(area, report).items;
@@ -95,7 +178,12 @@ export function reviewArea(area: Area, report: CheckReport) {
   const main = area.routes.find((r) => r.kind === "main");
   const expanded = expandArea(area);
   const { items: design, branches, landmarks } = analyzeDesign(area, expanded, report);
-  items.push(...bridgeBypasses(area, expanded, report.player), ...design);
+  items.push(
+    ...bridgeBypasses(area, expanded, report.player),
+    ...wallOpenings(area, activeBoxes(expanded, new Set()), report.player),
+    ...exposedSecrets(area, expanded, report),
+    ...design,
+  );
   if (!main || main.points.length < 2 || area.routes.filter((r) => r.kind === "main").length !== 1)
     items.push({
       source: "candidate",
@@ -180,6 +268,21 @@ export function reviewArea(area: Area, report: CheckReport) {
       stopId: start?.id,
       prompt: "No sightline is declared at the first main stop. Is the goal deliberately hidden?",
     });
+  for (const check of report.checks) {
+    if (!start || !check.ok || !check.focus || !("stopId" in check.focus)) continue;
+    const { stopId, look } = check.focus;
+    if (stopId !== start.id || !look) continue;
+    const eye: Vec3 = [start.at[0], start.at[1] + report.player.eyeHeight, start.at[2]];
+    if (outsideFrame(eye, start.look, look))
+      items.push({
+        source: "candidate",
+        rule: "opening.frame",
+        subject: check.id,
+        stopId,
+        look,
+        prompt: `"${check.label}" is outside the first frame, so the player has to turn to see it. Turn the opening view or move it.`,
+      });
+  }
   items.push({
     source: "playtest",
     rule: "opening.read",
@@ -195,5 +298,5 @@ export function reviewArea(area: Area, report: CheckReport) {
     prompt:
       "In the game, walk the main route and detours. Record the map, build and any mismatch at jumps, landings or switches.",
   });
-  return { items, branches, landmarks };
+  return { items: answer(area, items), branches, landmarks };
 }

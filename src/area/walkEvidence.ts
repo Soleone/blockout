@@ -3,7 +3,7 @@ import { buildWalkPlan } from "./unreal.ts";
 import type { Area, PlayerSpec, Vec3 } from "./types.ts";
 
 export function walkInput(area: Area, player?: Partial<PlayerSpec>) {
-  return JSON.stringify(["closed-gates-v1", area, buildWalkPlan(area, player).player]);
+  return JSON.stringify(["route-state-v1", area, buildWalkPlan(area, player).player]);
 }
 
 const evidence = z.object({

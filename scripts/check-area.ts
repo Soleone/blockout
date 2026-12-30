@@ -5,9 +5,10 @@ import { createServer } from "node:http";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { gameMeasurements, walkRevision } from "./walk-review.ts";
+import { gameMeasurements, gameOf, walkRevision } from "./walk-review.ts";
 import { readWalk } from "../src/area/walkEvidence.ts";
-import { checkArea } from "../src/area/checks.ts";
+import { parseSketch } from "../src/agent/sketch.ts";
+import { snapshot } from "../src/area/regression.ts";
 import { exportAreaHtml } from "../src/area/exportHtml.ts";
 import type { Area, NamedView, PlayerSpec } from "../src/area/types.ts";
 
@@ -20,6 +21,7 @@ function options() {
       out: { type: "string" },
       "export-html": { type: "string" },
       "no-shots": { type: "boolean" },
+      strict: { type: "boolean" },
       player: { type: "string" },
       walk: { type: "string" },
       game: { type: "string" },
@@ -27,18 +29,20 @@ function options() {
   });
   if (positionals.length !== 1 || (values.game !== undefined && values.player !== undefined))
     throw new Error(
-      "Usage: pnpm check-area <area.json> [--out <shots-dir>] [--export-html <file.html>] [--game <id> | --player <json>] [--walk <report.json>] [--no-shots]",
+      "Usage: pnpm check-area <area.json> [--out <shots-dir>] [--export-html <file.html>] [--game <id> | --player <json>] [--walk <report.json>] [--strict] [--no-shots]",
     );
+  const game = values.game ?? (values.player ? undefined : gameOf(positionals[0]));
   let player: Partial<PlayerSpec> | undefined;
-  if (values.game !== undefined) {
-    player = gameMeasurements(values.game);
-  } else if (values.player !== undefined) player = JSON.parse(values.player);
+  if (values.player !== undefined) player = JSON.parse(values.player);
+  else if (game !== undefined) player = gameMeasurements(game);
   return {
     walk: values.walk,
     areaPath: positionals[0],
+    game,
     outDir: values.out,
     exportHtmlPath: values["export-html"],
     noShots: values["no-shots"],
+    strict: values.strict,
     player,
   };
 }
@@ -106,14 +110,17 @@ async function toWindowsPath(linuxPath: string): Promise<string> {
   return res.stdout.trim();
 }
 
-function defaultViews(area: Area): NamedView[] {
-  if (area.views && area.views.length > 0) return area.views;
-  const views: NamedView[] = [
-    { id: "above", mode: "above", lit: false, secrets: true },
-    { id: "above-lit", mode: "above", lit: true, secrets: false },
-  ];
-  for (const stop of area.stops.slice(0, 2)) {
-    views.push({ id: stop.id, mode: "walk", stop: stop.id, lit: false });
+/** The sketch's own views, plus every stop they leave out: an unseen stop is an unreviewed one. */
+function viewsToCapture(area: Area): NamedView[] {
+  const views: NamedView[] = area.views?.length
+    ? [...area.views]
+    : [
+        { id: "above", mode: "above", lit: false, secrets: true },
+        { id: "above-lit", mode: "above", lit: true, secrets: false },
+      ];
+  const covered = new Set(views.map((view) => view.stop));
+  for (const { id } of area.stops) {
+    if (!covered.has(id)) views.push({ id: "stop-" + id, mode: "walk", stop: id, lit: true });
   }
   return views;
 }
@@ -134,7 +141,7 @@ async function captureShots(
   const threeDir = join(repoRoot, "node_modules", "three", "build");
   const threeModule = readFileSync(join(threeDir, "three.module.js"));
   const threeCore = readFileSync(join(threeDir, "three.core.js"));
-  const views = defaultViews(area);
+  const views = viewsToCapture(area);
   for (const view of views) {
     if (!/^[a-z0-9_-]+$/i.test(view.id)) throw new Error("Invalid view ID: " + view.id);
   }
@@ -251,24 +258,41 @@ async function captureShots(
 
 async function main() {
   const t0 = Date.now();
-  const { areaPath, outDir, exportHtmlPath, player, noShots, walk } = options();
-  const area = JSON.parse(readFileSync(resolve(areaPath), "utf8")) as Area;
+  const { areaPath, outDir, exportHtmlPath, game, player, noShots, strict, walk } = options();
+  const source = JSON.parse(readFileSync(resolve(areaPath), "utf8")) as Area;
+  const { id, ...sketch } = source;
+  const area = parseSketch(sketch, id);
 
-  const report = checkArea(area, player);
+  const { report, review } = snapshot(area, player);
   console.log(`\nArea: ${area.title} (${area.id})`);
   console.log(
-    `Player: ${report.player.height} m tall, ${report.player.radius} m radius, ${report.player.walkSpeed} m/s, ${report.player.maxStep} m step, ${report.player.maxJumpDist} m jump\n`,
+    `Player (${game ?? (player ? "given" : "Blockout defaults")}): ${report.player.height} m tall, ${report.player.radius} m radius, ${report.player.walkSpeed} m/s, ${report.player.maxStep} m step, ${report.player.maxJumpDist} m jump\n`,
   );
   for (const c of report.checks) {
     console.log(`  [${c.ok ? "PASS" : "FAIL"}] ${c.label}: ${c.detail}`);
   }
 
   let ok = report.ok;
+  const questions = review.items.filter((item) => item.source === "candidate");
+  const unanswered = questions.filter((item) => !item.accepted);
+  if (questions.length) console.log("\nDesign questions");
+  for (const { rule, subject, prompt, accepted } of questions) {
+    console.log(`  [${accepted ? "KEPT" : "ASK"}] ${rule} · ${subject}: ${prompt}`);
+    if (accepted) console.log(`         Reason: ${accepted}`);
+  }
+  if (strict && unanswered.length) {
+    ok = false;
+    console.log(
+      `\n${unanswered.length} unanswered. Change the sketch, or add { rule, subject, reason } to "accepted" when it is meant to be that way.`,
+    );
+  }
+
   if (walk) {
     const evidence = readWalk(
       JSON.parse(readFileSync(resolve(walk), "utf8")),
       area,
-      walkRevision(area, player),
+      // Parsing reorders keys. The app fingerprints the file as saved.
+      walkRevision(source, player),
     );
     console.log(`Unreal ${evidence.mapPath}: ${evidence.ok ? "PASS" : "FAIL"}`);
     for (const failure of evidence.failures) console.log(`  [FAIL] ${failure}`);

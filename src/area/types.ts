@@ -178,6 +178,10 @@ export interface Route {
   id: string;
   kind: "main" | "side";
   points: Vec3[];
+  /** Piece ids already open when this walk starts, such as gates that stay open after a reset. */
+  opened?: string[];
+  /** Interactive ids the player uses on this walk. Without it, every switch the walk passes is used. */
+  uses?: string[];
 }
 
 interface SightTarget {
@@ -215,6 +219,13 @@ export interface NamedView {
   orbit?: { yaw: number; pitch: number; dist: number; target?: Vec3 };
 }
 
+/** The designer's answer to a review finding they looked at and mean to keep. */
+interface AcceptedFinding {
+  rule: string;
+  subject: string;
+  reason: string;
+}
+
 export interface Area extends AreaConnections {
   id: string;
   title: string;
@@ -227,6 +238,7 @@ export interface Area extends AreaConnections {
   stops: Stop[];
   lights: AreaLight[];
   views?: NamedView[];
+  accepted?: AcceptedFinding[];
 }
 
 export interface PlayerSpec {

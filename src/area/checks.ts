@@ -1,4 +1,5 @@
 import { gateBypasses } from "./gates.ts";
+import { openAtStop, usableSwitches, withinUse } from "./routeState.ts";
 import { connectionErrors, fitsAperture } from "./connections.ts";
 import { expandArea, stairMeasurements } from "./expand.ts";
 import {
@@ -7,6 +8,7 @@ import {
   type Bounds,
   type ExpandedArea,
   type ExpandedBox,
+  type ExpandedLadder,
   type Interactive,
   type PlayerSpec,
   type Route,
@@ -64,8 +66,12 @@ function lerp3(a: Vec3, b: Vec3, t: number): Vec3 {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
+export function delta(a: Vec3, b: Vec3): Vec3 {
+  return [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+}
+
 /** Slab ray-AABB intersection; returns hit distance t in [tMin, tMax] or null. */
-function rayHitBox(
+export function rayHitBox(
   origin: Vec3,
   dir: Vec3,
   box: Bounds,
@@ -117,9 +123,9 @@ function isLiftSegment(a: Vec3, b: Vec3, interactives: Interactive[]): boolean {
   });
 }
 
-function isLadderSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): boolean {
-  if (Math.abs(a[1] - b[1]) < 1.0) return false;
-  return expanded.ladders.some((lad) => {
+function ladderForSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): ExpandedLadder | undefined {
+  if (Math.abs(a[1] - b[1]) < 1.0) return;
+  return expanded.ladders.find((lad) => {
     const la: Vec3 = [lad.at[0], a[1], lad.at[1]];
     const lb: Vec3 = [lad.at[0], b[1], lad.at[1]];
     const nearXZ = dist2XZ(a, la) < 1.2 && dist2XZ(b, lb) < 1.2;
@@ -130,7 +136,7 @@ function isLadderSegment(a: Vec3, b: Vec3, expanded: ExpandedArea): boolean {
 }
 
 export function onFoot(a: Vec3, b: Vec3, interactives: Interactive[], expanded: ExpandedArea) {
-  return !isLiftSegment(a, b, interactives) && !isLadderSegment(a, b, expanded);
+  return !isLiftSegment(a, b, interactives) && !ladderForSegment(a, b, expanded);
 }
 
 /** Distance along a route polyline (excluding vertical lift/ladder segments). */
@@ -212,9 +218,8 @@ export function sightBlocker(
 
 function checkSightlines(area: Area, expanded: ExpandedArea, player: PlayerSpec): CheckResult[] {
   const results: CheckResult[] = [];
-  const closedBoxes = activeBoxes(expanded, new Set());
-
   for (const stop of area.stops) {
+    const closedBoxes = activeBoxes(expanded, openAtStop(area, stop));
     for (let idx = 0; idx < (stop.sees ?? []).length; idx++) {
       const sight = stop.sees![idx];
       const targetId = typeof sight.target === "string" ? sight.target : null;
@@ -267,7 +272,7 @@ function checkPacing(
     points.push({ distance, height: b[1] });
     if (isLiftSegment(a, b, area.interactives)) {
       hasLift = true;
-    } else if (!isLadderSegment(a, b, expanded)) {
+    } else if (!ladderForSegment(a, b, expanded)) {
       walkTotal += dist3(a, b);
     }
   }
@@ -386,6 +391,49 @@ function hasSupport(
   return null;
 }
 
+/** Name several issues at once so one revision can fix them together. */
+function listIssues(issues: string[]): string {
+  const more = issues.length > 5 ? ` (+${issues.length - 5} more)` : "";
+  return issues.slice(0, 5).join(". ") + more;
+}
+
+export function bodySweepBounds(bounds: Bounds, player: PlayerSpec): Bounds {
+  const [x0, x1, y0, y1, z0, z1] = bounds;
+  const r = player.radius - 1e-4;
+  return [x0 - r, x1 + r, y0 - player.height + 1e-4, y1 - 1e-4, z0 - r, z1 + r];
+}
+
+function ladderObstruction(
+  ladder: ExpandedLadder,
+  a: Vec3,
+  b: Vec3,
+  boxes: ExpandedBox[],
+  player: PlayerSpec,
+): { blocker: string; point: Vec3 } | undefined {
+  const facing = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
+  const [dx, dz] = facing[ladder.facing];
+  const x = ladder.at[0] + dx * player.radius;
+  const z = ladder.at[1] + dz * player.radius;
+  // Landings can sit beside a cutout. Sweep onto the ladder face, up or down, then off.
+  const path: Vec3[] = [a, [x, a[1], z], [x, b[1], z], b];
+  for (let i = 0; i < path.length - 1; i++) {
+    const from = path[i];
+    const to = path[i + 1];
+    const direction = delta(to, from);
+    let closest = 1;
+    let blocker: string | undefined;
+    for (const box of boxes) {
+      if (box.pieceId === ladder.pieceId) continue;
+      const swept = bodySweepBounds(box.bounds, player);
+      const hit = rayHitBox(from, direction, swept, 0, closest);
+      if (hit === null) continue;
+      closest = hit;
+      blocker = box.pieceId;
+    }
+    if (blocker !== undefined) return { blocker, point: lerp3(from, to, closest) };
+  }
+}
+
 function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: PlayerSpec) {
   const routes: CheckReport["routes"] = [];
   const focus: Partial<Record<CheckResult["category"], CheckResult["focus"]>> = {};
@@ -417,7 +465,9 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       issues,
       start: issues.length,
     }));
-    const opened = new Set<string>();
+    const opened = new Set(route.opened);
+    const switches = usableSwitches(area, route);
+    const used = new Set<string>();
     let active = activeBoxes(expanded, opened);
     const unsupportedTurns: Vec3[] = [];
     let gapStart: Vec3 | null = null;
@@ -428,7 +478,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       const a = route.points[i];
       const b = route.points[i + 1];
       const lift = isLiftSegment(a, b, area.interactives);
-      const ladder = !lift && isLadderSegment(a, b, expanded);
+      const ladder = lift ? undefined : ladderForSegment(a, b, expanded);
       if (lift || ladder) {
         if (gapStart !== null) {
           const gapDist = dist2XZ(gapStart, a);
@@ -454,6 +504,13 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
               `${route.id}: ladder top has no floor support near [${Math.round(top[0])},${Math.round(top[1])},${Math.round(top[2])}]`,
             );
           }
+          const obstruction = ladderObstruction(ladder, a, b, boxes, player);
+          if (obstruction) {
+            focus.obstruction ??= { point: obstruction.point };
+            obstructionIssues.push(
+              `${route.id}: ladder ${ladder.pieceId} hits ${obstruction.blocker} near [${obstruction.point.map((n) => n.toFixed(2)).join(", ")}]`,
+            );
+          }
         }
         prevWasSupported = false;
         continue;
@@ -476,11 +533,10 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
 
         // Activate any nearby trigger/lever along the route (e.g. drawbridge lever, secret brick)
         const previousCount = opened.size;
-        for (const inter of area.interactives) {
-          if (!inter.opens || opened.has(inter.opens)) continue;
-          if (dist2XZ(pos, inter.at) <= 2.0 && Math.abs(pos[1] - inter.at[1]) <= 2.2) {
-            opened.add(inter.opens);
-          }
+        for (const inter of switches) {
+          if (used.has(inter.id) || !withinUse(pos, inter)) continue;
+          used.add(inter.id);
+          opened.add(inter.opens!);
         }
 
         if (opened.size !== previousCount) {
@@ -578,6 +634,11 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
         `${route.id}: unclosed ${gapDist.toFixed(1)} m gap at route end near [${Math.round(end[0])},${Math.round(end[1])},${Math.round(end[2])}]`,
       );
     }
+    for (const id of route.uses ?? []) {
+      if (used.has(id)) continue;
+      focus.obstruction ??= { point: route.points[0] };
+      obstructionIssues.push(`${route.id} never comes within reach of ${id}, which it uses`);
+    }
     routes.push({
       id: route.id,
       opened: [...opened],
@@ -593,7 +654,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       id: "geo:steps",
       category: "steps",
       label: "Step height",
-      detail: stepIssues.length === 0 ? `All steps <= ${player.maxStep} m` : stepIssues[0],
+      detail: stepIssues.length === 0 ? `All steps <= ${player.maxStep} m` : listIssues(stepIssues),
       ok: stepIssues.length === 0,
     },
     {
@@ -603,7 +664,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       detail:
         gapIssues.length === 0
           ? `All gaps <= ${player.maxJumpDist} m across, ${player.maxJumpHeight} m up`
-          : gapIssues[0],
+          : listIssues(gapIssues),
       ok: gapIssues.length === 0,
     },
     {
@@ -611,7 +672,9 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       category: "headroom",
       label: "Headroom along routes",
       detail:
-        headroomIssues.length === 0 ? `At least ${player.height} m everywhere` : headroomIssues[0],
+        headroomIssues.length === 0
+          ? `At least ${player.height} m everywhere`
+          : listIssues(headroomIssues),
       ok: headroomIssues.length === 0,
     },
     {
@@ -621,7 +684,7 @@ function checkRoutesAndGeometry(area: Area, expanded: ExpandedArea, player: Play
       detail:
         obstructionIssues.length === 0
           ? "No walls or floors blocking routes"
-          : obstructionIssues[0],
+          : listIssues(obstructionIssues),
       ok: obstructionIssues.length === 0,
     },
   ];
@@ -675,11 +738,7 @@ function checkCoplanarOverlaps(expanded: ExpandedArea): CheckResult {
     category: "overlap",
     label: "Coplanar overlaps",
     focus,
-    detail:
-      issues.length === 0
-        ? "No overlapping coplanar faces"
-        : issues.slice(0, 5).join(". ") +
-          (issues.length > 5 ? ` (+${issues.length - 5} more)` : ""),
+    detail: issues.length === 0 ? "No overlapping coplanar faces" : listIssues(issues),
     ok: issues.length === 0,
   };
 }
@@ -708,6 +767,17 @@ export function checkArea(area: Area, playerOverrides?: Partial<PlayerSpec>): Ch
       ok: false,
       focus: { point: path[1] },
       detail: `Can walk around ${door} without activating ${area.interactives.find((i) => i.opens === door)!.id}. Path (m): ${path.map((p) => p.map((n) => +n.toFixed(2)).join(", ")).join(" → ")}`,
+    });
+  }
+  for (const stop of area.stops) {
+    if (!stop.route || area.routes.some((route) => route.id === stop.route)) continue;
+    checks.push({
+      id: "route:" + stop.id,
+      category: "obstruction",
+      label: "Stop route",
+      detail: `${stop.name} references missing route "${stop.route}"`,
+      focus: { stopId: stop.id },
+      ok: false,
     });
   }
   const errors = connectionErrors(area);

@@ -367,6 +367,13 @@
     { "id": "torch-tower-south", "at": [1.6, 20.5, 4.3] },
     { "id": "torch-drain", "at": [-17.6, 3.6, -4.4] }
   ],
+  "accepted": [
+    {
+      "rule": "stop.route",
+      "subject": "roof-promise",
+      "reason": "The roof is reached from another area. This stop only shows where that promise leads."
+    }
+  ],
   "views": [
     { "id": "above", "label": "Overview", "mode": "above", "lit": false, "secrets": true },
     {

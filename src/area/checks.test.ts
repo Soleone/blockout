@@ -218,6 +218,88 @@ describe("area format and headless checks", () => {
     expect(checkArea(touching).checks.find((c) => c.id === "geo:overlap")?.ok).toBe(true);
   });
 
+  test("area.traversal: reports a stop whose named route was removed", () => {
+    const area = loadSunkenBell();
+    const stop = area.stops.find((s) => s.route === "side")!;
+    area.routes = area.routes.filter((route) => route.id !== "side");
+    expect(checkArea(area).checks).toContainEqual(
+      expect.objectContaining({
+        ok: false,
+        detail: expect.stringContaining('"side"'),
+        focus: { stopId: stop.id },
+      }),
+    );
+  });
+
+  test("area.traversal: sweeps the ladder shaft and offset landings against active geometry", () => {
+    const area: Area = {
+      id: "shaft",
+      title: "Shaft",
+      brief: "A shaft with a side landing",
+      pieces: [
+        { id: "pad", type: "box", bounds: [-2, 2, -0.4, 0, -2, 3] },
+        {
+          id: "floor",
+          type: "room",
+          bounds: [-2, 2, 3.7, 4, -2, 3],
+          openSides: ["north", "south", "east", "west", "top", "bottom"],
+          floors: [{ y: 4, thickness: 0.3, hole: [-0.65, 0.65, -0.25, 0.9] }],
+        },
+        { id: "ladder", type: "ladder", at: [0, 0], y: [0, 4], facing: "south" },
+      ],
+      interactives: [],
+      routes: [
+        {
+          id: "main",
+          kind: "main",
+          points: [
+            [0, 0, 2.5],
+            [0, 0, 1.05],
+            [0, 4, 1.05],
+          ],
+        },
+      ],
+      stops: [],
+      lights: [],
+    };
+    const obstruction = () => checkArea(area).checks.find((c) => c.id === "geo:obstruction");
+    expect(checkArea(area).ok).toBe(true);
+
+    area.pieces.push({
+      id: "shaft-cover",
+      type: "box",
+      states: { closed: [-0.8, 0.8, 2, 2.12, -0.2, 0.91], open: [2.1, 3, 2, 2.12, -0.2, 0.91] },
+    });
+    expect(obstruction()).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining("shaft-cover"),
+    });
+    area.interactives.push({
+      id: "release",
+      kind: "lever",
+      at: [0, 1, 2.5],
+      label: "Release",
+      action: "Uncover the shaft",
+      opens: "shaft-cover",
+    });
+    expect(obstruction()?.ok).toBe(true);
+
+    area.pieces.pop();
+    area.routes[0].points.shift();
+    for (const y of [0, 4]) {
+      area.pieces.push({
+        id: "landing-post",
+        type: "box",
+        bounds: [0.25, 0.5, y, y + 2, 0.72, 0.82],
+      });
+      expect(obstruction()).toMatchObject({
+        ok: false,
+        detail: expect.stringContaining("landing-post"),
+      });
+      area.pieces.pop();
+    }
+  });
+
   test("area.export: generates a self-contained single-file HTML sketch with embedded checks", () => {
     const html = exportAreaHtml(loadSunkenBell());
     expect(html).toContain("<!DOCTYPE html>");

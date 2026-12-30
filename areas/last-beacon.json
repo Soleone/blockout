@@ -605,6 +605,13 @@
       "atStop": "release"
     }
   ],
+  "accepted": [
+    {
+      "rule": "view.exposure",
+      "subject": "portcullis",
+      "reason": "The shut gate is the landmark of the whole walk. Seeing it from above and behind is what makes sinking it pay off."
+    }
+  ],
   "views": [
     {
       "id": "court",

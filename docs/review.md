@@ -4,7 +4,7 @@ Run this for the next set of variants and one revision of the chosen draft. At t
 
 ## Compare the drafts
 
-Run `pnpm review-game <game-id>` from the checkout. Add `--json` for a machine-readable report. This uses the same data directory and variant list as the app. Use `BLOCKOUT_DATA` to point at a different workspace. A missing or unreadable variant makes the command exit unsuccessfully. Design findings stay advisory in this batch report. Use `pnpm check-area <file> --game <game-id> --no-shots` for the existing geometry exit code.
+Run `pnpm review-game <game-id>` from the checkout. Add `--json` for a machine-readable report. This uses the same data directory and variant list as the app. Use `BLOCKOUT_DATA` to point at a different workspace. A missing or unreadable variant makes the command exit unsuccessfully. Design findings stay advisory in this batch report. Use `pnpm check-area <file> --no-shots` for the geometry exit code. Agents hand over with `--strict`, which also fails while a design question has neither a fix nor a reason in the sketch's `accepted` list. A reason answers the question for the check. Your own verdict in Design review stays separate.
 
 If the linked Unreal project has a BuildYard adapter, the report uses its declared movement dimensions converted from centimetres. Other values come from the game's Blockout player settings or defaults. Review the printed differences. The editor, Compare, agent and batch review use the same linked dimensions. Reload after editing the adapter. The game settings remain intact if you unlink the project. If the adapter is invalid the editor shows a warning and falls back to game settings, while the batch command reports the error. Slope limits and physics still need in-game checks.
 
@@ -30,6 +30,12 @@ Run `pnpm review-evidence first.review.json second.review.json` with one final e
 | `switch.target` | Does the referenced piece have both states? |
 | `exit.connection` | Can the declared exit be matched to the latest BuildYard context? Inspect conflicting sills and return links before import. |
 | `opening.sightline` | Is the first stop along the main route missing a declared target? A deliberate blind reveal can be effective. |
+| `opening.drop` | Is a player-sized wall opening onto a drop a deliberate way down, or does it look like an exit? |
+| `bars.gap` · `bars.around` | Can the player slip between the bars or walk around the end of the row? |
+| `secret.beside` | Is a secret switch in plain reach of the main path? A tutorial secret can be. |
+| `secret.reach` | Can the player walk, drop, jump, climb or ride to a secret with its switch untouched? The search opens ordinary doors, moves on a 0.2 m grid and jumps flat. |
+| `opening.frame` | Is a promise at the first stop outside the 16:9 view the player starts with? |
+| `accepted.stale` | Did a revision remove the finding a reason was written for? |
 | `bridge.bypass` | Does a single solid floor span a jump between parallel decks at the same height with at least a player's diameter of overlap? Try walking across it. Rails and walls can block the apparent bypass. |
 
 Promote a repeatable defect only after reproducing it on independent drafts and testing an intentional counterexample. Add passing and failing fixtures, a spec rule and a useful location before changing the hard checks. Keep subjective reactions as playtest questions. Revise noisy detectors or remove them. Never automatically turn a high count into a failure threshold.

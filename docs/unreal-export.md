@@ -116,11 +116,13 @@ Boots the exported level headless in `UnrealEditor-Cmd.exe` via `-ExecCmds` (whi
 
 Before activating a switch the verifier sweeps a player capsule across the closed gate and tries the alternate path found by Blockout, if any. Blockout searches between the two faces of each full-height door on its sill floor, with all doors closed. A bypass fails the check if the door or switch is tagged secret or the door uses the secret material. Ordinary gate detours appear in design review because they can be intentional shortcuts. The search uses solid boxes and player clearance. It can miss tight turns, elevation changes, jumps, climbs and paths requiring other switches. Test those in play. Reports from before this check must be regenerated.
 
-Each route starts with the doors closed and lifts at their starting positions. The verifier checks actual switch wiring and activation. During traversal it opens verified targets at the same proximity used by Blockout, then tests collision against the moved geometry. It checks both ladder exits and moves lifts to their destination before testing the next segment.
+Each route starts with its `opened` doors open, every other door closed and lifts at their starting positions. It can only use the switches Blockout allows it. The verifier checks actual switch wiring and activation. During traversal it opens verified targets at the same proximity used by Blockout, then tests collision against the moved geometry. It checks both ladder exits and moves lifts to their destination before testing the next segment.
 
 The command returns a nonzero exit status for failed checks or an engine error. The JSON report at `Saved/LevelDesign/<area>.walk-result.json` (or `--out`) includes the loaded map, `ok`, `failures`, and each segment’s `traversal` result. Use the same area revision and map for export and verification.
 
 These are collision and interaction checks. They do not simulate player input, animation timing, climbing the full ladder or riding a moving platform. The generic checks expect the runtime plugin’s methods. Play the level to review timing, readability and feel.
+
+When a game's import recipe has to move, cut or add geometry to make a level work, put that change back into the area file and check it again. A fix that lives only in the recipe returns with the next export.
 
 ### Bring the result back into Blockout
 

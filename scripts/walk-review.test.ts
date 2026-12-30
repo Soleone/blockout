@@ -39,6 +39,31 @@ test("unreal.traversal: check-area includes engine failures and rejects stale pa
   }
 });
 
+test("area.accepted: strict checks fail on an unanswered question and pass with a reason", () => {
+  const path = resolve(import.meta.dirname, "../areas/last-beacon.json");
+  const area = JSON.parse(readFileSync(path, "utf8"));
+  const dir = mkdtempSync(join(tmpdir(), "blockout-strict-"));
+  const file = join(dir, "area.json");
+  const check = (sketch: object, ...flags: string[]) => {
+    writeFileSync(file, JSON.stringify(sketch));
+    return spawnSync(
+      process.execPath,
+      [resolve(import.meta.dirname, "check-area.ts"), file, "--no-shots", ...flags],
+      { encoding: "utf8" },
+    );
+  };
+  try {
+    expect(check(area, "--strict").status).toBe(0);
+    const { accepted: _accepted, ...unanswered } = area;
+    const strict = check(unanswered, "--strict");
+    expect(strict.status).toBe(1);
+    expect(strict.stdout).toContain("[ASK] view.exposure · portcullis");
+    expect(check(unanswered).status).toBe(0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("unreal.traversal: locate impacts in sketch metres and use route starts for missing floors", async () => {
   const { failurePoint, readWalk } = await import("../src/area/walkEvidence.ts");
   const area = JSON.parse(

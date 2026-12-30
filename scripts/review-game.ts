@@ -114,6 +114,13 @@ else {
       for (const change of v.changes) console.log("    " + change.kind + " · " + change.detail);
     }
     for (const item of v.items)
-      console.log("  " + item.source + " · " + item.rule + " · " + item.prompt);
+      console.log(
+        "  " +
+          (item.accepted ? "kept" : item.source) +
+          " · " +
+          item.rule +
+          " · " +
+          (item.accepted ?? item.prompt),
+      );
   }
 }

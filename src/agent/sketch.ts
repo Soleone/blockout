@@ -122,6 +122,7 @@ const piece = z.discriminatedUnion("type", [
 
 const orbit = { target: point, dist: size.optional(), yaw: n.optional(), pitch: n.optional() };
 const sketch = z.strictObject({
+  accepted: z.array(z.strictObject({ rule: name, subject: name, reason: name.min(12) })).optional(),
   ...areaConnections.shape,
   title: name,
   brief: name,
@@ -133,6 +134,8 @@ const sketch = z.strictObject({
         id,
         kind: z.enum(["main", "side"]),
         points: z.array(point).min(2).max(200),
+        opened: z.array(id).optional(),
+        uses: z.array(id).optional(),
       }),
     )
     .min(1)
@@ -225,30 +228,51 @@ export function summarizeAreaChecks(area: Area, player?: Partial<PlayerSpec>, ba
   };
 }
 
-export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>, baseline?: Area) {
+/** Turn untrusted sketch data into an area, or name every problem that needs fixing. */
+export function parseSketch(input: unknown, areaId: string): Area {
   const parsed = sketch.safeParse(input);
   if (!parsed.success)
     throw new Error(
       parsed.error.issues
-        .slice(0, 5)
+        .slice(0, 20)
         .map((i) => i.path.join(".") + " " + i.message)
         .join("\n"),
     );
-  const area: Area = { id: "preview", ...parsed.data };
+  const area: Area = { id: areaId, ...parsed.data };
+  const errors = connectionErrors(area);
+  const ids = [...area.pieces, ...area.interactives, ...area.stops, ...area.routes].map(
+    (item) => item.id,
+  );
+  for (const repeated of new Set(ids.filter((each, i) => ids.indexOf(each) !== i)))
+    errors.push("Duplicate id " + repeated);
   if (area.routes.filter((r) => r.kind === "main").length !== 1)
-    throw new Error("Provide one main route");
+    errors.push("Provide one main route");
+  const stops = new Set(area.stops.map((s) => s.id));
+  const doors = new Set(area.pieces.filter((p) => p.type === "box" && p.states).map((p) => p.id));
+  const switches = new Set(area.interactives.filter((i) => i.opens).map((i) => i.id));
   for (const stop of area.stops) {
     if (stop.route && !area.routes.some((r) => r.id === stop.route))
-      throw new Error("Unknown route " + stop.route);
+      errors.push("Unknown route " + stop.route);
   }
   for (const item of area.interactives) {
-    if (item.opens && !area.pieces.some((p) => p.id === item.opens && p.type === "box" && p.states))
-      throw new Error("Expected a box with states for " + item.opens);
-    if (item.atStop && !area.stops.some((s) => s.id === item.atStop))
-      throw new Error("Unknown stop " + item.atStop);
+    if (item.opens && !doors.has(item.opens))
+      errors.push("Expected a box with states for " + item.opens);
+    if (item.atStop && !stops.has(item.atStop)) errors.push("Unknown stop " + item.atStop);
   }
-  const errors = connectionErrors(area);
-  if (errors.length) throw new Error(errors.join(". "));
+  for (const route of area.routes) {
+    for (const door of route.opened ?? [])
+      if (!doors.has(door)) errors.push(route.id + " starts with unknown door " + door);
+    for (const used of route.uses ?? [])
+      if (!switches.has(used)) errors.push(route.id + " uses unknown switch " + used);
+  }
+  for (const view of area.views ?? [])
+    if (view.stop && !stops.has(view.stop)) errors.push("Unknown stop " + view.stop);
+  if (errors.length) throw new Error(errors.join("\n"));
+  return area;
+}
+
+export function reviewSketch(input: unknown, player?: Partial<PlayerSpec>, baseline?: Area) {
+  const area = parseSketch(input, "preview");
   return { area, ...summarizeAreaChecks(area, player, baseline) };
 }
 

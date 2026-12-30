@@ -1,6 +1,7 @@
 import { connectionOverlay } from "./connections.ts";
 import { MATERIAL_TINT, LIT_COLORS } from "./palette.ts";
 import { checkArea, locateOnRoute } from "./checks.ts";
+import { openAtStop } from "./routeState.ts";
 import { expandArea } from "./expand.ts";
 import type { Area, PlayerSpec } from "./types.ts";
 
@@ -43,6 +44,7 @@ export function exportAreaHtml(area: Area, options: ExportHtmlOptions = {}): str
         ? (locateOnRoute(main, stop.at, area.interactives, expanded)?.rawDist ?? null)
         : null,
     ),
+    stopOpened: area.stops.map((stop) => [...openAtStop(area, stop)]),
     area,
     expanded: {
       boxes: expanded.boxes,
@@ -196,7 +198,7 @@ const pts = (mainR ? mainR.points : [[0,0,0]]).map(V), acc = [0];
 for (let i = 1; i < pts.length; i++) acc.push(acc[i-1] + pts[i].distanceTo(pts[i-1]));
 const total = Math.max(0.01, acc.at(-1)), EYE = report.player.eyeHeight;
 const spot = s => { s = Math.max(0, Math.min(total, s)); let i = 1; while (i < acc.length-1 && acc[i] < s) i++; return pts[i-1].clone().lerp(pts[i], (s-acc[i-1])/Math.max(1e-5, acc[i]-acc[i-1])); };
-const stops=area.stops.map((st,i)=>({st,s:DATA.stopPositions[i]}));
+const stops=area.stops.map((st,i)=>({st,s:DATA.stopPositions[i],opened:DATA.stopOpened[i]}));
 let mode = 'above', isLit = params.get('light') !== '0', secrets = true, hidePins = params.get('pins') === '0', sel = 0;
 let pos = stops[0]?.s ?? 0, offWay = stops[0]?.s === null ? stops[0].st : null;
 let yaw = area.overview?.yaw ?? 0.62, pitch = area.overview?.pitch ?? 0.62, dist = area.overview?.dist ?? radius*3;
@@ -240,7 +242,7 @@ function paint() {
 function draw() {
   const w = el.clientWidth, h = el.clientHeight, eyeMode = mode === 'walk'; if (!w || !h) return;
   R.setSize(w, h); cam.aspect = w / h;
-  const open = new Set();
+  const open = new Set(offWay ? stops.find(x => x.st === offWay).opened : (area.routes.find(r => r.kind === 'main') || {}).opened);
   for (const inter of area.interactives) {
     if (inter.opens && inter.atStop) {
       const st = stops.find(x => x.st.id === inter.atStop);

@@ -1,3 +1,4 @@
+import { usableSwitches } from "./routeState.ts";
 import { gateBypasses } from "./gates.ts";
 import { expandArea, toUnrealCoords } from "./expand.ts";
 import {
@@ -562,6 +563,10 @@ interface UnrealWalkSegment {
 interface UnrealWalkRoute {
   id: string;
   kind: "main" | "side";
+  /** Doors already open when the walk starts. */
+  opened: string[];
+  /** Switches this walk may use. The rest stay untouched. */
+  uses: string[];
   segments: UnrealWalkSegment[];
 }
 
@@ -643,7 +648,13 @@ export function buildWalkPlan(area: Area, playerOverrides?: Partial<PlayerSpec>)
         interactiveId: lift?.id ?? ladder?.pieceId,
       });
     }
-    return { id: route.id, kind: route.kind, segments };
+    return {
+      id: route.id,
+      kind: route.kind,
+      opened: route.opened ?? [],
+      uses: usableSwitches(area, route).map((i) => i.id),
+      segments,
+    };
   });
 
   const bypasses = gateBypasses(area, expanded, p);

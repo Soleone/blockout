@@ -111,6 +111,7 @@ function ReviewForm({
               {row.source} · {row.rule} · {row.subject}
             </p>
             {row.prompt}{" "}
+            {row.accepted && <span className="block">Kept by the designer: {row.accepted}</span>}
             {(row.stopId || row.point) && (
               <button
                 type="button"

@@ -210,8 +210,8 @@ importers:
         specifier: ^0.4.0
         version: 0.4.0
       '@soleone/interactives':
-        specifier: file:vendor/soleone-interactives-0.1.0.tgz
-        version: file:vendor/soleone-interactives-0.1.0.tgz(three@0.188.0)
+        specifier: ^0.1.0
+        version: 0.1.0(three@0.188.0)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -1437,9 +1437,8 @@ packages:
     resolution: {integrity: sha512-0vwWl5fRd+qOJ2b6U4B7OJ02PFPFCLaJfd+kJNzM/WGYZN4QAW4SCaeVwsBC5NTlOQ8HrrO8jLp2NncGVYO05w==}
     engines: {node: '>=22'}
 
-  '@soleone/interactives@file:vendor/soleone-interactives-0.1.0.tgz':
-    resolution: {integrity: sha512-8UwuS6pul3IWxnPtrARul6X1hdLy1NBdATWi1/eezVovrlHxgy9iunG8ztagG5UNSBjHceueFZaQThzCXc0ecQ==, tarball: file:vendor/soleone-interactives-0.1.0.tgz}
-    version: 0.1.0
+  '@soleone/interactives@0.1.0':
+    resolution: {integrity: sha512-gvFfflG3ngalkqGAiYxgBQVvChCIUq9QLWmInEu409o3mpFilIQKKkHOynfiVxD+szJjg28xW3ZXcS8Ua6+GOQ==}
     peerDependencies:
       three: '>=0.187.0'
 
@@ -4736,7 +4735,7 @@ snapshots:
 
   '@soleone/agent-host@0.4.0': {}
 
-  '@soleone/interactives@file:vendor/soleone-interactives-0.1.0.tgz(three@0.188.0)':
+  '@soleone/interactives@0.1.0(three@0.188.0)':
     dependencies:
       three: 0.188.0
 

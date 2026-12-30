@@ -1,3 +1,4 @@
+import { localPath } from "./buildyard.ts";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -464,6 +465,12 @@ describe("workspace", () => {
     expect(seeded.games.map((g) => g.id)).toEqual(["sandbox"]);
     expect(seeded.games[0].levels.map((l) => l.id)).toEqual(["sunken-bell"]);
   });
+});
+
+test("area.project: a project linked from Windows is found on its mounted drive in WSL", () => {
+  expect(localPath("D:\\work\\My Game", "linux")).toBe("/mnt/d/work/My Game");
+  expect(localPath("D:\\work\\My Game", "win32")).toBe("D:\\work\\My Game");
+  expect(localPath("/mnt/d/work", "linux")).toBe("/mnt/d/work");
 });
 
 test("area.project: adapter dimensions follow the project without changing saved game settings", () => {

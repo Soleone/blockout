@@ -30,8 +30,16 @@ export function projectPlayer(player: Adapter["player"] = {}): Partial<PlayerSpe
   return result;
 }
 
-export function readBuildyard(path?: string) {
-  if (!path) return { status: "No Unreal project linked" };
+/** A project linked from the Windows app is on a mounted drive when read from WSL. */
+export function localPath(path: string, platform: string = process.platform): string {
+  const drive = platform === "linux" && /^([a-z]):[\\/]/i.exec(path);
+  if (!drive) return path;
+  return `/mnt/${drive[1].toLowerCase()}/${path.slice(3).replaceAll("\\", "/")}`;
+}
+
+export function readBuildyard(linked?: string) {
+  if (!linked) return { status: "No Unreal project linked" };
+  const path = localPath(linked);
   const explicit = path.toLowerCase().endsWith(".uproject");
   const root = resolve(explicit ? dirname(path) : path);
   const config = join(root, "buildyard.json");

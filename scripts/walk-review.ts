@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { basename, dirname, resolve } from "node:path";
 import type { Area, PlayerSpec } from "../src/area/types.ts";
 import { walkInput } from "../src/area/walkEvidence.ts";
 import { resolveAppPaths } from "../src/workspace/paths.ts";
@@ -11,7 +12,21 @@ export function gameMeasurements(id: string) {
     .configuredGames()
     .find((g) => g.id === id);
   if (!game) throw new Error("Unknown game: " + id);
-  return { ...gamePlayer(game.player), ...readBuildyard(game.unrealProject).player };
+  const project = readBuildyard(game.unrealProject);
+  // Checking against a default body would pass jumps and gaps this game's player cannot make.
+  if (game.unrealProject && !project.player && !game.player)
+    throw new Error(`${game.unrealProject}: ${project.status}. Fix the link or pass --player.`);
+  return { ...gamePlayer(game.player), ...project.player };
+}
+
+/** The game that lists a saved draft, so its player is used without having to be named. */
+export function gameOf(areaPath: string): string | undefined {
+  const paths = resolveAppPaths();
+  if (dirname(resolve(areaPath)) !== resolve(paths.areasDir)) return;
+  const id = basename(areaPath, ".json");
+  return workspaceStore(paths.dataDir)
+    .configuredGames()
+    .find((g) => g.levels.some((l) => l.variants.some((v) => v.id === id)))?.id;
 }
 
 export function walkRevision(area: Area, player?: Partial<PlayerSpec>) {

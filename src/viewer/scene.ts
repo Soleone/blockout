@@ -1142,7 +1142,7 @@ export function createAreaViewer(
       const held = (...codes: string[]) => (codes.some((code) => footKeys.has(code)) ? 1 : 0);
       const forward = held("KeyW", "ArrowUp") - held("KeyS", "ArrowDown");
       const right = held("KeyD", "ArrowRight") - held("KeyA", "ArrowLeft");
-      const [x, , z] = moveWalkPosition([0, 0, 0], freeYaw, forward, right, 0, 1);
+      const [x, , z] = moveWalkPosition([0, 0, 0], freeYaw, 0, forward, right, 0, 1);
       const before = onFoot.body;
       onFoot.body = stepWalker(
         onFoot.body,
@@ -1966,6 +1966,7 @@ export function createAreaViewer(
         const next = moveWalkPosition(
           [walkFreePos.x, walkFreePos.y, walkFreePos.z],
           freeYaw,
+          freePitch,
           1,
           0,
           0,
@@ -2023,6 +2024,7 @@ export function createAreaViewer(
           const next = moveWalkPosition(
             [walkFreePos.x, walkFreePos.y, walkFreePos.z],
             freeYaw,
+            freePitch,
             forward,
             right,
             up,

@@ -27,10 +27,11 @@ export function zoomOrbitDist(dist: number, deltaY: number): number {
   return Math.max(MIN_ORBIT_DIST, Math.min(MAX_ORBIT_DIST, dist * (1 + deltaY * 0.001)));
 }
 
-/** First-person ground-plane forward/strafe + vertical movement in Walk mode. */
+/** First-person movement: forward follows the look direction, strafing stays level. A pitch of 0 keeps to the ground. */
 export function moveWalkPosition(
   pos: Vec3,
   yaw: number,
+  pitch: number,
   forward: number,
   right: number,
   up: number,
@@ -41,13 +42,18 @@ export function moveWalkPosition(
   const r = planarLen > 1 ? right / planarLen : right;
 
   // Walk camera faces (+sin(yaw), +cos(yaw)) on the XZ plane.
-  const fx = Math.sin(yaw);
-  const fz = Math.cos(yaw);
+  const fx = Math.sin(yaw) * Math.cos(pitch);
+  const fy = Math.sin(pitch);
+  const fz = Math.cos(yaw) * Math.cos(pitch);
   // Right vector = forward x up (+Y).
   const rx = -Math.cos(yaw);
   const rz = Math.sin(yaw);
 
-  return [pos[0] + (fx * f + rx * r) * step, pos[1] + up * step, pos[2] + (fz * f + rz * r) * step];
+  return [
+    pos[0] + (fx * f + rx * r) * step,
+    pos[1] + (fy * f + up) * step,
+    pos[2] + (fz * f + rz * r) * step,
+  ];
 }
 
 /** Scrubs position along the main route from a wheel delta (wheel up = forward). */

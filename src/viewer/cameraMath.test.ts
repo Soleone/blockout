@@ -46,19 +46,25 @@ describe("cameraMath", () => {
   test("viewer.camera: walk mode WASD and Q/E move freely relative to facing yaw", () => {
     const start: [number, number, number] = [0, 1.75, 0];
     // At walk yaw = 0, camera faces +Z, right is -X, up is +Y.
-    const forward = moveWalkPosition(start, 0, 1, 0, 0, 3);
+    const forward = moveWalkPosition(start, 0, 0, 1, 0, 0, 3);
     expect(forward[0]).toBeCloseTo(0, 5);
     expect(forward[1]).toBeCloseTo(1.75, 5);
     expect(forward[2]).toBeCloseTo(3, 5);
 
-    const strafeRight = moveWalkPosition(start, 0, 0, 1, 1, 2);
+    const strafeRight = moveWalkPosition(start, 0, 0, 0, 1, 1, 2);
     expect(strafeRight[0]).toBeCloseTo(-2, 5);
     expect(strafeRight[1]).toBeCloseTo(3.75, 5);
     expect(strafeRight[2]).toBeCloseTo(0, 5);
 
     // Diagonal input is normalized so planar distance matches step.
-    const diag = moveWalkPosition(start, 0, 1, 1, 0, 2);
+    const diag = moveWalkPosition(start, 0, 0, 1, 1, 0, 2);
     expect(Math.hypot(diag[0] - start[0], diag[2] - start[2])).toBeCloseTo(2, 5);
+
+    // Looking up 30 degrees, forward climbs and strafing stays level.
+    const climb = moveWalkPosition(start, 0, Math.PI / 6, 1, 0, 0, 2);
+    expect(climb[1]).toBeCloseTo(2.75, 5);
+    expect(climb[2]).toBeCloseTo(Math.sqrt(3), 5);
+    expect(moveWalkPosition(start, 0, Math.PI / 6, 0, 1, 0, 2)[1]).toBeCloseTo(1.75, 5);
   });
 
   test("viewer.camera: walk mode scroll scrubs route and clamps pitch", () => {

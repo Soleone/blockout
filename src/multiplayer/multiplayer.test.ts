@@ -12,7 +12,7 @@ import {
 } from "./mention.ts";
 import {
   canPerformMutation,
-  formatInviteMessage,
+  formatInvite,
   formatInviteUrl,
   parseInviteHash,
   parsePeerMessage,
@@ -82,14 +82,9 @@ describe("multiplayer and history", () => {
     expect(parseInviteHash("#room=short&key=tiny")).toBeNull();
     expect(parseInviteHash("")).toBeNull();
 
-    expect(formatInviteMessage(url)).toBe(url);
-    const local = formatInviteMessage(
-      formatInviteUrl("http://127.0.0.1:14432/soulsloop/stories", roomId, key),
-    );
-    expect(local).not.toContain("127.0.0.1");
-    // A single-line input drops the line breaks on paste.
-    const pasted = local.replaceAll("\n", "");
-    expect(parseInviteHash(pasted.slice(pasted.indexOf("#")))).toEqual({ roomId, key });
+    expect(formatInvite(url)).toBe(url);
+    const localUrl = formatInviteUrl("http://127.0.0.1:14432/soulsloop/stories", roomId, key);
+    expect(formatInvite(localUrl)).toBe(`#room=${roomId}&key=${key}`);
 
     // Explicit connection state machine transitions.
     let conn = reduceConnection({ status: "solo" }, { type: "start_guest", inviteUrl: url });

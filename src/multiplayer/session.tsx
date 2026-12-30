@@ -941,7 +941,7 @@ export function MultiplayerProvider({
       if (!invite) {
         dispatchConnection({
           type: "error",
-          message: "That invite has no valid room code. Copy the whole invite and try again.",
+          message: "That isn't a valid room code. Copy it again and retry.",
         });
         return;
       }

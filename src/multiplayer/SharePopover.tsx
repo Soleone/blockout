@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Separator } from "@/components/ui/separator";
-import { formatInviteMessage, isLocalInvite } from "./protocol.ts";
+import { formatInvite, isLocalInvite } from "./protocol.ts";
 import { useMultiplayer } from "./session.tsx";
 
 export function SharePopover() {
@@ -35,7 +35,7 @@ export function SharePopover() {
   async function copyInvite() {
     if (!mp.inviteUrl) return;
     try {
-      await navigator.clipboard.writeText(formatInviteMessage(mp.inviteUrl));
+      await navigator.clipboard.writeText(formatInvite(mp.inviteUrl));
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -142,7 +142,7 @@ export function SharePopover() {
                       id="mp-join"
                       value={joinInput}
                       onChange={(e) => setJoinInput(e.target.value)}
-                      placeholder="Paste an invite"
+                      placeholder="Paste a room code or link"
                     />
                     <Button size="sm" variant="outline" type="submit" disabled={mp.connecting}>
                       <Link2 className="size-3.5" />
@@ -160,10 +160,10 @@ export function SharePopover() {
                       ) : (
                         <Copy className="size-3.5" data-icon="inline-start" />
                       )}
-                      {copied ? "Copied" : "Copy invite"}
+                      {copied ? "Copied" : "Copy room code"}
                     </Button>
                     <p className="text-xs text-muted-foreground">
-                      Send it to someone with Blockout. They paste it under Share.
+                      Others paste it in their Blockout under Share.
                     </p>
                   </div>
                 ) : mp.inviteUrl ? (

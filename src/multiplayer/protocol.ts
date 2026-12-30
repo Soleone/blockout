@@ -229,12 +229,9 @@ export function isLocalInvite(inviteUrl: string): boolean {
   return LOOPBACK_HOSTS.includes(new URL(inviteUrl).hostname);
 }
 
-/** The text to send a guest. The code comes last because joining reads everything after the "#". */
-export function formatInviteMessage(inviteUrl: string): string {
-  if (!isLocalInvite(inviteUrl)) return inviteUrl;
-  return `Join my Blockout room: open Blockout, click Share and paste this whole message under "Join a room".
-Get the app: https://github.com/Soleone/blockout/releases/latest
-Room code: ${new URL(inviteUrl).hash}`;
+/** What the host copies for a guest: the link, or only the room code when the link is local. */
+export function formatInvite(inviteUrl: string): string {
+  return isLocalInvite(inviteUrl) ? new URL(inviteUrl).hash : inviteUrl;
 }
 
 export function parseInviteHash(hash: string): { roomId: string; key: string } | null {

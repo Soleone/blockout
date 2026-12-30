@@ -141,6 +141,8 @@ Decided next: the links are binding. Every variant of a level needs the exits an
 
 How it works now, chosen while building it: a link binds once it has an opening, so rough links can stay rough. A level's [0, 0, 0] is the middle of its place's floor. A missing or wrong exit is a failed check, not a question a draft can answer away.
 
+Decided: SoulsLoop's prison gate follows the drafts, high on the north side, not the spot it has in Unreal now.
+
 Proposed next: the locked variants stand together in 3D, with checks for exits that don't meet, overlaps, long empty walks and shortcuts that save nothing.
 
 Also open: storyboard beats pointing to places on the map, and reading places from an existing Unreal level inside the app.

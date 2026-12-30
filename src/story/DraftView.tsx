@@ -341,7 +341,7 @@ function BeatItem({
               ))}
             </ol>
           ) : (
-            <p className="text-muted-foreground">
+            <p className="text-muted-foreground/60">
               No steps yet. Ask the agent to work this beat out.
             </p>
           )}

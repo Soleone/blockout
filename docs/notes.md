@@ -1,5 +1,9 @@
 # Notes
 
+## Enemies, traps and loot, 2026-12-29
+
+Soleone wants to place enemies, items and traps in an area and to edit the game's loot tables here. Supplydrop makes the enemies, items and traps. Levers and what they do get a visual editor in Edit pieces, in the same step. The plan is `${DATA:-$HOME/data}/plans/game-library`, stream `gameplay`; nothing is built yet.
+
 ## Levers, doors and lifts, 2026-12-29
 
 Soleone wants one way to say what a lever, plate or other switch does, a bit like interactions in a Figma prototype, and the real pieces from the Interactives plugin that Supplydrop also uses. The same code must not be kept in two places.
